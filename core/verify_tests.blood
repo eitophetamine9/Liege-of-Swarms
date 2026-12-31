@@ -117,3 +117,48 @@ test "verify_exhaustive_bench_passive_caps" {
     }
     assert checked_cases == 7 * 7 * 7
 }
+
+@tag("verify")
+test "verify_raid_replay_invariants_across_all_transcendents" {
+    let v = new_starter_village(1000)
+    for t_idx in 0..4 {
+        let tk = transcendent_from_idx(t_idx)
+        let plan = RaidPlan {
+            seed: 100 + t_idx,
+            village: v.clone(),
+            units: [
+                UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 18 } },
+                UnitDeploy { tick: 2, kind: .CavalryKnights, level: 2, pos: GridPos { x: 18, y: 14 } },
+                UnitDeploy { tick: 4, kind: .Gryphon, level: 1, pos: GridPos { x: 25, y: 18 } },
+                UnitDeploy { tick: 6, kind: .Brutes, level: 1, pos: GridPos { x: 19, y: 26 } }
+            ],
+            transcendents: [
+                TranscendentDeploy { tick: 0, kind: tk, level: 2, pos: GridPos { x: 14, y: 21 } }
+            ],
+            totems: [
+                TotemDeploy { tick: 6, kind: .Endurance, level: 2, pos: GridPos { x: 18, y: 18 } },
+                TotemDeploy { tick: 12, kind: .Focus, level: 1, pos: GridPos { x: 18, y: 18 } }
+            ],
+            max_ticks: 120
+        }
+        let rep = provide { SeededRng(plan.seed) } { simulate_raid(plan)? }
+        assert rep.destruction_pct <= 100
+        assert rep.stars <= 3
+        assert rep.active_transcendent == .Some(tk)
+        assert rep.frames.len() > 0
+
+        for fi in 0..rep.frames.len() {
+            let fr = rep.frames[fi]
+            assert fr.destruction_pct <= 100
+            let trans_count: u32 = 0
+            for ai in 0..fr.actors.len() {
+                let a = fr.actors[ai]
+                assert a.hp <= a.max_hp
+                if a.is_transcendent {
+                    trans_count += 1
+                }
+            }
+            assert trans_count <= 1
+        }
+    }
+}

@@ -120,7 +120,8 @@ test "grid_placement_bounds_and_collision" {
         kind: .Wall,
         level: 1,
         pos: GridPos { x: 40, y: 0 },
-        footprint: Footprint { w: 1, h: 1 }
+        footprint: Footprint { w: 1, h: 1 },
+        orb_mode: .SingleRamping
     })
     assert bad_oob is .Err(.OutOfBounds)
 
@@ -129,7 +130,8 @@ test "grid_placement_bounds_and_collision" {
         kind: .Wall,
         level: 1,
         pos: GridPos { x: 19, y: 19 },
-        footprint: Footprint { w: 1, h: 1 }
+        footprint: Footprint { w: 1, h: 1 },
+        orb_mode: .SingleRamping
     })
     assert bad_col is .Err(.Collision)
 }
@@ -231,7 +233,8 @@ test "overflow_safe_offline_and_bounds_checks" {
         kind: .Wall,
         level: 1,
         pos: GridPos { x: 2, y: 2 },
-        footprint: Footprint { w: 1, h: 1 }
+        footprint: Footprint { w: 1, h: 1 },
+        orb_mode: .SingleRamping
     })
     assert dup_id is .Err(.DuplicateBuildingId)
 
@@ -240,7 +243,8 @@ test "overflow_safe_offline_and_bounds_checks" {
         kind: .Core,
         level: 1,
         pos: GridPos { x: 2, y: 2 },
-        footprint: Footprint { w: 3, h: 3 }
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
     })
     assert dup_core is .Err(.DuplicateCore)
 }

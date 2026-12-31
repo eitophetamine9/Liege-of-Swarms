@@ -10,6 +10,50 @@ export interface WasmExports {
   liege_starter_village_json: (createdAtSecs: bigint, outPtr: number, outLen: number) => number;
   liege_bench_buffs_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_advance_village_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_place_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_start_upgrade_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_toggle_orb_mode_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_simulate_raid_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+}
+
+export interface GridPos {
+  x: number;
+  y: number;
+}
+
+export interface Footprint {
+  w: number;
+  h: number;
+}
+
+export type BuildingKindJson =
+  | "Core"
+  | "Wall"
+  | { Defense: { kind: string } }
+  | { Offense: { kind: string } };
+
+export interface PlacedBuildingPayload {
+  id: number;
+  kind: BuildingKindJson;
+  level: number;
+  pos: GridPos;
+  footprint: Footprint;
+  orb_mode: string;
+}
+
+export interface PlacedTrapPayload {
+  id: number;
+  kind: string;
+  level: number;
+  pos: GridPos;
+}
+
+export interface UpgradeOrderPayload {
+  builder_id: number;
+  building_id: number;
+  target_level: number;
+  started_at_secs: number;
+  duration_secs: number;
 }
 
 export interface BenchSlotInput {
@@ -25,15 +69,52 @@ export interface BenchBuffsResult {
   max_slots: number;
 }
 
+export interface DefenseDefPayload {
+  kind: string;
+  level: number;
+  hp: number;
+  dps: number;
+  min_range_tiles: number;
+  max_range_tiles: number;
+  splash_radius_tenths: number;
+  target_domain: string;
+  footprint: Footprint;
+  is_hidden_popup: boolean;
+  is_mythical: boolean;
+  orb_mode: string;
+  upgrade_secs: number;
+}
+
+export interface OffenseBuildingDefPayload {
+  kind: string;
+  level: number;
+  hp: number;
+  footprint: Footprint;
+  capacity_bonus: number;
+  upgrade_secs: number;
+}
+
+export interface CoreTierPayload {
+  level: number;
+  core_hp: number;
+  max_builders: number;
+  max_housing: number;
+  max_bench_slots: number;
+  max_totem_capacity: number;
+  upgrade_secs: number;
+  gold_per_hour: number;
+  elixir_per_hour: number;
+}
+
 export interface CoreCatalogPayload {
   version: number;
   max_core_level: number;
   grid_width: number;
   grid_height: number;
-  core_tiers: Array<Record<string, unknown>>;
-  defenses: Array<Record<string, unknown>>;
+  core_tiers: CoreTierPayload[];
+  defenses: DefenseDefPayload[];
   traps: Array<Record<string, unknown>>;
-  offense_buildings: Array<Record<string, unknown>>;
+  offense_buildings: OffenseBuildingDefPayload[];
   units: Array<Record<string, unknown>>;
   totems: Array<Record<string, unknown>>;
   transcendents: Array<Record<string, unknown>>;
@@ -45,14 +126,118 @@ export interface VillageStatePayload {
   gold: number;
   elixir: number;
   last_saved_timestamp: number;
-  buildings: Array<Record<string, unknown>>;
-  upgrades: Array<Record<string, unknown>>;
+  buildings: PlacedBuildingPayload[];
+  traps: PlacedTrapPayload[];
+  upgrades: UpgradeOrderPayload[];
   bench: BenchSlotInput[];
 }
 
 export interface AdvanceVillagePayload {
   elapsed_secs: number;
   village: VillageStatePayload;
+}
+
+export interface UnitDeployPayload {
+  tick: number;
+  kind: string;
+  level: number;
+  pos: GridPos;
+}
+
+export interface TranscendentDeployPayload {
+  tick: number;
+  kind: string;
+  level: number;
+  pos: GridPos;
+}
+
+export interface TotemDeployPayload {
+  tick: number;
+  kind: string;
+  level: number;
+  pos: GridPos;
+}
+
+export interface RaidPlanPayload {
+  seed: number;
+  village: VillageStatePayload;
+  units: UnitDeployPayload[];
+  transcendents: TranscendentDeployPayload[];
+  totems: TotemDeployPayload[];
+  max_ticks: number;
+}
+
+export interface BuildingSnapshotPayload {
+  id: number;
+  hp: number;
+  max_hp: number;
+  destroyed: boolean;
+  revealed: boolean;
+  stunned: boolean;
+}
+
+export interface ActorSnapshotPayload {
+  id: number;
+  is_transcendent: boolean;
+  unit_kind: string | null;
+  transcendent_kind: string | null;
+  is_airborne: boolean;
+  x10: number;
+  y10: number;
+  hp: number;
+  max_hp: number;
+  alive: boolean;
+  cloaked: boolean;
+  invulnerable: boolean;
+  enraged: boolean;
+}
+
+export interface ShotEventPayload {
+  from_x10: number;
+  from_y10: number;
+  to_x10: number;
+  to_y10: number;
+  style: number;
+}
+
+export interface TotemSnapshotPayload {
+  kind: string;
+  x10: number;
+  y10: number;
+  radius_tenths: number;
+  remaining_ticks: number;
+}
+
+export interface TrapSnapshotPayload {
+  id: number;
+  kind: string;
+  x10: number;
+  y10: number;
+  triggered: boolean;
+  puddle_ticks: number;
+}
+
+export interface RaidFramePayload {
+  tick: number;
+  destruction_pct: number;
+  buildings: BuildingSnapshotPayload[];
+  actors: ActorSnapshotPayload[];
+  shots: ShotEventPayload[];
+  active_totems: TotemSnapshotPayload[];
+  traps: TrapSnapshotPayload[];
+}
+
+export interface RaidReplayPayload {
+  seed: number;
+  total_ticks: number;
+  destruction_pct: number;
+  core_destroyed: boolean;
+  stars: number;
+  bench_buffs: BenchBuffsResult;
+  active_transcendent: string | null;
+  units_deployed: number;
+  units_survived: number;
+  frames: RaidFramePayload[];
 }
 
 const encoder = new TextEncoder();
@@ -103,7 +288,7 @@ export class LiegeCoreWasm {
   }
 
   private readJsonOut(initialCap: number, writer: (outPtr: number, cap: number) => number): string {
-    const maxCap = 1024 * 1024;
+    const maxCap = 8 * 1024 * 1024;
     let outCap = Math.max(1024, initialCap);
     while (outCap <= maxCap) {
       const outPtr = this.exports.blood_alloc(outCap, 16) >>> 0;
@@ -167,5 +352,36 @@ export class LiegeCoreWasm {
       this.exports.liege_advance_village_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as AdvanceVillagePayload;
+  }
+
+  placeBuilding(village: VillageStatePayload, building: PlacedBuildingPayload): VillageStatePayload {
+    const raw = this.callJsonInOut({ village, building }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_place_building_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  startUpgrade(nowSecs: number, village: VillageStatePayload, builderId: number, buildingId: number, durationSecs: number): VillageStatePayload {
+    const raw = this.callJsonInOut(
+      { village, builder_id: builderId, building_id: buildingId, duration_secs: durationSecs },
+      65536,
+      (inPtr, inLen, outPtr, cap) =>
+        this.exports.liege_start_upgrade_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  toggleOrbMode(village: VillageStatePayload, buildingId: number): VillageStatePayload {
+    const raw = this.callJsonInOut({ village, building_id: buildingId }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_toggle_orb_mode_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  simulateRaid(plan: RaidPlanPayload): RaidReplayPayload {
+    const raw = this.callJsonInOut(plan, 262144, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_simulate_raid_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as RaidReplayPayload;
   }
 }

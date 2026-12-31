@@ -1,0 +1,1112 @@
+namespace liege_core
+
+pub const TICKS_PER_SEC: u32 = 10
+pub const MAX_RAID_TICKS: u32 = 360
+pub const FRAME_STRIDE: u32 = 2
+
+@derive(Copy, Eq, std.Json)
+pub struct UnitDeploy {
+    pub tick: u32
+    pub kind: UnitKind
+    pub level: u8
+    pub pos: GridPos
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TranscendentDeploy {
+    pub tick: u32
+    pub kind: TranscendentKind
+    pub level: u8
+    pub pos: GridPos
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TotemDeploy {
+    pub tick: u32
+    pub kind: TotemKind
+    pub level: u8
+    pub pos: GridPos
+}
+
+@derive(Eq, std.Json)
+pub struct RaidPlan {
+    pub seed: u64
+    pub village: VillageState
+    pub units: Vec<UnitDeploy>
+    pub transcendents: Vec<TranscendentDeploy>
+    pub totems: Vec<TotemDeploy>
+    pub max_ticks: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct BuildingSnapshot {
+    pub id: u32
+    pub hp: u32
+    pub max_hp: u32
+    pub destroyed: bool
+    pub revealed: bool
+    pub stunned: bool
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ActorSnapshot {
+    pub id: u32
+    pub is_transcendent: bool
+    pub unit_kind: Option<UnitKind>
+    pub transcendent_kind: Option<TranscendentKind>
+    pub is_airborne: bool
+    pub x10: u32
+    pub y10: u32
+    pub hp: u32
+    pub max_hp: u32
+    pub alive: bool
+    pub cloaked: bool
+    pub invulnerable: bool
+    pub enraged: bool
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ShotEvent {
+    pub from_x10: u32
+    pub from_y10: u32
+    pub to_x10: u32
+    pub to_y10: u32
+    pub style: u8
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TotemSnapshot {
+    pub kind: TotemKind
+    pub x10: u32
+    pub y10: u32
+    pub radius_tenths: u32
+    pub remaining_ticks: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TrapSnapshot {
+    pub id: u32
+    pub kind: TrapKind
+    pub x10: u32
+    pub y10: u32
+    pub triggered: bool
+    pub puddle_ticks: u32
+}
+
+@derive(Eq, std.Json)
+pub struct RaidFrame {
+    pub tick: u32
+    pub destruction_pct: u8
+    pub buildings: Vec<BuildingSnapshot>
+    pub actors: Vec<ActorSnapshot>
+    pub shots: Vec<ShotEvent>
+    pub active_totems: Vec<TotemSnapshot>
+    pub traps: Vec<TrapSnapshot>
+}
+
+@derive(Eq, std.Json)
+pub struct RaidReplay {
+    pub seed: u64
+    pub total_ticks: u32
+    pub destruction_pct: u8
+    pub core_destroyed: bool
+    pub stars: u8
+    pub bench_buffs: BenchBuffs
+    pub active_transcendent: Option<TranscendentKind>
+    pub units_deployed: u32
+    pub units_survived: u32
+    pub frames: Vec<RaidFrame>
+}
+
+@derive(Copy)
+priv struct SimBuilding {
+    id: u32
+    kind: BuildingKind
+    level: u8
+    pos: GridPos
+    footprint: Footprint
+    orb_mode: WrathfulOrbMode
+    center_x10: u32
+    center_y10: u32
+    hp: u32
+    max_hp: u32
+    revealed: bool
+    stun_ticks: u32
+    orb_target_id: u32
+    orb_ramp_ticks: u32
+}
+
+@derive(Copy)
+priv struct SimTrap {
+    id: u32
+    kind: TrapKind
+    level: u8
+    x10: u32
+    y10: u32
+    triggered: bool
+    puddle_ticks: u32
+}
+
+@derive(Copy)
+priv struct SimActor {
+    id: u32
+    is_transcendent: bool
+    unit_kind: Option<UnitKind>
+    transcendent_kind: Option<TranscendentKind>
+    level: u8
+    is_airborne: bool
+    x10: u32
+    y10: u32
+    hp: u32
+    max_hp: u32
+    base_dps: u32
+    move_speed_tenths: u32
+    range_tenths: u32
+    targets_defenses_first: bool
+    breaks_walls_while_moving: bool
+    mythical_mult_bps: u32
+    alive: bool
+    cloaked: bool
+    invulnerable: bool
+    enraged: bool
+    stun_cd_ticks: u32
+    revived_once: bool
+}
+
+@derive(Copy)
+priv struct ActiveTotem {
+    kind: TotemKind
+    level: u8
+    x10: u32
+    y10: u32
+    radius_tenths: u32
+    magnitude_bps: u32
+    remaining_ticks: u32
+    revive_consumed: bool
+}
+
+priv fn dist_sq_10(ax: u32, ay: u32, bx: u32, by: u32) -> u64 {
+    let dx = if ax >= bx { (ax - bx).to_u64() } else { (bx - ax).to_u64() }
+    let dy = if ay >= by { (ay - by).to_u64() } else { (by - ay).to_u64() }
+    dx * dx + dy * dy
+}
+
+priv fn clamp_u32_mul_bps(base: u32, mult_bps: u32) -> u32 {
+    let res = base.to_u64() * mult_bps.to_u64() / BPS_BASE.to_u64()
+    if res > std.u32.MAX.to_u64() {
+        std.u32.MAX
+    } else {
+        res.to_u32()
+    }
+}
+
+priv fn building_max_hp(b: PlacedBuilding) -> u32 {
+    match b.kind {
+        .Core => core_tier_spec(b.level).core_hp
+        .Defense { kind } => defense_def(kind, b.level, b.orb_mode).hp
+        .Offense { kind } => offense_building_def(kind, b.level).hp
+        .Wall => 280 + (clamp_level(b.level) - 1).to_u32() * 95
+    }
+}
+
+priv fn defense_matches_domain(domain: TargetDomain, is_airborne: bool) -> bool {
+    match domain {
+        .GroundOnly => !is_airborne
+        .AirOnly => is_airborne
+        .GroundAndAir => true
+    }
+}
+
+priv fn apply_damage_to_actor(mut actor: SimActor, amount: u32) {
+    if !actor.alive || actor.invulnerable || amount == 0 {
+        return
+    }
+    if amount >= actor.hp {
+        actor.hp = 0
+        actor.alive = false
+    } else {
+        actor.hp -= amount
+    }
+}
+
+priv fn compute_destruction(buildings: [SimBuilding]) -> (u8, bool) {
+    let total_non_wall: u64 = 0
+    let destroyed_non_wall: u64 = 0
+    let core_destroyed = false
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        if b.kind is .Wall {
+            continue
+        }
+        total_non_wall += 1
+        if b.hp == 0 {
+            destroyed_non_wall += 1
+            if b.kind is .Core {
+                core_destroyed = true
+            }
+        }
+    }
+    if total_non_wall == 0 {
+        return (100, core_destroyed)
+    }
+    let pct = (destroyed_non_wall * 100) / total_non_wall
+    let clamped = if pct > 100 { 100 } else { pct.to_u8() }
+    (clamped, core_destroyed)
+}
+
+priv fn compute_stars(destruction_pct: u8, core_destroyed: bool) -> u8 {
+    let s: u8 = 0
+    if destruction_pct >= 50 {
+        s += 1
+    }
+    if core_destroyed {
+        s += 1
+    }
+    if destruction_pct >= 100 {
+        s += 1
+    }
+    s
+}
+
+priv fn make_frame(
+    tick: u32,
+    destruction_pct: u8,
+    buildings: [SimBuilding],
+    actors: [SimActor],
+    move shots: Vec<ShotEvent>,
+    totems: [ActiveTotem],
+    traps: [SimTrap]
+) -> RaidFrame {
+    let b_snaps: Vec<BuildingSnapshot> = []
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        b_snaps.push(BuildingSnapshot {
+            id: b.id,
+            hp: b.hp,
+            max_hp: b.max_hp,
+            destroyed: b.hp == 0,
+            revealed: b.revealed,
+            stunned: b.stun_ticks > 0
+        })
+    }
+    let a_snaps: Vec<ActorSnapshot> = []
+    for i in 0..actors.len() {
+        let a = actors[i]
+        a_snaps.push(ActorSnapshot {
+            id: a.id,
+            is_transcendent: a.is_transcendent,
+            unit_kind: a.unit_kind,
+            transcendent_kind: a.transcendent_kind,
+            is_airborne: a.is_airborne,
+            x10: a.x10,
+            y10: a.y10,
+            hp: a.hp,
+            max_hp: a.max_hp,
+            alive: a.alive,
+            cloaked: a.cloaked,
+            invulnerable: a.invulnerable,
+            enraged: a.enraged
+        })
+    }
+    let t_snaps: Vec<TotemSnapshot> = []
+    for i in 0..totems.len() {
+        let tm = totems[i]
+        if tm.remaining_ticks > 0 {
+            t_snaps.push(TotemSnapshot {
+                kind: tm.kind,
+                x10: tm.x10,
+                y10: tm.y10,
+                radius_tenths: tm.radius_tenths,
+                remaining_ticks: tm.remaining_ticks
+            })
+        }
+    }
+    let tr_snaps: Vec<TrapSnapshot> = []
+    for i in 0..traps.len() {
+        let tr = traps[i]
+        tr_snaps.push(TrapSnapshot {
+            id: tr.id,
+            kind: tr.kind,
+            x10: tr.x10,
+            y10: tr.y10,
+            triggered: tr.triggered,
+            puddle_ticks: tr.puddle_ticks
+        })
+    }
+    RaidFrame {
+        tick,
+        destruction_pct,
+        buildings: b_snaps,
+        actors: a_snaps,
+        shots,
+        active_totems: t_snaps,
+        traps: tr_snaps
+    }
+}
+
+priv fn step_toward_10(cur: u32, target: u32, step: u32) -> u32 {
+    if cur < target {
+        let diff = target - cur
+        if diff <= step { target } else { cur + step }
+    } else if cur > target {
+        let diff = cur - target
+        if diff <= step { target } else { cur - step }
+    } else {
+        cur
+    }
+}
+
+priv fn choose_building_target(actor: SimActor, buildings: [SimBuilding], force_defense: bool) -> Option<u64> {
+    let want_def = actor.targets_defenses_first || force_defense
+    let best_def: Option<u64> = .None
+    let best_def_d: u64 = std.u64.MAX
+    let best_any: Option<u64> = .None
+    let best_any_d: u64 = std.u64.MAX
+
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        if b.hp == 0 || b.kind is .Wall {
+            continue
+        }
+        if b.kind is .Defense { kind: .MythicalThorns } && !b.revealed {
+            continue
+        }
+        let d = dist_sq_10(actor.x10, actor.y10, b.center_x10, b.center_y10)
+        if b.kind is .Defense { .. } {
+            if d < best_def_d {
+                best_def_d = d
+                best_def = .Some(i)
+            }
+        }
+        if d < best_any_d {
+            best_any_d = d
+            best_any = .Some(i)
+        }
+    }
+    if want_def && best_def is .Some(_) {
+        best_def
+    } else {
+        best_any
+    }
+}
+
+priv fn find_wall_at(buildings: [SimBuilding], gx: u32, gy: u32) -> Option<u64> {
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        if b.hp > 0 && b.kind is .Wall && b.pos.x == gx && b.pos.y == gy {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { RaidError } {
+    if plan.transcendents.len() > 1 {
+        fail .TranscendentAlreadyDeployed
+    }
+    let raid_guard = new_raid(plan.seed, plan.village.core_level, plan.village.bench)
+    if plan.transcendents.len() == 1 {
+        deploy_transcendent(mut raid_guard, plan.transcendents[0].kind)?
+    }
+
+    let max_ticks = if plan.max_ticks == 0 || plan.max_ticks > MAX_RAID_TICKS {
+        MAX_RAID_TICKS
+    } else {
+        plan.max_ticks
+    }
+
+    let buildings: Vec<SimBuilding> = []
+    for i in 0..plan.village.buildings.len() {
+        let pb = plan.village.buildings[i]
+        let mhp = building_max_hp(pb)
+        let hidden = pb.kind is .Defense { kind: .MythicalThorns }
+        let cx10 = pb.pos.x * 10 + pb.footprint.w * 5
+        let cy10 = pb.pos.y * 10 + pb.footprint.h * 5
+        buildings.push(SimBuilding {
+            id: pb.id,
+            kind: pb.kind,
+            level: pb.level,
+            pos: pb.pos,
+            footprint: pb.footprint,
+            orb_mode: pb.orb_mode,
+            center_x10: cx10,
+            center_y10: cy10,
+            hp: mhp,
+            max_hp: mhp,
+            revealed: !hidden,
+            stun_ticks: 0,
+            orb_target_id: 0,
+            orb_ramp_ticks: 0
+        })
+    }
+
+    let traps: Vec<SimTrap> = []
+    for i in 0..plan.village.traps.len() {
+        let pt = plan.village.traps[i]
+        traps.push(SimTrap {
+            id: pt.id,
+            kind: pt.kind,
+            level: pt.level,
+            x10: pt.pos.x * 10 + 5,
+            y10: pt.pos.y * 10 + 5,
+            triggered: false,
+            puddle_ticks: 0
+        })
+    }
+
+    let actors: Vec<SimActor> = []
+    let totems: Vec<ActiveTotem> = []
+    let frames: Vec<RaidFrame> = []
+    let next_actor_id: u32 = 1
+    let units_deployed: u32 = 0
+    let total_planned_air_units: u32 = 0
+    for ui in 0..plan.units.len() {
+        if unit_def(plan.units[ui].kind, plan.units[ui].level).is_airborne {
+            total_planned_air_units += 1
+        }
+    }
+    let final_tick: u32 = 0
+
+    for tick in 0..=max_ticks {
+        final_tick = tick
+        let shots: Vec<ShotEvent> = []
+
+        for ti in 0..plan.transcendents.len() {
+            let td = plan.transcendents[ti]
+            if td.tick == tick {
+                let spec = transcendent_def(td.kind, td.level)
+                let gx = if td.pos.x >= GRID_WIDTH { GRID_WIDTH - 1 } else { td.pos.x }
+                let gy = if td.pos.y >= GRID_HEIGHT { GRID_HEIGHT - 1 } else { td.pos.y }
+                actors.push(SimActor {
+                    id: next_actor_id,
+                    is_transcendent: true,
+                    unit_kind: .None,
+                    transcendent_kind: .Some(td.kind),
+                    level: td.level,
+                    is_airborne: spec.is_airborne,
+                    x10: gx * 10 + 5,
+                    y10: gy * 10 + 5,
+                    hp: spec.hp,
+                    max_hp: spec.hp,
+                    base_dps: spec.dps,
+                    move_speed_tenths: 22,
+                    range_tenths: if spec.is_airborne { 26 } else { 14 },
+                    targets_defenses_first: false,
+                    breaks_walls_while_moving: false,
+                    mythical_mult_bps: BPS_BASE,
+                    alive: true,
+                    cloaked: false,
+                    invulnerable: false,
+                    enraged: false,
+                    stun_cd_ticks: 0,
+                    revived_once: false
+                })
+                next_actor_id += 1
+                if td.kind is .Euphenia && spec.aura_hp_bps > 0 {
+                    for ai in 0..actors.len() {
+                        let existing = actors[ai]
+                        if !existing.is_transcendent && existing.alive {
+                            let new_max = apply_bps_bonus(existing.max_hp, spec.aura_hp_bps)
+                            let added = if new_max > existing.max_hp { new_max - existing.max_hp } else { 0 }
+                            existing.max_hp = new_max
+                            existing.hp = if existing.hp + added > new_max { new_max } else { existing.hp + added }
+                            actors[ai] = existing
+                        }
+                    }
+                }
+            }
+        }
+
+        let euphenia_hp_aura: u32 = 0
+        for ai in 0..actors.len() {
+            let a = actors[ai]
+            if a.alive && a.transcendent_kind is .Some(.Euphenia) {
+                euphenia_hp_aura = transcendent_def(.Euphenia, a.level).aura_hp_bps
+            }
+        }
+
+        for ui in 0..plan.units.len() {
+            let ud = plan.units[ui]
+            if ud.tick == tick {
+                let spec = unit_def(ud.kind, ud.level)
+                let total_hp_bps = raid_guard.bench_buffs.hp_bonus_bps + euphenia_hp_aura
+                let mhp = apply_bps_bonus(spec.hp, total_hp_bps)
+                let dps = apply_bps_bonus(spec.dps, raid_guard.bench_buffs.atk_bonus_bps)
+                let gx = if ud.pos.x >= GRID_WIDTH { GRID_WIDTH - 1 } else { ud.pos.x }
+                let gy = if ud.pos.y >= GRID_HEIGHT { GRID_HEIGHT - 1 } else { ud.pos.y }
+                actors.push(SimActor {
+                    id: next_actor_id,
+                    is_transcendent: false,
+                    unit_kind: .Some(ud.kind),
+                    transcendent_kind: .None,
+                    level: ud.level,
+                    is_airborne: spec.is_airborne,
+                    x10: gx * 10 + 5,
+                    y10: gy * 10 + 5,
+                    hp: mhp,
+                    max_hp: mhp,
+                    base_dps: dps,
+                    move_speed_tenths: spec.move_speed_tenths,
+                    range_tenths: spec.range_tenths,
+                    targets_defenses_first: spec.targets_defenses_first,
+                    breaks_walls_while_moving: spec.breaks_walls_while_moving,
+                    mythical_mult_bps: spec.mythical_damage_mult_bps,
+                    alive: true,
+                    cloaked: false,
+                    invulnerable: false,
+                    enraged: false,
+                    stun_cd_ticks: 0,
+                    revived_once: false
+                })
+                next_actor_id += 1
+                units_deployed += 1
+            }
+        }
+
+        for tmi in 0..plan.totems.len() {
+            let tmd = plan.totems[tmi]
+            if tmd.tick == tick {
+                let spec = totem_def(tmd.kind, tmd.level)
+                let gx = if tmd.pos.x >= GRID_WIDTH { GRID_WIDTH - 1 } else { tmd.pos.x }
+                let gy = if tmd.pos.y >= GRID_HEIGHT { GRID_HEIGHT - 1 } else { tmd.pos.y }
+                totems.push(ActiveTotem {
+                    kind: tmd.kind,
+                    level: tmd.level,
+                    x10: gx * 10 + 5,
+                    y10: gy * 10 + 5,
+                    radius_tenths: spec.radius_tenths,
+                    magnitude_bps: spec.magnitude_bps,
+                    remaining_ticks: spec.duration_tenths,
+                    revive_consumed: false
+                })
+            }
+        }
+
+        let euphenia_atk_aura: u32 = 0
+        let raatid_air_atk_aura: u32 = 0
+        let air_units_dead: u32 = 0
+        for ai in 0..actors.len() {
+            let a = actors[ai]
+            if !a.is_transcendent && a.is_airborne && !a.alive {
+                air_units_dead += 1
+            }
+            if a.alive {
+                if a.transcendent_kind is .Some(.Euphenia) {
+                    euphenia_atk_aura = transcendent_def(.Euphenia, a.level).aura_atk_bps
+                } else if a.transcendent_kind is .Some(.CountRaatid) {
+                    raatid_air_atk_aura = transcendent_def(.CountRaatid, a.level).aura_atk_bps
+                }
+            }
+        }
+
+        for ai in 0..actors.len() {
+            let a = actors[ai]
+            a.cloaked = false
+            a.invulnerable = false
+            a.enraged = false
+            if a.stun_cd_ticks > 0 {
+                a.stun_cd_ticks -= 1
+            }
+            if a.alive && a.is_transcendent {
+                if a.transcendent_kind is .Some(.Krypton) {
+                    if a.hp.to_u64() * 100 < a.max_hp.to_u64() * 60 {
+                        a.enraged = true
+                    }
+                } else if a.transcendent_kind is .Some(.CountRaatid) {
+                    if total_planned_air_units > 0 && air_units_dead.to_u64() * 100 >= total_planned_air_units.to_u64() * 80 {
+                        a.enraged = true
+                    }
+                }
+            }
+            actors[ai] = a
+        }
+
+        for tmi in 0..totems.len() {
+            let tm = totems[tmi]
+            if tm.remaining_ticks == 0 {
+                continue
+            }
+            let r_sq = tm.radius_tenths.to_u64() * tm.radius_tenths.to_u64()
+            if tm.kind is .Redemption && !tm.revive_consumed {
+                for ai in 0..actors.len() {
+                    let a = actors[ai]
+                    if !a.alive && !a.revived_once && dist_sq_10(a.x10, a.y10, tm.x10, tm.y10) <= r_sq {
+                        let restored = clamp_u32_mul_bps(a.max_hp, tm.magnitude_bps)
+                        let clamped_hp = if restored == 0 {
+                            1
+                        } else if restored > a.max_hp {
+                            a.max_hp
+                        } else {
+                            restored
+                        }
+                        a.hp = clamped_hp
+                        a.alive = true
+                        a.revived_once = true
+                        actors[ai] = a
+                        tm.revive_consumed = true
+                        break
+                    }
+                }
+            } else {
+                for ai in 0..actors.len() {
+                    let a = actors[ai]
+                    if !a.alive || dist_sq_10(a.x10, a.y10, tm.x10, tm.y10) > r_sq {
+                        continue
+                    }
+                    match tm.kind {
+                        .Endurance => {
+                            let heal = clamp_u32_mul_bps(a.max_hp, tm.magnitude_bps) / TICKS_PER_SEC
+                            let next_hp = a.hp + (if heal == 0 { 1 } else { heal })
+                            a.hp = if next_hp > a.max_hp { a.max_hp } else { next_hp }
+                        }
+                        .Immortality => {
+                            a.invulnerable = true
+                        }
+                        .Mist => {
+                            if !a.is_transcendent {
+                                a.cloaked = true
+                            }
+                        }
+                        _ => {}
+                    }
+                    actors[ai] = a
+                }
+            }
+            totems[tmi] = tm
+        }
+
+        let pre_d = compute_destruction(buildings)
+        let any_revealed_non_wall = for bi in 0..buildings.len() {
+            let b = buildings[bi]
+            if b.hp > 0 && !(b.kind is .Wall) && b.revealed {
+                break true
+            }
+        } else {
+            false
+        }
+        if pre_d.0 >= 51 || !any_revealed_non_wall {
+            for bi in 0..buildings.len() {
+                let b = buildings[bi]
+                if b.hp > 0 && !b.revealed {
+                    b.revealed = true
+                    buildings[bi] = b
+                }
+            }
+        }
+
+        let alive_mask: Vec<bool> = []
+        let placed_list: Vec<PlacedBuilding> = []
+        for bi in 0..buildings.len() {
+            let b = buildings[bi]
+            alive_mask.push(b.hp > 0)
+            placed_list.push(PlacedBuilding {
+                id: b.id,
+                kind: b.kind,
+                level: b.level,
+                pos: b.pos,
+                footprint: b.footprint,
+                orb_mode: b.orb_mode
+            })
+        }
+
+        for ai in 0..actors.len() {
+            let a = actors[ai]
+            if !a.alive {
+                continue
+            }
+
+            let power_bps: u32 = 0
+            let force_def = false
+            for tmi in 0..totems.len() {
+                let tm = totems[tmi]
+                if tm.remaining_ticks == 0 {
+                    continue
+                }
+                let r_sq = tm.radius_tenths.to_u64() * tm.radius_tenths.to_u64()
+                if dist_sq_10(a.x10, a.y10, tm.x10, tm.y10) <= r_sq {
+                    if tm.kind is .Power {
+                        if tm.magnitude_bps > power_bps {
+                            power_bps = tm.magnitude_bps
+                        }
+                    } else if tm.kind is .Focus {
+                        force_def = true
+                    }
+                }
+            }
+
+            let .Some(b_idx) = choose_building_target(a, buildings, force_def) else {
+                continue
+            }
+            let target_b = buildings[b_idx]
+            let range_with_fp = a.range_tenths + (target_b.footprint.w * 5)
+            let range_sq = range_with_fp.to_u64() * range_with_fp.to_u64()
+            let cur_d_sq = dist_sq_10(a.x10, a.y10, target_b.center_x10, target_b.center_y10)
+
+            let rage_haste: u32 = if a.enraged {
+                if a.transcendent_kind is .Some(.CountRaatid) {
+                    transcendent_def(.CountRaatid, a.level).rage_haste_bps
+                } else if a.transcendent_kind is .Some(.Krypton) {
+                    transcendent_def(.Krypton, a.level).rage_haste_bps
+                } else {
+                    0
+                }
+            } else {
+                0
+            }
+            let speed_mult = BPS_BASE + power_bps + rage_haste
+            let step_10 = clamp_u32_mul_bps(a.move_speed_tenths, speed_mult) / TICKS_PER_SEC
+            let move_step = if step_10 == 0 { 1 } else { step_10 }
+
+            let atk_bonus_bps = power_bps
+                + (if !a.is_transcendent { euphenia_atk_aura } else { 0 })
+                + (if !a.is_transcendent && a.is_airborne { raatid_air_atk_aura } else { 0 })
+                + (if a.enraged {
+                    if a.transcendent_kind is .Some(.CountRaatid) {
+                        transcendent_def(.CountRaatid, a.level).rage_atk_bps
+                    } else if a.transcendent_kind is .Some(.Krypton) {
+                        transcendent_def(.Krypton, a.level).rage_atk_bps
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                })
+            let raw_tick_dmg = clamp_u32_mul_bps(a.base_dps, BPS_BASE + atk_bonus_bps) / TICKS_PER_SEC
+            let jitter = (SimRng.next_u64() % 3).to_u32()
+            let tick_dmg = if raw_tick_dmg == 0 { 1 } else { raw_tick_dmg + jitter }
+
+            if cur_d_sq <= range_sq {
+                if tick_dmg >= target_b.hp {
+                    target_b.hp = 0
+                } else {
+                    target_b.hp -= tick_dmg
+                }
+                if a.transcendent_kind is .Some(.Midas) && a.stun_cd_ticks == 0 && target_b.hp > 0 {
+                    let ms = transcendent_def(.Midas, a.level)
+                    target_b.stun_ticks = ms.stun_duration_ms / 100
+                    a.stun_cd_ticks = ms.stun_cooldown_ms / 100
+                }
+                buildings[b_idx] = target_b
+                if a.range_tenths >= 20 {
+                    shots.push(ShotEvent {
+                        from_x10: a.x10,
+                        from_y10: a.y10,
+                        to_x10: target_b.center_x10,
+                        to_y10: target_b.center_y10,
+                        style: 1
+                    })
+                }
+            } else {
+                let start_tile = GridPos { x: a.x10 / 10, y: a.y10 / 10 }
+                let goal_tile = GridPos { x: target_b.center_x10 / 10, y: target_b.center_y10 / 10 }
+                let next_x10 = target_b.center_x10
+                let next_y10 = target_b.center_y10
+                if !a.is_airborne {
+                    let nav = build_nav_grid(placed_list, alive_mask, target_b.id)
+                    let pmode = if a.breaks_walls_while_moving { PathMode.WallBreaker } else { PathMode.Ground }
+                    let path = find_path_astar(nav, start_tile, goal_tile, pmode)
+                    if path.len() >= 2 {
+                        let wp = path[1]
+                        if find_wall_at(buildings, wp.x, wp.y) is .Some(w_idx) {
+                            let wb = buildings[w_idx]
+                            let wall_dmg = if a.breaks_walls_while_moving { tick_dmg * 8 } else { tick_dmg }
+                            if wall_dmg >= wb.hp {
+                                wb.hp = 0
+                            } else {
+                                wb.hp -= wall_dmg
+                            }
+                            buildings[w_idx] = wb
+                            if wb.hp > 0 {
+                                actors[ai] = a
+                                continue
+                            }
+                        }
+                        next_x10 = wp.x * 10 + 5
+                        next_y10 = wp.y * 10 + 5
+                    }
+                }
+                a.x10 = step_toward_10(a.x10, next_x10, move_step)
+                a.y10 = step_toward_10(a.y10, next_y10, move_step)
+            }
+            actors[ai] = a
+        }
+
+        for tri in 0..traps.len() {
+            let tr = traps[tri]
+            let spec = trap_def(tr.kind, tr.level)
+            if !tr.triggered {
+                let trig_sq = spec.trigger_radius_tenths.to_u64() * spec.trigger_radius_tenths.to_u64()
+                let hit_idx: Option<u64> = .None
+                for ai in 0..actors.len() {
+                    let a = actors[ai]
+                    if !a.alive || !defense_matches_domain(spec.target_domain, a.is_airborne) {
+                        continue
+                    }
+                    if dist_sq_10(a.x10, a.y10, tr.x10, tr.y10) <= trig_sq {
+                        hit_idx = .Some(ai)
+                        break
+                    }
+                }
+                if hit_idx is .Some(single_ai) {
+                    tr.triggered = true
+                    if spec.is_seeking {
+                        let a = actors[single_ai]
+                        apply_damage_to_actor(mut a, spec.burst_damage)
+                        actors[single_ai] = a
+                    } else {
+                        let aoe_sq = spec.aoe_radius_tenths.to_u64() * spec.aoe_radius_tenths.to_u64()
+                        for ai in 0..actors.len() {
+                            let a = actors[ai]
+                            if !a.alive || !defense_matches_domain(spec.target_domain, a.is_airborne) {
+                                continue
+                            }
+                            if dist_sq_10(a.x10, a.y10, tr.x10, tr.y10) <= aoe_sq {
+                                apply_damage_to_actor(mut a, spec.burst_damage)
+                                actors[ai] = a
+                            }
+                        }
+                    }
+                    if spec.dot_duration_secs > 0 {
+                        tr.puddle_ticks = spec.dot_duration_secs * TICKS_PER_SEC
+                    }
+                }
+            } else if tr.puddle_ticks > 0 {
+                let aoe_sq = spec.aoe_radius_tenths.to_u64() * spec.aoe_radius_tenths.to_u64()
+                let dot_tick = if spec.dot_dps / TICKS_PER_SEC == 0 { 1 } else { spec.dot_dps / TICKS_PER_SEC }
+                for ai in 0..actors.len() {
+                    let a = actors[ai]
+                    if !a.alive || !defense_matches_domain(spec.target_domain, a.is_airborne) {
+                        continue
+                    }
+                    if dist_sq_10(a.x10, a.y10, tr.x10, tr.y10) <= aoe_sq {
+                        apply_damage_to_actor(mut a, dot_tick)
+                        actors[ai] = a
+                    }
+                }
+                tr.puddle_ticks -= 1
+            }
+            traps[tri] = tr
+        }
+
+        for bi in 0..buildings.len() {
+            let b = buildings[bi]
+            if b.hp == 0 {
+                continue
+            }
+            if b.stun_ticks > 0 {
+                b.stun_ticks -= 1
+                buildings[bi] = b
+                continue
+            }
+            if b.kind is .Defense { kind } {
+                let spec = defense_def(kind, b.level, b.orb_mode)
+                let min_r10 = spec.min_range_tiles * 10
+                let max_r10 = spec.max_range_tiles * 10
+                let min_sq = min_r10.to_u64() * min_r10.to_u64()
+                let max_sq = max_r10.to_u64() * max_r10.to_u64()
+
+                let targets: Vec<u64> = []
+                let max_targets: u64 = if kind is .WrathfulOrb && b.orb_mode is .MultiTarget { 3 } else { 1 }
+
+                let euphenia_idx: Option<u64> = .None
+                for ai in 0..actors.len() {
+                    let a = actors[ai]
+                    if !a.alive || a.cloaked || !defense_matches_domain(spec.target_domain, a.is_airborne) {
+                        continue
+                    }
+                    let d_sq = dist_sq_10(a.x10, a.y10, b.center_x10, b.center_y10)
+                    if d_sq < min_sq || d_sq > max_sq {
+                        continue
+                    }
+                    if a.transcendent_kind is .Some(.Euphenia) {
+                        euphenia_idx = .Some(ai)
+                    }
+                }
+                if euphenia_idx is .Some(e_idx) {
+                    targets.push(e_idx)
+                }
+
+                if kind is .WrathfulOrb && b.orb_mode is .SingleRamping && b.orb_target_id > 0 && targets.len() == 0 {
+                    for ai in 0..actors.len() {
+                        let a = actors[ai]
+                        if a.id == b.orb_target_id && a.alive && !a.cloaked && defense_matches_domain(spec.target_domain, a.is_airborne) {
+                            let d_sq = dist_sq_10(a.x10, a.y10, b.center_x10, b.center_y10)
+                            if d_sq >= min_sq && d_sq <= max_sq {
+                                targets.push(ai)
+                            }
+                            break
+                        }
+                    }
+                }
+
+                while targets.len() < max_targets {
+                    let best_ai: Option<u64> = .None
+                    let best_d: u64 = std.u64.MAX
+                    for ai in 0..actors.len() {
+                        let a = actors[ai]
+                        if !a.alive || a.cloaked || !defense_matches_domain(spec.target_domain, a.is_airborne) {
+                            continue
+                        }
+                        let already = for ti in 0..targets.len() {
+                            if targets[ti] == ai {
+                                break true
+                            }
+                        } else {
+                            false
+                        }
+                        if already {
+                            continue
+                        }
+                        let d_sq = dist_sq_10(a.x10, a.y10, b.center_x10, b.center_y10)
+                        if d_sq < min_sq || d_sq > max_sq {
+                            continue
+                        }
+                        if d_sq < best_d {
+                            best_d = d_sq
+                            best_ai = .Some(ai)
+                        }
+                    }
+                    if best_ai is .Some(chosen) {
+                        targets.push(chosen)
+                    } else {
+                        break
+                    }
+                }
+
+                if targets.len() > 0 {
+                    if spec.is_hidden_popup {
+                        b.revealed = true
+                    }
+                    for ti in 0..targets.len() {
+                        let t_ai = targets[ti]
+                        let tgt = actors[t_ai]
+                        let ramp_mult: u32 = if kind is .WrathfulOrb && b.orb_mode is .SingleRamping {
+                            if b.orb_target_id == tgt.id {
+                                b.orb_ramp_ticks += 1
+                            } else {
+                                b.orb_target_id = tgt.id
+                                b.orb_ramp_ticks = 1
+                            }
+                            if b.orb_ramp_ticks >= 30 {
+                                30_000
+                            } else if b.orb_ramp_ticks >= 15 {
+                                20_000
+                            } else {
+                                BPS_BASE
+                            }
+                        } else {
+                            BPS_BASE
+                        }
+                        let myth_mult = if spec.is_mythical { tgt.mythical_mult_bps } else { BPS_BASE }
+                        let scaled_dps = clamp_u32_mul_bps(clamp_u32_mul_bps(spec.dps, ramp_mult), myth_mult)
+                        let dmg = if scaled_dps / TICKS_PER_SEC == 0 { 1 } else { scaled_dps / TICKS_PER_SEC }
+
+                        if spec.splash_radius_tenths > 0 {
+                            let sp_sq = spec.splash_radius_tenths.to_u64() * spec.splash_radius_tenths.to_u64()
+                            for si in 0..actors.len() {
+                                let sa = actors[si]
+                                if !sa.alive || sa.cloaked || !defense_matches_domain(spec.target_domain, sa.is_airborne) {
+                                    continue
+                                }
+                                if dist_sq_10(sa.x10, sa.y10, tgt.x10, tgt.y10) <= sp_sq {
+                                    apply_damage_to_actor(mut sa, dmg)
+                                    actors[si] = sa
+                                }
+                            }
+                        } else {
+                            apply_damage_to_actor(mut tgt, dmg)
+                            actors[t_ai] = tgt
+                        }
+                        let shot_style: u8 = if spec.is_mythical {
+                            3
+                        } else if spec.splash_radius_tenths > 0 {
+                            2
+                        } else {
+                            0
+                        }
+                        shots.push(ShotEvent {
+                            from_x10: b.center_x10,
+                            from_y10: b.center_y10,
+                            to_x10: tgt.x10,
+                            to_y10: tgt.y10,
+                            style: shot_style
+                        })
+                    }
+                } else if kind is .WrathfulOrb {
+                    b.orb_target_id = 0
+                    b.orb_ramp_ticks = 0
+                }
+                buildings[bi] = b
+            }
+        }
+
+        let d_pair = compute_destruction(buildings)
+        let pct = d_pair.0
+        let any_pending_unit = for ui in 0..plan.units.len() {
+            if plan.units[ui].tick > tick {
+                break true
+            }
+        } else {
+            false
+        }
+        let any_pending_trans = for ti in 0..plan.transcendents.len() {
+            if plan.transcendents[ti].tick > tick {
+                break true
+            }
+        } else {
+            false
+        }
+        let any_pending_redemption = for tmi in 0..plan.totems.len() {
+            if plan.totems[tmi].tick > tick && plan.totems[tmi].kind is .Redemption {
+                break true
+            }
+        } else {
+            false
+        }
+        let any_pending = any_pending_unit || any_pending_trans || any_pending_redemption
+        let any_alive = for ai in 0..actors.len() {
+            if actors[ai].alive {
+                break true
+            }
+        } else {
+            false
+        }
+        let done = pct >= 100 || (!any_pending && !any_alive && tick > 0)
+        if tick % FRAME_STRIDE == 0 || done || tick == max_ticks {
+            frames.push(make_frame(tick, pct, buildings, actors, move shots, totems, traps))
+        }
+        for tmi in 0..totems.len() {
+            let tm = totems[tmi]
+            if tm.remaining_ticks > 0 {
+                tm.remaining_ticks -= 1
+                totems[tmi] = tm
+            }
+        }
+        if done {
+            break
+        }
+    }
+
+    let final_d = compute_destruction(buildings)
+    let destruction_pct = final_d.0
+    let core_destroyed = final_d.1
+    let stars = compute_stars(destruction_pct, core_destroyed)
+    let units_survived: u32 = 0
+    for ai in 0..actors.len() {
+        if !actors[ai].is_transcendent && actors[ai].alive {
+            units_survived += 1
+        }
+    }
+    RaidReplay {
+        seed: plan.seed,
+        total_ticks: final_tick,
+        destruction_pct,
+        core_destroyed,
+        stars,
+        bench_buffs: raid_guard.bench_buffs,
+        active_transcendent: raid_guard.active_transcendent,
+        units_deployed,
+        units_survived,
+        frames
+    }
+}

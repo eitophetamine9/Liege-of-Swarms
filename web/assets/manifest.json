@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "baseTilePixels": 16,
   "scaling": "nearest-neighbor",
   "paletteTheme": "earthy-fantasy",
@@ -28,6 +28,22 @@
       "tilesW": 3,
       "tilesH": 3
     },
+    "building.wall": {
+      "path": "assets/sprites/building_wall.png",
+      "category": "building",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "fx.rubble": {
+      "path": "assets/sprites/fx_rubble.png",
+      "category": "fx",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
     "defense.ballista": {
       "path": "assets/sprites/defense_ballista.png",
       "category": "defense",
@@ -44,6 +60,110 @@
       "tilesW": 2,
       "tilesH": 2
     },
+    "defense.rocketeers_experiment": {
+      "path": "assets/sprites/defense_rocketeers_experiment.png",
+      "category": "defense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery": {
+      "path": "assets/sprites/defense_anti_air_artillery.png",
+      "category": "defense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mythical_thorns": {
+      "path": "assets/sprites/defense_mythical_thorns.png",
+      "category": "defense",
+      "width": 32,
+      "height": 32,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mystical_elves_watchtower": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower.png",
+      "category": "defense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.wrathful_orb": {
+      "path": "assets/sprites/defense_wrathful_orb.png",
+      "category": "defense",
+      "width": 32,
+      "height": 32,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.training_center": {
+      "path": "assets/sprites/offense_training_center.png",
+      "category": "offense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.hub": {
+      "path": "assets/sprites/offense_hub.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.transcendent_shrine": {
+      "path": "assets/sprites/offense_transcendent_shrine.png",
+      "category": "offense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge": {
+      "path": "assets/sprites/offense_totem_forge.png",
+      "category": "offense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "trap.landmines": {
+      "path": "assets/sprites/trap_landmines.png",
+      "category": "trap",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "trap.poisonous_vines": {
+      "path": "assets/sprites/trap_poisonous_vines.png",
+      "category": "trap",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "trap.cloud": {
+      "path": "assets/sprites/trap_cloud.png",
+      "category": "trap",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "trap.angry_cloud": {
+      "path": "assets/sprites/trap_angry_cloud.png",
+      "category": "trap",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
     "unit.heretic": {
       "path": "assets/sprites/unit_heretic.png",
       "category": "unit",
@@ -55,6 +175,126 @@
     "unit.sharpshooter": {
       "path": "assets/sprites/unit_sharpshooter.png",
       "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.crusader": {
+      "path": "assets/sprites/unit_crusader.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.cavalry_knights": {
+      "path": "assets/sprites/unit_cavalry_knights.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.brutes": {
+      "path": "assets/sprites/unit_brutes.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.gryphon": {
+      "path": "assets/sprites/unit_gryphon.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.wyrm": {
+      "path": "assets/sprites/unit_wyrm.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "transcendent.krypton": {
+      "path": "assets/sprites/transcendent_krypton.png",
+      "category": "transcendent",
+      "width": 24,
+      "height": 24,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "transcendent.euphenia": {
+      "path": "assets/sprites/transcendent_euphenia.png",
+      "category": "transcendent",
+      "width": 24,
+      "height": 24,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "transcendent.midas": {
+      "path": "assets/sprites/transcendent_midas.png",
+      "category": "transcendent",
+      "width": 24,
+      "height": 24,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "transcendent.count_raatid": {
+      "path": "assets/sprites/transcendent_count_raatid.png",
+      "category": "transcendent",
+      "width": 24,
+      "height": 24,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.power": {
+      "path": "assets/sprites/totem_power.png",
+      "category": "totem",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.endurance": {
+      "path": "assets/sprites/totem_endurance.png",
+      "category": "totem",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.immortality": {
+      "path": "assets/sprites/totem_immortality.png",
+      "category": "totem",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.focus": {
+      "path": "assets/sprites/totem_focus.png",
+      "category": "totem",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.redemption": {
+      "path": "assets/sprites/totem_redemption.png",
+      "category": "totem",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "totem.mist": {
+      "path": "assets/sprites/totem_mist.png",
+      "category": "totem",
       "width": 16,
       "height": 16,
       "tilesW": 1,

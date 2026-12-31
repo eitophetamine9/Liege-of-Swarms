@@ -1,22 +1,40 @@
 import type { VillageStatePayload } from "./wasm.js";
 
-const STORAGE_KEY = "liege_of_swarms_save_v1";
+const STORAGE_KEY = "liege_of_swarms_save_v2";
 
-function isVillageStateShape(value: unknown): value is VillageStatePayload {
+function normalizeVillage(value: unknown): VillageStatePayload | null {
   if (typeof value !== "object" || value === null) {
-    return false;
+    return null;
   }
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.core_level === "number" &&
-    typeof v.builder_count === "number" &&
-    typeof v.gold === "number" &&
-    typeof v.elixir === "number" &&
-    typeof v.last_saved_timestamp === "number" &&
-    Array.isArray(v.buildings) &&
-    Array.isArray(v.upgrades) &&
-    Array.isArray(v.bench)
-  );
+  if (
+    typeof v.core_level !== "number" ||
+    typeof v.builder_count !== "number" ||
+    typeof v.gold !== "number" ||
+    typeof v.elixir !== "number" ||
+    typeof v.last_saved_timestamp !== "number" ||
+    !Array.isArray(v.buildings) ||
+    !Array.isArray(v.upgrades) ||
+    !Array.isArray(v.bench)
+  ) {
+    return null;
+  }
+  const normalizedBuildings = (v.buildings as Array<Record<string, unknown>>).map((b) => ({
+    ...b,
+    orb_mode: typeof b.orb_mode === "string" ? b.orb_mode : "SingleRamping",
+  }));
+  const traps = Array.isArray(v.traps) ? v.traps : [];
+  return {
+    core_level: v.core_level,
+    builder_count: v.builder_count,
+    gold: v.gold,
+    elixir: v.elixir,
+    last_saved_timestamp: v.last_saved_timestamp,
+    buildings: normalizedBuildings as unknown as VillageStatePayload["buildings"],
+    traps: traps as VillageStatePayload["traps"],
+    upgrades: v.upgrades as VillageStatePayload["upgrades"],
+    bench: v.bench as VillageStatePayload["bench"],
+  };
 }
 
 export function saveVillageLocal(village: VillageStatePayload): boolean {
@@ -35,7 +53,7 @@ export function loadVillageLocal(): VillageStatePayload | null {
       return null;
     }
     const parsed: unknown = JSON.parse(raw);
-    return isVillageStateShape(parsed) ? parsed : null;
+    return normalizeVillage(parsed);
   } catch {
     return null;
   }
@@ -59,8 +77,9 @@ export function importVillageBase64(encoded: string): VillageStatePayload {
   }
   const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const parsed: unknown = JSON.parse(json);
-  if (!isVillageStateShape(parsed)) {
+  const normalized = normalizeVillage(parsed);
+  if (!normalized) {
     throw new Error("Invalid village save payload");
   }
-  return parsed;
+  return normalized;
 }
