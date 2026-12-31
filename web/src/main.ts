@@ -6,6 +6,7 @@ import {
   MIN_CAMERA_ZOOM,
   renderGameCanvas,
   screenToTile,
+  zoomCameraAt,
   type GridCamera,
   type PlacementGhost,
   type RaidMarkers,
@@ -254,6 +255,7 @@ async function boot(): Promise<void> {
   let replay: RaidReplayPayload | null = null;
   let replayFrameIdx = 0;
   let playing = false;
+  let raidClaimed = false;
   let playbackSpeed = 1;
   let lastAnimTs = 0;
   let frameAccumMs = 0;
@@ -731,8 +733,10 @@ async function boot(): Promise<void> {
       raidBtn.addEventListener("click", () => {
         activeCampaignId = st.id;
         raidTargetCampaignId = st.id;
+        raidMarkers = { units: [], transcendents: [], totems: [] };
         replay = null;
         playing = false;
+        raidClaimed = false;
         setMode("raid");
       });
 
@@ -882,6 +886,23 @@ async function boot(): Promise<void> {
     renderRaidSummary();
   }
 
+  function claimCampaignIfEligible(): void {
+    if (raidClaimed || raidTargetCampaignId === null || !replay || replay.stars <= 0) {
+      return;
+    }
+    raidClaimed = true;
+    try {
+      const claimed = core.claimCampaign(village, raidTargetCampaignId, replay.stars);
+      village = claimed.village;
+      saveVillageLocal(village);
+      showToast(
+        `Campaign Stage ${raidTargetCampaignId}: ${replay.stars} Stars! +${claimed.gold_awarded} Gold / +${claimed.elixir_awarded} Elixir`
+      );
+      refreshAll();
+    } catch {
+    }
+  }
+
   function runRaidSimulation(preserveFrameTick = false): void {
     if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
       showToast("Drop at least one Unit or Transcendent on the map first", true);
@@ -905,22 +926,8 @@ async function boot(): Promise<void> {
       replayFrameIdx = Math.max(0, Math.min(replay.frames.length - 1, prevIdx));
       playing = true;
       frameAccumMs = 0;
-
       if (!preserveFrameTick) {
-        if (raidTargetCampaignId !== null && replay.stars > 0) {
-          try {
-            const claimed = core.claimCampaign(village, raidTargetCampaignId, replay.stars);
-            village = claimed.village;
-            saveVillageLocal(village);
-            showToast(
-              `Campaign Stage ${raidTargetCampaignId}: ${replay.stars} Stars! +${claimed.gold_awarded} Gold / +${claimed.elixir_awarded} Elixir`
-            );
-          } catch {
-            showToast(`Simulated ${replay.frames.length} frames (${replay.destruction_pct}%)`);
-          }
-        } else {
-          showToast(`Raid live: ${replay.destruction_pct}% destruction (${replay.stars} Stars, Seed ${seed})`);
-        }
+        showToast(`Raid live: ${replay.destruction_pct}% projected (${replay.stars} Stars, Seed ${seed})`);
       }
       refreshAll();
     } catch (err) {
@@ -931,6 +938,7 @@ async function boot(): Promise<void> {
   function populateQuickSwarm(): void {
     replay = null;
     playing = false;
+    raidClaimed = false;
     const lvOf = (k: string): number => unitLevelFromVillage(village.unit_levels, k);
     raidMarkers = {
       units: [
@@ -962,23 +970,31 @@ async function boot(): Promise<void> {
 
   document.getElementById("btn-target-own")?.addEventListener("click", () => {
     raidTargetCampaignId = null;
+    raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
     playing = false;
+    raidClaimed = false;
     refreshAll();
   });
 
   document.getElementById("btn-zoom-in")?.addEventListener("click", () => {
-    camera = clampCamera(
+    camera = zoomCameraAt(
       canvas,
-      { ...camera, zoom: Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + 0.25).toFixed(2))) },
+      camera,
+      Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + 0.25).toFixed(2))),
+      canvas.width / 2,
+      canvas.height / 2,
       catalog.grid_width,
       catalog.grid_height
     );
   });
   document.getElementById("btn-zoom-out")?.addEventListener("click", () => {
-    camera = clampCamera(
+    camera = zoomCameraAt(
       canvas,
-      { ...camera, zoom: Math.max(MIN_CAMERA_ZOOM, Number((camera.zoom - 0.25).toFixed(2))) },
+      camera,
+      Math.max(MIN_CAMERA_ZOOM, Number((camera.zoom - 0.25).toFixed(2))),
+      canvas.width / 2,
+      canvas.height / 2,
       catalog.grid_width,
       catalog.grid_height
     );
@@ -992,6 +1008,7 @@ async function boot(): Promise<void> {
     raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
     playing = false;
+    raidClaimed = false;
     refreshAll();
   });
   document.getElementById("btn-simulate-raid")?.addEventListener("click", () => runRaidSimulation(false));
@@ -1159,9 +1176,18 @@ async function boot(): Promise<void> {
         renderInspector();
       }
     } else if (mode === "raid") {
+      const targetMap = activeMapVillage();
       const currentTick = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx]?.tick ?? 0 : 0;
       const hadReplay = replay !== null;
+      if (raidBrush.category !== "totem" && findBuildingAtTile(targetMap, tile) !== null) {
+        showToast("Deploy units outside building footprints", true);
+        return;
+      }
       if (raidBrush.category === "unit") {
+        if (raidMarkers.units.length >= 200) {
+          showToast("Unit deployment cap reached (200 max)", true);
+          return;
+        }
         raidMarkers.units.push({
           tick: hadReplay ? currentTick : 0,
           kind: raidBrush.kind,
@@ -1170,12 +1196,20 @@ async function boot(): Promise<void> {
         });
         runRaidSimulation(hadReplay);
       } else if (raidBrush.category === "transcendent") {
+        if (hadReplay && raidMarkers.transcendents.length >= 1) {
+          showToast("Strictly 1 Transcendent can be deployed per raid", true);
+          return;
+        }
         raidMarkers.transcendents = [
           { tick: hadReplay ? currentTick : 0, kind: raidBrush.kind, level: village.core_level, pos: tile },
         ];
-        showToast(`Deployed ${labelFor(raidBrush.kind)} (1 max per raid)`);
         runRaidSimulation(hadReplay);
+        showToast(`Deployed ${labelFor(raidBrush.kind)} (1 max per raid)`);
       } else {
+        if (raidMarkers.totems.length >= 32) {
+          showToast("Totem deployment cap reached (32 max)", true);
+          return;
+        }
         raidMarkers.totems.push({
           tick: hadReplay ? currentTick : 4,
           kind: raidBrush.kind,
@@ -1195,9 +1229,12 @@ async function boot(): Promise<void> {
     "wheel",
     (ev) => {
       ev.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const anchorX = (ev.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+      const anchorY = (ev.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
       const delta = ev.deltaY < 0 ? 0.15 : -0.15;
       const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + delta).toFixed(2))));
-      camera = clampCamera(canvas, { ...camera, zoom: nextZoom }, catalog.grid_width, catalog.grid_height);
+      camera = zoomCameraAt(canvas, camera, nextZoom, anchorX, anchorY, catalog.grid_width, catalog.grid_height);
     },
     { passive: false }
   );
@@ -1285,6 +1322,7 @@ async function boot(): Promise<void> {
         replayFrameIdx = Math.min(replay.frames.length - 1, replayFrameIdx + advance);
         if (replayFrameIdx >= replay.frames.length - 1) {
           playing = false;
+          claimCampaignIfEligible();
         }
         renderRaidSummary();
       }

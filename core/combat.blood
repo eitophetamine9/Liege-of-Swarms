@@ -429,13 +429,28 @@ priv fn find_wall_at(buildings: [SimBuilding], gx: u32, gy: u32) -> Option<u64> 
 priv fn find_blocking_building_at(buildings: [SimBuilding], gx: u32, gy: u32, ignore_id: u32) -> Option<u64> {
     for i in 0..buildings.len() {
         let b = buildings[i]
-        if b.hp > 0 && b.id != ignore_id && !(b.kind is .Wall) {
+        if b.hp > 0 && b.revealed && b.id != ignore_id && !(b.kind is .Wall) {
             if gx >= b.pos.x && gx < b.pos.x + b.footprint.w && gy >= b.pos.y && gy < b.pos.y + b.footprint.h {
                 return .Some(i)
             }
         }
     }
     .None
+}
+
+priv fn mark_building_nav(mut nav: Vec<u8>, b: SimBuilding, val: u8) {
+    if b.pos.x >= GRID_WIDTH || b.pos.y >= GRID_HEIGHT || b.footprint.w == 0 || b.footprint.h == 0 {
+        return
+    }
+    let xe_u64 = b.pos.x.to_u64() + b.footprint.w.to_u64()
+    let ye_u64 = b.pos.y.to_u64() + b.footprint.h.to_u64()
+    let xe = if xe_u64 > GRID_WIDTH.to_u64() { GRID_WIDTH } else { xe_u64.to_u32() }
+    let ye = if ye_u64 > GRID_HEIGHT.to_u64() { GRID_HEIGHT } else { ye_u64.to_u32() }
+    for yy in b.pos.y..ye {
+        for xx in b.pos.x..xe {
+            nav[(yy * GRID_WIDTH + xx).to_u64()] = val
+        }
+    }
 }
 
 pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { RaidError } {
@@ -752,7 +767,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
         let placed_list: Vec<PlacedBuilding> = []
         for bi in 0..buildings.len() {
             let b = buildings[bi]
-            alive_mask.push(b.hp > 0)
+            alive_mask.push(b.hp > 0 && b.revealed)
             placed_list.push(PlacedBuilding {
                 id: b.id,
                 kind: b.kind,
@@ -762,6 +777,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 orb_mode: b.orb_mode
             })
         }
+        let shared_nav = build_nav_grid(placed_list, alive_mask, 0)
 
         for ai in 0..actors.len() {
             let a = actors[ai]
@@ -836,6 +852,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 a.attacking = true
                 if tick_dmg >= target_b.hp {
                     target_b.hp = 0
+                    mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
                 } else {
                     target_b.hp -= tick_dmg
                 }
@@ -855,15 +872,21 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 })
             } else {
                 let start_tile = GridPos { x: a.x10 / 10, y: a.y10 / 10 }
-                let goal_x = if edge_pt.0 / 10 >= GRID_WIDTH { GRID_WIDTH - 1 } else { edge_pt.0 / 10 }
-                let goal_y = if edge_pt.1 / 10 >= GRID_HEIGHT { GRID_HEIGHT - 1 } else { edge_pt.1 / 10 }
+                let max_gx = target_b.pos.x + (if target_b.footprint.w > 0 { target_b.footprint.w - 1 } else { 0 })
+                let max_gy = target_b.pos.y + (if target_b.footprint.h > 0 { target_b.footprint.h - 1 } else { 0 })
+                let raw_gx = edge_pt.0 / 10
+                let raw_gy = edge_pt.1 / 10
+                let goal_x = if raw_gx < target_b.pos.x { target_b.pos.x } else if raw_gx > max_gx { max_gx } else { raw_gx }
+                let goal_y = if raw_gy < target_b.pos.y { target_b.pos.y } else if raw_gy > max_gy { max_gy } else { raw_gy }
                 let goal_tile = GridPos { x: goal_x, y: goal_y }
                 let next_x10 = edge_pt.0
                 let next_y10 = edge_pt.1
                 if !a.is_airborne {
-                    let nav = build_nav_grid(placed_list, alive_mask, target_b.id)
+                    let prev_mark = if target_b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
+                    mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
                     let pmode = if a.breaks_walls_while_moving { PathMode.WallBreaker } else { PathMode.Ground }
-                    let path = find_path_astar(nav, start_tile, goal_tile, pmode)
+                    let path = find_path_astar(shared_nav, start_tile, goal_tile, pmode)
+                    mark_building_nav(mut shared_nav, target_b, prev_mark)
                     if path.len() >= 2 {
                         let wp = path[1]
                         if find_wall_at(buildings, wp.x, wp.y) is .Some(w_idx) {
@@ -871,6 +894,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                             let wall_dmg = if a.breaks_walls_while_moving { tick_dmg * 8 } else { tick_dmg }
                             if wall_dmg >= wb.hp {
                                 wb.hp = 0
+                                mark_building_nav(mut shared_nav, wb, CELL_OPEN)
                             } else {
                                 wb.hp -= wall_dmg
                             }
@@ -893,6 +917,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                             let bb = buildings[blk_idx]
                             if tick_dmg >= bb.hp {
                                 bb.hp = 0
+                                mark_building_nav(mut shared_nav, bb, CELL_OPEN)
                             } else {
                                 bb.hp -= tick_dmg
                             }
