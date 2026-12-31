@@ -1,0 +1,205 @@
+namespace liege_core
+
+@derive(std.Json)
+pub struct CoreCatalog {
+    pub version: u32
+    pub max_core_level: u8
+    pub grid_width: u32
+    pub grid_height: u32
+    pub core_tiers: Vec<CoreTierSpec>
+    pub defenses: Vec<DefenseDef>
+    pub traps: Vec<TrapDef>
+    pub offense_buildings: Vec<OffenseBuildingDef>
+    pub units: Vec<UnitDef>
+    pub totems: Vec<TotemDef>
+    pub transcendents: Vec<TranscendentDef>
+}
+
+@derive(std.Json)
+pub struct BenchRequest {
+    pub core_level: u8
+    pub slots: Vec<BenchSlot>
+}
+
+@derive(std.Json)
+pub struct AdvanceResult {
+    pub elapsed_secs: u64
+    pub village: VillageState
+}
+
+priv fn write_json_out(text: str, mut out_buf: [u8]) -> i32 {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > out_buf.len() {
+        return -2
+    }
+    for i in 0..bytes.len() {
+        out_buf[i] = bytes[i]
+    }
+    bytes.len().to_i32()
+}
+
+priv fn defense_from_code(code: u32) -> Option<DefenseKind> {
+    match code {
+        0 => .Some(.Ballista)
+        1 => .Some(.SharpshooterTower)
+        2 => .Some(.RocketeersExperiment)
+        3 => .Some(.AntiAirArtillery)
+        4 => .Some(.MythicalThorns)
+        5 => .Some(.MysticalElvesWatchtower)
+        6 => .Some(.WrathfulOrb)
+        _ => .None
+    }
+}
+
+priv fn unit_from_code(code: u32) -> Option<UnitKind> {
+    match code {
+        0 => .Some(.Heretics)
+        1 => .Some(.Sharpshooter)
+        2 => .Some(.Crusader)
+        3 => .Some(.CavalryKnights)
+        4 => .Some(.Brutes)
+        5 => .Some(.Gryphon)
+        6 => .Some(.Wyrm)
+        _ => .None
+    }
+}
+
+pub fn build_catalog() -> CoreCatalog {
+    let core_tiers: Vec<CoreTierSpec> = [
+        core_tier_spec(1),
+        core_tier_spec(2),
+        core_tier_spec(3),
+        core_tier_spec(4),
+        core_tier_spec(5),
+        core_tier_spec(6),
+        core_tier_spec(7)
+    ]
+    let defenses: Vec<DefenseDef> = [
+        defense_def(.Ballista, 1, .SingleRamping),
+        defense_def(.SharpshooterTower, 1, .SingleRamping),
+        defense_def(.RocketeersExperiment, 1, .SingleRamping),
+        defense_def(.AntiAirArtillery, 1, .SingleRamping),
+        defense_def(.MythicalThorns, 1, .SingleRamping),
+        defense_def(.MysticalElvesWatchtower, 1, .SingleRamping),
+        defense_def(.WrathfulOrb, 1, .SingleRamping)
+    ]
+    let traps: Vec<TrapDef> = [
+        trap_def(.Landmines, 1),
+        trap_def(.PoisonousVines, 1),
+        trap_def(.Cloud, 1),
+        trap_def(.AngryCloud, 1)
+    ]
+    let offense_buildings: Vec<OffenseBuildingDef> = [
+        offense_building_def(.TrainingCenter, 1),
+        offense_building_def(.Hub, 1),
+        offense_building_def(.TranscendentShrine, 1),
+        offense_building_def(.TotemForge, 1)
+    ]
+    let units: Vec<UnitDef> = [
+        unit_def(.Heretics, 1),
+        unit_def(.Sharpshooter, 1),
+        unit_def(.Crusader, 1),
+        unit_def(.CavalryKnights, 1),
+        unit_def(.Brutes, 1),
+        unit_def(.Gryphon, 1),
+        unit_def(.Wyrm, 1)
+    ]
+    let totems: Vec<TotemDef> = [
+        totem_def(.Power, 1),
+        totem_def(.Endurance, 1),
+        totem_def(.Immortality, 1),
+        totem_def(.Focus, 1),
+        totem_def(.Redemption, 1),
+        totem_def(.Mist, 1)
+    ]
+    let transcendents: Vec<TranscendentDef> = [
+        transcendent_def(.Krypton, 1),
+        transcendent_def(.Euphenia, 1),
+        transcendent_def(.Midas, 1),
+        transcendent_def(.CountRaatid, 1)
+    ]
+    CoreCatalog {
+        version: 1,
+        max_core_level: MAX_CORE_LEVEL,
+        grid_width: GRID_WIDTH,
+        grid_height: GRID_HEIGHT,
+        core_tiers,
+        defenses,
+        traps,
+        offense_buildings,
+        units,
+        totems,
+        transcendents
+    }
+}
+
+@export("liege_core_version")
+pub fn liege_core_version() -> u32 {
+    1
+}
+
+@export("liege_max_core_level")
+pub fn liege_max_core_level() -> u32 {
+    MAX_CORE_LEVEL.to_u32()
+}
+
+@export("liege_defense_effective_dps")
+pub fn liege_defense_effective_dps(defense_code: u32, level: u32, unit_code: u32) -> u32 {
+    let .Some(d_kind) = defense_from_code(defense_code) else {
+        return 0
+    }
+    let .Some(u_kind) = unit_from_code(unit_code) else {
+        return 0
+    }
+    let lv = if level > 255 { 7 } else { level.to_u8() }
+    let d = defense_def(d_kind, lv, .SingleRamping)
+    let u = unit_def(u_kind, lv)
+    effective_defense_dps(d, u)
+}
+
+@export("liege_catalog_json")
+pub fn liege_catalog_json(mut out_buf: [u8]) -> i32 {
+    let cat = build_catalog()
+    let encoded = std.json.encode(cat)
+    write_json_out(encoded, mut out_buf)
+}
+
+@export("liege_starter_village_json")
+pub fn liege_starter_village_json(created_at_secs: u64, mut out_buf: [u8]) -> i32 {
+    let village = new_starter_village(created_at_secs)
+    let encoded = std.json.encode(village)
+    write_json_out(encoded, mut out_buf)
+}
+
+@export("liege_bench_buffs_json")
+pub fn liege_bench_buffs_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<BenchRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            let buffs = compute_bench_buffs(req.core_level, req.slots)
+            let encoded = std.json.encode(buffs)
+            write_json_out(encoded, mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_advance_village_json")
+pub fn liege_advance_village_json(now_secs: u64, input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<VillageState>(input_json)
+    match decoded {
+        .Ok(village) => {
+            if !has_valid_upgrade_invariants(village) {
+                return -3
+            }
+            let v = village
+            let elapsed = provide { FixedClock(now_secs) } {
+                advance_offline_progression(mut v)
+            }
+            let result = AdvanceResult { elapsed_secs: elapsed, village: v }
+            let encoded = std.json.encode(result)
+            write_json_out(encoded, mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}

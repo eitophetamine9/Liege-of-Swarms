@@ -1,0 +1,32 @@
+:root {
+  --bg-earth: #1b1917;
+  --surface-stone: #24201c;
+  --border-mortar: #3a3631;
+  --accent-gold: #e8bc4c;
+  --accent-arcane: #7be6ed;
+  --text-parchment: #f5efe6;
+}
+
+.font-pixel {
+  font-family: "Press Start 2P", monospace;
+}
+
+.font-terminal {
+  font-family: "VT323", monospace;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.shadow-pixel {
+  box-shadow: 4px 4px 0 #0d0c0b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

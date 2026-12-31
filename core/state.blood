@@ -1,0 +1,354 @@
+namespace liege_core
+
+@derive(Copy, Eq, std.Json)
+pub enum BuildingKind {
+    Core
+    Defense { kind: DefenseKind }
+    Offense { kind: OffenseBuildingKind }
+    Wall
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct PlacedBuilding {
+    pub id: u32
+    pub kind: BuildingKind
+    pub level: u8
+    pub pos: GridPos
+    pub footprint: Footprint
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct UpgradeOrder {
+    pub builder_id: u8
+    pub building_id: u32
+    pub target_level: u8
+    pub started_at_secs: u64
+    pub duration_secs: u64
+}
+
+@derive(Eq, std.Json)
+pub struct VillageState {
+    pub core_level: u8
+    pub builder_count: u8
+    pub gold: u64
+    pub elixir: u64
+    pub last_saved_timestamp: u64
+    pub buildings: Vec<PlacedBuilding>
+    pub upgrades: Vec<UpgradeOrder>
+    pub bench: Vec<BenchSlot>
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct RaidState {
+    pub seed: u64
+    pub tick: u64
+    pub active_transcendent: Option<TranscendentKind>
+    pub deployed_transcendent_count: u8
+    pub bench_buffs: BenchBuffs
+}
+
+@derive(Copy, Eq, Show)
+pub enum VillageError {
+    InvalidBuilderId
+    BuilderBusy
+    BuildingAlreadyUpgrading
+    BuildingNotFound
+    DuplicateBuildingId
+    DuplicateCore
+    InvalidBuildingLevel
+    OutOfBounds
+    Collision
+    MaxCoreLevelReached
+}
+
+@derive(Copy, Eq, Show)
+pub enum RaidError {
+    TranscendentAlreadyDeployed
+}
+
+priv fn saturating_add_u64(a: u64, b: u64) -> u64 {
+    if a > std.u64.MAX - b {
+        std.u64.MAX
+    } else {
+        a + b
+    }
+}
+
+priv fn saturating_mul_u64(a: u64, b: u64) -> u64 {
+    if a == 0 || b == 0 {
+        0
+    } else if a > std.u64.MAX / b {
+        std.u64.MAX
+    } else {
+        a * b
+    }
+}
+
+priv fn safe_rate_gain(rate_per_hour: u64, elapsed_secs: u64) -> u64 {
+    let whole_hours = elapsed_secs / 3600
+    let rem_secs = elapsed_secs % 3600
+    let whole_gain = saturating_mul_u64(whole_hours, rate_per_hour)
+    let rem_gain = saturating_mul_u64(rem_secs, rate_per_hour) / 3600
+    saturating_add_u64(whole_gain, rem_gain)
+}
+
+pub fn rect_overlaps(a_pos: GridPos, a_fp: Footprint, b_pos: GridPos, b_fp: Footprint) -> bool {
+    let ax = a_pos.x.to_u64()
+    let ay = a_pos.y.to_u64()
+    let bx = b_pos.x.to_u64()
+    let by = b_pos.y.to_u64()
+    let a_right = ax + a_fp.w.to_u64()
+    let a_bottom = ay + a_fp.h.to_u64()
+    let b_right = bx + b_fp.w.to_u64()
+    let b_bottom = by + b_fp.h.to_u64()
+    ax < b_right && a_right > bx && ay < b_bottom && a_bottom > by
+}
+
+pub fn is_within_grid(pos: GridPos, fp: Footprint) -> bool {
+    if fp.w == 0 || fp.h == 0 {
+        return false
+    }
+    pos.x.to_u64() + fp.w.to_u64() <= GRID_WIDTH.to_u64()
+        && pos.y.to_u64() + fp.h.to_u64() <= GRID_HEIGHT.to_u64()
+}
+
+pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> bool {
+    if !is_within_grid(pos, fp) {
+        return false
+    }
+    for i in 0..state.buildings.len() {
+        let existing = state.buildings[i]
+        if rect_overlaps(pos, fp, existing.pos, existing.footprint) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails { VillageError } {
+    if building.level < 1 || building.level > MAX_CORE_LEVEL {
+        fail .InvalidBuildingLevel
+    }
+    if !is_within_grid(building.pos, building.footprint) {
+        fail .OutOfBounds
+    }
+    for i in 0..state.buildings.len() {
+        let existing = state.buildings[i]
+        if existing.id == building.id {
+            fail .DuplicateBuildingId
+        }
+        if building.kind is .Core && existing.kind is .Core {
+            fail .DuplicateCore
+        }
+        if rect_overlaps(building.pos, building.footprint, existing.pos, existing.footprint) {
+            fail .Collision
+        }
+    }
+    state.buildings.push(building)
+}
+
+pub fn find_building_index(state: VillageState, building_id: u32) -> Option<u64> {
+    for i in 0..state.buildings.len() {
+        if state.buildings[i].id == building_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn is_builder_busy(state: VillageState, builder_id: u8) -> bool {
+    for i in 0..state.upgrades.len() {
+        if state.upgrades[i].builder_id == builder_id {
+            return true
+        }
+    }
+    false
+}
+
+pub fn is_building_upgrading(state: VillageState, building_id: u32) -> bool {
+    for i in 0..state.upgrades.len() {
+        if state.upgrades[i].building_id == building_id {
+            return true
+        }
+    }
+    false
+}
+
+pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, duration_secs: u64) needs { SimClock } fails { VillageError } {
+    if builder_id >= state.builder_count {
+        fail .InvalidBuilderId
+    }
+    if is_builder_busy(state, builder_id) {
+        fail .BuilderBusy
+    }
+    if is_building_upgrading(state, building_id) {
+        fail .BuildingAlreadyUpgrading
+    }
+    let .Some(idx) = find_building_index(state, building_id) else {
+        fail .BuildingNotFound
+    }
+    let building = state.buildings[idx]
+    if building.level >= MAX_CORE_LEVEL {
+        fail .MaxCoreLevelReached
+    }
+    if building.kind is .Core {
+        if state.core_level >= MAX_CORE_LEVEL {
+            fail .MaxCoreLevelReached
+        }
+    } else if building.level >= state.core_level {
+        fail .MaxCoreLevelReached
+    }
+    let now = SimClock.now_secs()
+    let order = UpgradeOrder {
+        builder_id,
+        building_id,
+        target_level: building.level + 1,
+        started_at_secs: now,
+        duration_secs
+    }
+    state.upgrades.push(order)
+}
+
+pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimClock } {
+    let now = SimClock.now_secs()
+    let elapsed = if now > state.last_saved_timestamp {
+        now - state.last_saved_timestamp
+    } else {
+        0
+    }
+    let tier = core_tier_spec(state.core_level)
+    if elapsed > 0 {
+        state.gold = saturating_add_u64(state.gold, safe_rate_gain(tier.gold_per_hour, elapsed))
+        state.elixir = saturating_add_u64(state.elixir, safe_rate_gain(tier.elixir_per_hour, elapsed))
+    }
+    let remaining: Vec<UpgradeOrder> = []
+    for i in 0..state.upgrades.len() {
+        let order = state.upgrades[i]
+        let completed = now >= order.started_at_secs && (now - order.started_at_secs) >= order.duration_secs
+        if completed {
+            if find_building_index(state, order.building_id) is .Some(b_idx) {
+                let b = state.buildings[b_idx]
+                let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
+                let desired = if order.target_level > max_for_b { max_for_b } else { clamp_level(order.target_level) }
+                let next_lv = if desired < b.level { b.level } else { desired }
+                state.buildings[b_idx] = PlacedBuilding {
+                    id: b.id,
+                    kind: b.kind,
+                    level: next_lv,
+                    pos: b.pos,
+                    footprint: b.footprint
+                }
+                if b.kind is .Core {
+                    state.core_level = next_lv
+                    let new_tier = core_tier_spec(next_lv)
+                    if state.builder_count < new_tier.max_builders {
+                        state.builder_count = new_tier.max_builders
+                    }
+                }
+            }
+        } else {
+            remaining.push(order)
+        }
+    }
+    state.upgrades = remaining
+    if now > state.last_saved_timestamp {
+        state.last_saved_timestamp = now
+    }
+    elapsed
+}
+
+pub fn new_starter_village(created_at_secs: u64) -> VillageState {
+    let core_b = PlacedBuilding {
+        id: 1,
+        kind: .Core,
+        level: 1,
+        pos: GridPos { x: 18, y: 18 },
+        footprint: Footprint { w: 3, h: 3 }
+    }
+    let ballista = PlacedBuilding {
+        id: 2,
+        kind: .Defense { kind: .Ballista },
+        level: 1,
+        pos: GridPos { x: 15, y: 18 },
+        footprint: Footprint { w: 2, h: 2 }
+    }
+    let tower = PlacedBuilding {
+        id: 3,
+        kind: .Defense { kind: .SharpshooterTower },
+        level: 1,
+        pos: GridPos { x: 22, y: 18 },
+        footprint: Footprint { w: 2, h: 2 }
+    }
+    let buildings: Vec<PlacedBuilding> = [core_b, ballista, tower]
+    VillageState {
+        core_level: 1,
+        builder_count: 2,
+        gold: 500,
+        elixir: 500,
+        last_saved_timestamp: created_at_secs,
+        buildings,
+        upgrades: [],
+        bench: []
+    }
+}
+
+pub fn new_raid(seed: u64, core_level: u8, bench: [BenchSlot]) -> RaidState {
+    let buffs = compute_bench_buffs(core_level, bench)
+    RaidState {
+        seed,
+        tick: 0,
+        active_transcendent: .None,
+        deployed_transcendent_count: 0,
+        bench_buffs: buffs
+    }
+}
+
+pub fn deploy_transcendent(mut raid: RaidState, kind: TranscendentKind) fails { RaidError } {
+    if raid.active_transcendent is .Some(_) || raid.deployed_transcendent_count >= 1 {
+        fail .TranscendentAlreadyDeployed
+    }
+    raid.active_transcendent = .Some(kind)
+    raid.deployed_transcendent_count = 1
+}
+
+pub fn effective_defense_dps(defense: DefenseDef, target: UnitDef) -> u32 {
+    if defense.is_mythical && target.mythical_damage_mult_bps > BPS_BASE {
+        let scaled = defense.dps.to_u64() * target.mythical_damage_mult_bps.to_u64() / BPS_BASE.to_u64()
+        if scaled > std.u32.MAX.to_u64() {
+            std.u32.MAX
+        } else {
+            scaled.to_u32()
+        }
+    } else {
+        defense.dps
+    }
+}
+
+pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
+    if state.core_level < 1 || state.core_level > MAX_CORE_LEVEL {
+        return false
+    }
+    let tier = core_tier_spec(state.core_level)
+    if state.builder_count == 0 || state.builder_count > tier.max_builders {
+        return false
+    }
+    if state.upgrades.len() > state.builder_count.to_u64() {
+        return false
+    }
+    for i in 0..state.upgrades.len() {
+        let a = state.upgrades[i]
+        if a.builder_id >= state.builder_count {
+            return false
+        }
+        for j in (i + 1)..state.upgrades.len() {
+            let b = state.upgrades[j]
+            if a.builder_id == b.builder_id {
+                return false
+            }
+            if a.building_id == b.building_id {
+                return false
+            }
+        }
+    }
+    true
+}

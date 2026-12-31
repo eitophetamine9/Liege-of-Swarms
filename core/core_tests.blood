@@ -1,0 +1,246 @@
+namespace liege_core
+
+test "offline_upgrade_completion_with_mock_clock" {
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        start_upgrade(mut v, 0, 1, 300)?
+        assert v.upgrades.len() == 1
+        assert v.core_level == 1
+
+        MockClockControl.advance_secs(120)
+        let e1 = advance_offline_progression(mut v)
+        assert e1 == 120
+        assert v.core_level == 1
+        assert v.upgrades.len() == 1
+        assert v.gold == 520
+        assert v.elixir == 520
+
+        MockClockControl.advance_secs(180)
+        let e2 = advance_offline_progression(mut v)
+        assert e2 == 180
+        assert v.core_level == 2
+        assert v.buildings[0].level == 2
+        assert v.upgrades.len() == 0
+        assert v.last_saved_timestamp == 1300
+    }
+}
+
+test "offline_clock_skew_is_safe" {
+    provide { MockClock(5000) } {
+        let v = new_starter_village(5000)
+        start_upgrade(mut v, 0, 1, 300)?
+        MockClockControl.set_secs(4000)
+        let elapsed = advance_offline_progression(mut v)
+        assert elapsed == 0
+        assert v.core_level == 1
+        assert v.upgrades.len() == 1
+        assert v.last_saved_timestamp == 5000
+    }
+}
+
+test "builder_and_building_exclusivity" {
+    provide { FixedClock(100) } {
+        let v = new_starter_village(100)
+        start_upgrade(mut v, 0, 1, 300)?
+
+        let dup_building = try start_upgrade(mut v, 1, 1, 300)
+        assert dup_building is .Err(.BuildingAlreadyUpgrading)
+
+        let dup_builder = try start_upgrade(mut v, 0, 2, 180)
+        assert dup_builder is .Err(.BuilderBusy)
+
+        let bad_builder = try start_upgrade(mut v, 9, 2, 180)
+        assert bad_builder is .Err(.InvalidBuilderId)
+    }
+}
+
+test "seeded_prng_is_deterministic" {
+    let seq_a: Vec<u64> = []
+    provide { SeededRng(424242) } {
+        for _ in 0..8 {
+            seq_a.push(rng_range(1, 1000))
+        }
+    }
+    let seq_b: Vec<u64> = []
+    provide { SeededRng(424242) } {
+        for _ in 0..8 {
+            seq_b.push(rng_range(1, 1000))
+        }
+    }
+    let seq_c: Vec<u64> = []
+    provide { SeededRng(999999) } {
+        for _ in 0..8 {
+            seq_c.push(rng_range(1, 1000))
+        }
+    }
+    assert seq_a == seq_b
+    assert seq_a != seq_c
+}
+
+test "strictly_one_transcendent_per_raid" {
+    let raid = new_raid(77, 5, [])
+    deploy_transcendent(mut raid, .Krypton)?
+    assert raid.active_transcendent is .Some(.Krypton)
+    assert raid.deployed_transcendent_count == 1
+
+    let second = try deploy_transcendent(mut raid, .Euphenia)
+    assert second is .Err(.TranscendentAlreadyDeployed)
+    assert raid.active_transcendent is .Some(.Krypton)
+    assert raid.deployed_transcendent_count == 1
+}
+
+test "brute_mythical_defense_interaction" {
+    let brute = unit_def(.Brutes, 1)
+    let heretic = unit_def(.Heretics, 1)
+    let ballista = defense_def(.Ballista, 1, .SingleRamping)
+    let thorns = defense_def(.MythicalThorns, 1, .SingleRamping)
+    let watchtower = defense_def(.MysticalElvesWatchtower, 1, .SingleRamping)
+    let orb = defense_def(.WrathfulOrb, 1, .SingleRamping)
+
+    assert !ballista.is_mythical
+    assert thorns.is_mythical
+    assert watchtower.is_mythical
+    assert orb.is_mythical
+
+    assert effective_defense_dps(ballista, brute) == ballista.dps
+    assert effective_defense_dps(thorns, brute) > thorns.dps
+    assert effective_defense_dps(watchtower, brute) > watchtower.dps
+    assert effective_defense_dps(orb, brute) > orb.dps
+    assert effective_defense_dps(thorns, heretic) == thorns.dps
+}
+
+test "grid_placement_bounds_and_collision" {
+    let v = new_starter_village(0)
+    assert !can_place_building(v, GridPos { x: 18, y: 18 }, Footprint { w: 2, h: 2 })
+    assert !can_place_building(v, GridPos { x: 39, y: 39 }, Footprint { w: 2, h: 2 })
+    assert can_place_building(v, GridPos { x: 2, y: 2 }, Footprint { w: 2, h: 2 })
+
+    let bad_oob = try place_building(mut v, PlacedBuilding {
+        id: 99,
+        kind: .Wall,
+        level: 1,
+        pos: GridPos { x: 40, y: 0 },
+        footprint: Footprint { w: 1, h: 1 }
+    })
+    assert bad_oob is .Err(.OutOfBounds)
+
+    let bad_col = try place_building(mut v, PlacedBuilding {
+        id: 100,
+        kind: .Wall,
+        level: 1,
+        pos: GridPos { x: 19, y: 19 },
+        footprint: Footprint { w: 1, h: 1 }
+    })
+    assert bad_col is .Err(.Collision)
+}
+
+test "domain_specs_match_rules" {
+    let rocket = defense_def(.RocketeersExperiment, 1, .SingleRamping)
+    assert rocket.min_range_tiles > 0
+    assert rocket.splash_radius_tenths > 0
+    assert rocket.target_domain is .GroundOnly
+
+    let orb_single = defense_def(.WrathfulOrb, 3, .SingleRamping)
+    let orb_multi = defense_def(.WrathfulOrb, 3, .MultiTarget)
+    assert orb_single.orb_mode is .SingleRamping
+    assert orb_multi.orb_mode is .MultiTarget
+    assert orb_single.dps > orb_multi.dps
+
+    let krypton = transcendent_def(.Krypton, 1)
+    let euphenia = transcendent_def(.Euphenia, 1)
+    let midas = transcendent_def(.Midas, 1)
+    let raatid = transcendent_def(.CountRaatid, 1)
+    assert !krypton.is_airborne && krypton.rage_hp_threshold_pct == 60
+    assert euphenia.is_airborne && euphenia.draws_defense_aggro
+    assert !midas.is_airborne && midas.stun_duration_ms > 0 && midas.stun_cooldown_ms > 0
+    assert raatid.is_airborne && raatid.aura_airborne_only && raatid.rage_air_loss_threshold_pct == 80
+}
+
+test "bench_passives_respect_caps_property" (seed: u64, mut tape: std.Tape) {
+    let _ = seed
+    let core_lv = tape.uint_span(1, 7).to_u8()
+    let slot_count = tape.uint_span(0, 8)
+    let slots: Vec<BenchSlot> = []
+    for _ in 0..slot_count {
+        let u_code = tape.pick(7)
+        let unit = match u_code {
+            0 => UnitKind.Heretics
+            1 => UnitKind.Sharpshooter
+            2 => UnitKind.Crusader
+            3 => UnitKind.CavalryKnights
+            4 => UnitKind.Brutes
+            5 => UnitKind.Gryphon
+            _ => UnitKind.Wyrm
+        }
+        let lv = tape.uint_span(1, 10).to_u8()
+        let cnt = tape.uint_span(0, 50).to_u16()
+        slots.push(BenchSlot { unit, level: lv, count: cnt })
+    }
+    let buffs = compute_bench_buffs(core_lv, slots)
+    let tier = core_tier_spec(core_lv)
+    assert buffs.hp_bonus_bps <= MAX_BENCH_HP_BONUS_BPS
+    assert buffs.atk_bonus_bps <= MAX_BENCH_ATK_BONUS_BPS
+    assert buffs.used_slots <= tier.max_bench_slots
+    assert buffs.max_slots == tier.max_bench_slots
+}
+
+test "json_roundtrip_village_and_catalog" {
+    let v = new_starter_village(12345)
+    let encoded = std.json.encode(v)
+    let decoded = std.json.decode<VillageState>(encoded)?
+    assert decoded == v
+
+    let cat = build_catalog()
+    let cat_json = std.json.encode(cat)
+    assert cat_json.len() > 200
+}
+
+test "overflow_safe_offline_and_bounds_checks" {
+    assert !is_within_grid(GridPos { x: std.u32.MAX, y: 0 }, Footprint { w: 2, h: 2 })
+    assert !rect_overlaps(
+        GridPos { x: std.u32.MAX, y: 0 },
+        Footprint { w: 2, h: 2 },
+        GridPos { x: 0, y: 0 },
+        Footprint { w: 2, h: 2 }
+    )
+
+    provide { SeededRng(123) } {
+        let _ = rng_range(0, std.u64.MAX)
+    }
+
+    provide { FixedClock(std.u64.MAX) } {
+        let v = new_starter_village(0)
+        v.gold = std.u64.MAX - 10
+        v.upgrades.push(UpgradeOrder {
+            builder_id: 0,
+            building_id: 1,
+            target_level: 2,
+            started_at_secs: std.u64.MAX - 5,
+            duration_secs: 100
+        })
+        let elapsed = advance_offline_progression(mut v)
+        assert elapsed == std.u64.MAX
+        assert v.gold == std.u64.MAX
+        assert v.upgrades.len() == 1
+        assert v.core_level == 1
+    }
+
+    let dup_v = new_starter_village(0)
+    let dup_id = try place_building(mut dup_v, PlacedBuilding {
+        id: 1,
+        kind: .Wall,
+        level: 1,
+        pos: GridPos { x: 2, y: 2 },
+        footprint: Footprint { w: 1, h: 1 }
+    })
+    assert dup_id is .Err(.DuplicateBuildingId)
+
+    let dup_core = try place_building(mut dup_v, PlacedBuilding {
+        id: 50,
+        kind: .Core,
+        level: 1,
+        pos: GridPos { x: 2, y: 2 },
+        footprint: Footprint { w: 3, h: 3 }
+    })
+    assert dup_core is .Err(.DuplicateCore)
+}

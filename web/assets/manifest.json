@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "baseTilePixels": 16,
+  "scaling": "nearest-neighbor",
+  "paletteTheme": "earthy-fantasy",
+  "sprites": {
+    "tile.grass": {
+      "path": "assets/sprites/tile_grass.png",
+      "category": "tile",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "tile.stone": {
+      "path": "assets/sprites/tile_stone.png",
+      "category": "tile",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.core": {
+      "path": "assets/sprites/building_core.png",
+      "category": "building",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.ballista": {
+      "path": "assets/sprites/defense_ballista.png",
+      "category": "defense",
+      "width": 32,
+      "height": 32,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower": {
+      "path": "assets/sprites/defense_sharpshooter_tower.png",
+      "category": "defense",
+      "width": 32,
+      "height": 32,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "unit.heretic": {
+      "path": "assets/sprites/unit_heretic.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "unit.sharpshooter": {
+      "path": "assets/sprites/unit_sharpshooter.png",
+      "category": "unit",
+      "width": 16,
+      "height": 16,
+      "tilesW": 1,
+      "tilesH": 1
+    }
+  }
+}

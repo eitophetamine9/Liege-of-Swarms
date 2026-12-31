@@ -1,0 +1,119 @@
+namespace liege_core
+
+priv fn unit_from_idx(idx: u64) -> UnitKind {
+    match idx {
+        0 => .Heretics
+        1 => .Sharpshooter
+        2 => .Crusader
+        3 => .CavalryKnights
+        4 => .Brutes
+        5 => .Gryphon
+        _ => .Wyrm
+    }
+}
+
+priv fn transcendent_from_idx(idx: u64) -> TranscendentKind {
+    match idx {
+        0 => .Krypton
+        1 => .Euphenia
+        2 => .Midas
+        _ => .CountRaatid
+    }
+}
+
+@tag("verify")
+test "verify_exhaustive_single_builder_and_offline_upgrade_model" {
+    let init = new_starter_village(0)
+    let frontier: Vec<VillageState> = [init]
+    let visited_states: u64 = 0
+    for depth in 0..5 {
+        let _ = depth
+        let next_frontier: Vec<VillageState> = []
+        for s_idx in 0..frontier.len() {
+            let base = frontier[s_idx]
+            visited_states += 1
+            assert has_valid_upgrade_invariants(base)
+
+            for b_id in 0..2 {
+                for bldg_id in 1..4 {
+                    let cand = base.clone()
+                    let ts = cand.last_saved_timestamp
+                    provide { FixedClock(ts) } {
+                        let res = try start_upgrade(mut cand, b_id.to_u8(), bldg_id.to_u32(), 300)
+                        if res is .Ok(_) {
+                            assert has_valid_upgrade_invariants(cand)
+                            if next_frontier.len() < 128 {
+                                next_frontier.push(cand)
+                            }
+                        }
+                    }
+                }
+            }
+
+            let step_deltas: Vec<u64> = [150, 300]
+            for d_idx in 0..step_deltas.len() {
+                let cand = base.clone()
+                let target_ts = cand.last_saved_timestamp + step_deltas[d_idx]
+                provide { FixedClock(target_ts) } {
+                    let elapsed = advance_offline_progression(mut cand)
+                    assert elapsed == step_deltas[d_idx]
+                    assert has_valid_upgrade_invariants(cand)
+                    if next_frontier.len() < 128 {
+                        next_frontier.push(cand)
+                    }
+                }
+            }
+        }
+        frontier = next_frontier
+    }
+    assert visited_states > 50
+}
+
+@tag("verify")
+test "verify_exhaustive_single_transcendent_invariant" {
+    let checked_sequences: u64 = 0
+    for first in 0..4 {
+        let raid = new_raid(first, 7, [])
+        let first_kind = transcendent_from_idx(first)
+        deploy_transcendent(mut raid, first_kind)?
+        assert raid.deployed_transcendent_count == 1
+        assert raid.active_transcendent is .Some(_)
+
+        for second in 0..4 {
+            let second_kind = transcendent_from_idx(second)
+            let res = try deploy_transcendent(mut raid, second_kind)
+            assert res is .Err(.TranscendentAlreadyDeployed)
+            assert raid.deployed_transcendent_count == 1
+            assert raid.active_transcendent == .Some(first_kind)
+            checked_sequences += 1
+        }
+    }
+    assert checked_sequences == 16
+}
+
+@tag("verify")
+test "verify_exhaustive_bench_passive_caps" {
+    let checked_cases: u64 = 0
+    for core_lv in 1..=7 {
+        let tier = core_tier_spec(core_lv.to_u8())
+        for u1 in 0..7 {
+            for u2 in 0..7 {
+                let slots: Vec<BenchSlot> = [
+                    BenchSlot { unit: unit_from_idx(u1), level: 7, count: 99 },
+                    BenchSlot { unit: unit_from_idx(u2), level: 7, count: 99 },
+                    BenchSlot { unit: .Brutes, level: 7, count: 99 },
+                    BenchSlot { unit: .Wyrm, level: 7, count: 99 },
+                    BenchSlot { unit: .Gryphon, level: 7, count: 99 }
+                ]
+                let buffs = compute_bench_buffs(core_lv.to_u8(), slots)
+                assert buffs.hp_bonus_bps <= MAX_BENCH_HP_BONUS_BPS
+                assert buffs.atk_bonus_bps <= MAX_BENCH_ATK_BONUS_BPS
+                assert buffs.used_slots <= tier.max_bench_slots
+                assert apply_bps_bonus(1000, buffs.hp_bonus_bps) <= 1120
+                assert apply_bps_bonus(1000, buffs.atk_bonus_bps) <= 1120
+                checked_cases += 1
+            }
+        }
+    }
+    assert checked_cases == 7 * 7 * 7
+}
