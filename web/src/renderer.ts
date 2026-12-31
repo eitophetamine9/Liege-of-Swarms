@@ -118,9 +118,16 @@ function drawBuildingSprite(
   if (destroyed) {
     const rubble = bundle.sprites.get("fx.rubble")?.image;
     if (rubble) {
+      const step = Math.ceil(tilePx);
       for (let dy = 0; dy < b.footprint.h; dy += 1) {
         for (let dx = 0; dx < b.footprint.w; dx += 1) {
-          ctx.drawImage(rubble, px + dx * tilePx, py + dy * tilePx, tilePx, tilePx);
+          ctx.drawImage(
+            rubble,
+            Math.round(px + dx * tilePx),
+            Math.round(py + dy * tilePx),
+            step,
+            step
+          );
         }
       }
     }
@@ -224,7 +231,7 @@ export function renderGameCanvas(
       if (trap.puddle_ticks > 0) {
         ctx.fillStyle = "rgba(110, 196, 78, 0.32)";
         ctx.beginPath();
-        ctx.arc(tx, ty, tilePx * 2.4, 0, Math.PI * 2);
+        ctx.arc(tx, ty, tilePx * 3.0, 0, Math.PI * 2);
         ctx.fill();
       }
       const img = bundle.sprites.get(spriteKeyForTrap(trap.kind))?.image;

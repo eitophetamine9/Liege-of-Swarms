@@ -29,13 +29,16 @@ pub fn build_nav_grid(buildings: [PlacedBuilding], alive_mask: [bool], ignore_bu
             continue
         }
         let mark = if b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
-        let x_end = b.pos.x + b.footprint.w
-        let y_end = b.pos.y + b.footprint.h
+        if b.pos.x >= GRID_WIDTH || b.pos.y >= GRID_HEIGHT || b.footprint.w == 0 || b.footprint.h == 0 {
+            continue
+        }
+        let x_end_u64 = b.pos.x.to_u64() + b.footprint.w.to_u64()
+        let y_end_u64 = b.pos.y.to_u64() + b.footprint.h.to_u64()
+        let x_end = if x_end_u64 > GRID_WIDTH.to_u64() { GRID_WIDTH } else { x_end_u64.to_u32() }
+        let y_end = if y_end_u64 > GRID_HEIGHT.to_u64() { GRID_HEIGHT } else { y_end_u64.to_u32() }
         for yy in b.pos.y..y_end {
             for xx in b.pos.x..x_end {
-                if xx < GRID_WIDTH && yy < GRID_HEIGHT {
-                    grid[cell_idx(xx, yy)] = mark
-                }
+                grid[cell_idx(xx, yy)] = mark
             }
         }
     }

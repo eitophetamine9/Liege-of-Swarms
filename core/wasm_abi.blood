@@ -288,7 +288,7 @@ pub fn liege_simulate_raid_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     let decoded = try std.json.decode_bytes<RaidPlan>(input_json)
     match decoded {
         .Ok(plan) => {
-            if !has_valid_upgrade_invariants(plan.village) {
+            if !has_valid_upgrade_invariants(plan.village) || plan.units.len() > 200 || plan.totems.len() > 32 {
                 return -3
             }
             let seed = plan.seed

@@ -201,3 +201,103 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         }
     }
 }
+
+test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
+    let thorns_only = VillageState {
+        core_level: 2,
+        builder_count: 2,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Defense { kind: .MythicalThorns }, level: 1, pos: GridPos { x: 30, y: 30 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: []
+    }
+    let thorns_plan = RaidPlan {
+        seed: 21,
+        village: thorns_only,
+        units: [UnitDeploy { tick: 0, kind: .Brutes, level: 5, pos: GridPos { x: 5, y: 5 } }],
+        transcendents: [TranscendentDeploy { tick: 2, kind: .Euphenia, level: 2, pos: GridPos { x: 6, y: 5 } }],
+        totems: [],
+        max_ticks: 240
+    }
+    let rep = provide { SeededRng(21) } { simulate_raid(thorns_plan)? }
+    assert rep.destruction_pct == 100
+    assert rep.frames.len() >= 2
+    let brute_max_before = rep.frames[0].actors[0].max_hp
+    let brute_max_after = rep.frames[1].actors[0].max_hp
+    assert brute_max_after > brute_max_before
+}
+
+test "krypton_rage_redemption_revive_and_oob_nav_safety" {
+    let bad_buildings: Vec<PlacedBuilding> = [
+        PlacedBuilding { id: 1, kind: .Wall, level: 1, pos: GridPos { x: std.u32.MAX, y: 0 }, footprint: Footprint { w: std.u32.MAX, h: 10 }, orb_mode: .SingleRamping }
+    ]
+    let alive: Vec<bool> = [true]
+    let nav = build_nav_grid(bad_buildings, alive, 99)
+    assert nav.len() == 1600
+
+    let bad_v = VillageState {
+        core_level: 1,
+        builder_count: 2,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: bad_buildings,
+        traps: [],
+        upgrades: [],
+        bench: []
+    }
+    assert !has_valid_upgrade_invariants(bad_v)
+
+    let arena = VillageState {
+        core_level: 5,
+        builder_count: 4,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 5, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .WrathfulOrb }, level: 5, pos: GridPos { x: 16, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [
+            PlacedTrap { id: 10, kind: .Landmines, level: 7, pos: GridPos { x: 15, y: 19 } }
+        ],
+        upgrades: [],
+        bench: []
+    }
+    let plan = RaidPlan {
+        seed: 88,
+        village: arena,
+        units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 15, y: 19 } }],
+        transcendents: [TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 15, y: 18 } }],
+        totems: [TotemDeploy { tick: 4, kind: .Redemption, level: 3, pos: GridPos { x: 15, y: 19 } }],
+        max_ticks: 100
+    }
+    let rep = provide { SeededRng(88) } { simulate_raid(plan)? }
+    let saw_krypton_rage = false
+    let saw_dead = false
+    let saw_revived = false
+    for fi in 0..rep.frames.len() {
+        let fr = rep.frames[fi]
+        for ai in 0..fr.actors.len() {
+            let a = fr.actors[ai]
+            if a.transcendent_kind is .Some(.Krypton) && a.enraged {
+                saw_krypton_rage = true
+            }
+            if a.unit_kind is .Some(.Heretics) {
+                if !a.alive {
+                    saw_dead = true
+                } else if saw_dead {
+                    saw_revived = true
+                }
+            }
+        }
+    }
+    assert saw_krypton_rage
+    assert saw_dead
+    assert saw_revived
+}

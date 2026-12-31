@@ -451,6 +451,21 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     if state.builder_count == 0 || state.builder_count > tier.max_builders {
         return false
     }
+    if state.buildings.len() > 256 || state.traps.len() > 64 || state.bench.len() > 16 {
+        return false
+    }
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.level < 1 || b.level > MAX_CORE_LEVEL || !is_within_grid(b.pos, b.footprint) {
+            return false
+        }
+    }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if tr.level < 1 || tr.level > MAX_CORE_LEVEL || tr.pos.x >= GRID_WIDTH || tr.pos.y >= GRID_HEIGHT {
+            return false
+        }
+    }
     if state.upgrades.len() > state.builder_count.to_u64() {
         return false
     }

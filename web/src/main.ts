@@ -471,6 +471,7 @@ async function boot(): Promise<void> {
     const controls = document.createElement("div");
     controls.className = "flex gap-2";
     const select = document.createElement("select");
+    select.setAttribute("aria-label", "Select unit to assign to Bench");
     select.className = "min-h-[44px] flex-1 bg-[#1b1917] border-2 border-[#3a3631] px-2 font-terminal text-lg text-[#f5efe6]";
     for (const u of UNIT_LIST) {
       const opt = document.createElement("option");
@@ -799,12 +800,22 @@ async function boot(): Promise<void> {
     redraw();
   });
 
+  canvas.addEventListener("pointercancel", (ev) => {
+    isDragging = false;
+    dragMoved = false;
+    if (canvas.hasPointerCapture(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
+    }
+  });
+
   canvas.addEventListener("pointerup", (ev) => {
     if (!isDragging) {
       return;
     }
     isDragging = false;
-    canvas.releasePointerCapture(ev.pointerId);
+    if (canvas.hasPointerCapture(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
+    }
     if (dragMoved) {
       return;
     }
@@ -878,21 +889,40 @@ async function boot(): Promise<void> {
   );
 
   window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && saveModal && !saveModal.classList.contains("hidden")) {
+      saveModal.classList.add("hidden");
+      return;
+    }
+    if (saveModal && !saveModal.classList.contains("hidden")) {
+      return;
+    }
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
       return;
     }
     const panStep = 24;
     if (ev.key === "ArrowLeft" || ev.key === "a") {
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+      }
       camera.offsetX += panStep;
       redraw();
     } else if (ev.key === "ArrowRight" || ev.key === "d") {
+      if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+      }
       camera.offsetX -= panStep;
       redraw();
     } else if (ev.key === "ArrowUp" || ev.key === "w") {
+      if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+      }
       camera.offsetY += panStep;
       redraw();
     } else if (ev.key === "ArrowDown" || ev.key === "s") {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+      }
       camera.offsetY -= panStep;
       redraw();
     }
@@ -906,6 +936,7 @@ async function boot(): Promise<void> {
         saveVillageLocal(village);
         renderHud();
         renderInspector();
+        renderBench();
         if (mode === "base") {
           redraw();
         }
