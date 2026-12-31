@@ -525,6 +525,37 @@ def make_transcendent(body: str, aura: str, accent: str, winged: bool) -> list[l
     return g
 
 
+def make_pine_tree() -> list[list[str]]:
+    g = blank(24, 32)
+    fill_rect(g, 6, 26, 12, 4, "h")
+    fill_rect(g, 10, 21, 4, 8, "k")
+    fill_rect(g, 11, 22, 2, 6, "u")
+    fill_rect(g, 4, 16, 16, 7, "k")
+    fill_rect(g, 5, 17, 14, 5, "f")
+    fill_rect(g, 6, 17, 12, 3, "e")
+    fill_rect(g, 6, 10, 12, 7, "k")
+    fill_rect(g, 7, 11, 10, 5, "e")
+    fill_rect(g, 8, 11, 8, 3, "E")
+    fill_rect(g, 8, 4, 8, 7, "k")
+    fill_rect(g, 9, 5, 6, 5, "E")
+    fill_rect(g, 10, 5, 4, 3, "l")
+    fill_rect(g, 11, 2, 2, 3, "k")
+    set_px(g, 11, 3, "l")
+    return g
+
+
+def make_meadow_rock() -> list[list[str]]:
+    g = blank(16, 16)
+    fill_rect(g, 3, 11, 10, 3, "h")
+    fill_rect(g, 3, 5, 10, 7, "k")
+    fill_rect(g, 4, 6, 8, 5, "D")
+    fill_rect(g, 5, 6, 6, 3, "S")
+    fill_rect(g, 6, 6, 3, 2, "L")
+    set_px(g, 5, 9, "d")
+    set_px(g, 6, 10, "g")
+    return g
+
+
 def main() -> None:
     specs = [
         ("tile.grass", "tile_grass.png", "tile", 16, 16, 1, 1, make_grass_tile()),
@@ -565,6 +596,8 @@ def main() -> None:
         ("totem.focus", "totem_focus.png", "totem", 16, 16, 1, 1, make_totem("r", "R")),
         ("totem.redemption", "totem_redemption.png", "totem", 16, 16, 1, 1, make_totem("q", "C")),
         ("totem.mist", "totem_mist.png", "totem", 16, 16, 1, 1, make_totem("I", "x")),
+        ("env.pine_tree", "env_pine_tree.png", "env", 24, 32, 1, 1, make_pine_tree()),
+        ("env.meadow_rock", "env_meadow_rock.png", "env", 16, 16, 1, 1, make_meadow_rock()),
     ]
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
     sprites_manifest = {}

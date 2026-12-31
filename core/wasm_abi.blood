@@ -188,7 +188,7 @@ pub fn build_catalog() -> CoreCatalog {
         transcendent_def(.CountRaatid, 1)
     ]
     CoreCatalog {
-        version: 3,
+        version: 4,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -245,7 +245,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    3
+    4
 }
 
 @export("liege_max_core_level")
