@@ -1,0 +1,668 @@
+namespace liege_core
+
+pub const GRID_WIDTH: u32 = 40
+pub const GRID_HEIGHT: u32 = 40
+pub const MAX_CORE_LEVEL: u8 = 7
+pub const BPS_BASE: u32 = 10_000
+pub const BRUTE_MYTHICAL_MULT_BPS: u32 = 17_500
+
+@derive(Copy, Eq, std.Json)
+pub struct GridPos {
+    pub x: u32
+    pub y: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Footprint {
+    pub w: u32
+    pub h: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TileKind {
+    Grass
+    Stone
+    Blocked
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TargetDomain {
+    GroundOnly
+    AirOnly
+    GroundAndAir
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum WrathfulOrbMode {
+    SingleRamping
+    MultiTarget
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum DefenseKind {
+    Ballista
+    SharpshooterTower
+    RocketeersExperiment
+    AntiAirArtillery
+    MythicalThorns
+    MysticalElvesWatchtower
+    WrathfulOrb
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct DefenseDef {
+    pub kind: DefenseKind
+    pub level: u8
+    pub hp: u32
+    pub dps: u32
+    pub min_range_tiles: u32
+    pub max_range_tiles: u32
+    pub splash_radius_tenths: u32
+    pub target_domain: TargetDomain
+    pub footprint: Footprint
+    pub is_hidden_popup: bool
+    pub is_mythical: bool
+    pub orb_mode: WrathfulOrbMode
+    pub upgrade_secs: u64
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TrapKind {
+    Landmines
+    PoisonousVines
+    Cloud
+    AngryCloud
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TrapDef {
+    pub kind: TrapKind
+    pub level: u8
+    pub target_domain: TargetDomain
+    pub burst_damage: u32
+    pub dot_dps: u32
+    pub dot_duration_secs: u32
+    pub trigger_radius_tenths: u32
+    pub aoe_radius_tenths: u32
+    pub is_seeking: bool
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum OffenseBuildingKind {
+    TrainingCenter
+    Hub
+    TranscendentShrine
+    TotemForge
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct OffenseBuildingDef {
+    pub kind: OffenseBuildingKind
+    pub level: u8
+    pub hp: u32
+    pub footprint: Footprint
+    pub capacity_bonus: u32
+    pub upgrade_secs: u64
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum UnitKind {
+    Heretics
+    Sharpshooter
+    Crusader
+    CavalryKnights
+    Brutes
+    Gryphon
+    Wyrm
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct UnitDef {
+    pub kind: UnitKind
+    pub level: u8
+    pub is_airborne: bool
+    pub housing_space: u16
+    pub hp: u32
+    pub dps: u32
+    pub move_speed_tenths: u32
+    pub range_tenths: u32
+    pub targets_defenses_first: bool
+    pub breaks_walls_while_moving: bool
+    pub mythical_damage_mult_bps: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TotemKind {
+    Power
+    Endurance
+    Immortality
+    Focus
+    Redemption
+    Mist
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TotemDef {
+    pub kind: TotemKind
+    pub level: u8
+    pub radius_tenths: u32
+    pub duration_tenths: u32
+    pub magnitude_bps: u32
+    pub affects_player_units_only: bool
+    pub grants_invulnerability: bool
+    pub forces_defense_focus: bool
+    pub revives_fallen: bool
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum TranscendentKind {
+    Krypton
+    Euphenia
+    Midas
+    CountRaatid
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TranscendentDef {
+    pub kind: TranscendentKind
+    pub level: u8
+    pub is_airborne: bool
+    pub hp: u32
+    pub dps: u32
+    pub aura_hp_bps: u32
+    pub aura_atk_bps: u32
+    pub aura_airborne_only: bool
+    pub draws_defense_aggro: bool
+    pub rage_hp_threshold_pct: u8
+    pub rage_air_loss_threshold_pct: u8
+    pub rage_atk_bps: u32
+    pub rage_haste_bps: u32
+    pub stun_duration_ms: u32
+    pub stun_cooldown_ms: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct CoreTierSpec {
+    pub level: u8
+    pub core_hp: u32
+    pub max_builders: u8
+    pub max_housing: u32
+    pub max_bench_slots: u8
+    pub max_totem_capacity: u8
+    pub upgrade_secs: u64
+    pub gold_per_hour: u64
+    pub elixir_per_hour: u64
+}
+
+pub fn clamp_level(level: u8) -> u8 {
+    if level < 1 {
+        1
+    } else if level > MAX_CORE_LEVEL {
+        MAX_CORE_LEVEL
+    } else {
+        level
+    }
+}
+
+pub fn core_tier_spec(level: u8) -> CoreTierSpec {
+    let lv = clamp_level(level)
+    match lv {
+        1 => CoreTierSpec { level: 1, core_hp: 1500, max_builders: 2, max_housing: 30, max_bench_slots: 1, max_totem_capacity: 1, upgrade_secs: 0, gold_per_hour: 600, elixir_per_hour: 600 }
+        2 => CoreTierSpec { level: 2, core_hp: 2100, max_builders: 2, max_housing: 50, max_bench_slots: 1, max_totem_capacity: 2, upgrade_secs: 300, gold_per_hour: 1000, elixir_per_hour: 1000 }
+        3 => CoreTierSpec { level: 3, core_hp: 2900, max_builders: 3, max_housing: 75, max_bench_slots: 2, max_totem_capacity: 3, upgrade_secs: 900, gold_per_hour: 1600, elixir_per_hour: 1600 }
+        4 => CoreTierSpec { level: 4, core_hp: 3800, max_builders: 3, max_housing: 105, max_bench_slots: 2, max_totem_capacity: 4, upgrade_secs: 2400, gold_per_hour: 2400, elixir_per_hour: 2400 }
+        5 => CoreTierSpec { level: 5, core_hp: 4900, max_builders: 4, max_housing: 135, max_bench_slots: 3, max_totem_capacity: 5, upgrade_secs: 5400, gold_per_hour: 3400, elixir_per_hour: 3400 }
+        6 => CoreTierSpec { level: 6, core_hp: 6200, max_builders: 4, max_housing: 165, max_bench_slots: 3, max_totem_capacity: 6, upgrade_secs: 10800, gold_per_hour: 4800, elixir_per_hour: 4800 }
+        _ => CoreTierSpec { level: 7, core_hp: 7800, max_builders: 5, max_housing: 200, max_bench_slots: 4, max_totem_capacity: 8, upgrade_secs: 21600, gold_per_hour: 6500, elixir_per_hour: 6500 }
+    }
+}
+
+pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> DefenseDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    let fp2 = Footprint { w: 2, h: 2 }
+    let fp3 = Footprint { w: 3, h: 3 }
+    match kind {
+        .Ballista => DefenseDef {
+            kind,
+            level: lv,
+            hp: 420 + scale * 95,
+            dps: 14 + scale * 5,
+            min_range_tiles: 0,
+            max_range_tiles: 9,
+            splash_radius_tenths: 0,
+            target_domain: .GroundOnly,
+            footprint: fp2,
+            is_hidden_popup: false,
+            is_mythical: false,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 180 + scale.to_u64() * 360
+        }
+        .SharpshooterTower => DefenseDef {
+            kind,
+            level: lv,
+            hp: 380 + scale * 85,
+            dps: 16 + scale * 6,
+            min_range_tiles: 0,
+            max_range_tiles: 10,
+            splash_radius_tenths: 0,
+            target_domain: .GroundAndAir,
+            footprint: fp2,
+            is_hidden_popup: false,
+            is_mythical: false,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 240 + scale.to_u64() * 420
+        }
+        .RocketeersExperiment => DefenseDef {
+            kind,
+            level: lv,
+            hp: 460 + scale * 90,
+            dps: 11 + scale * 4,
+            min_range_tiles: 4,
+            max_range_tiles: 11,
+            splash_radius_tenths: 18,
+            target_domain: .GroundOnly,
+            footprint: fp3,
+            is_hidden_popup: false,
+            is_mythical: false,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 420 + scale.to_u64() * 600
+        }
+        .AntiAirArtillery => DefenseDef {
+            kind,
+            level: lv,
+            hp: 680 + scale * 110,
+            dps: 68 + scale * 22,
+            min_range_tiles: 0,
+            max_range_tiles: 10,
+            splash_radius_tenths: 0,
+            target_domain: .AirOnly,
+            footprint: fp3,
+            is_hidden_popup: false,
+            is_mythical: false,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 480 + scale.to_u64() * 720
+        }
+        .MythicalThorns => DefenseDef {
+            kind,
+            level: lv,
+            hp: 540 + scale * 90,
+            dps: 38 + scale * 12,
+            min_range_tiles: 0,
+            max_range_tiles: 7,
+            splash_radius_tenths: 0,
+            target_domain: .GroundAndAir,
+            footprint: fp2,
+            is_hidden_popup: true,
+            is_mythical: true,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 600 + scale.to_u64() * 900
+        }
+        .MysticalElvesWatchtower => DefenseDef {
+            kind,
+            level: lv,
+            hp: 1200 + scale * 220,
+            dps: 54 + scale * 14,
+            min_range_tiles: 0,
+            max_range_tiles: 14,
+            splash_radius_tenths: 0,
+            target_domain: .GroundAndAir,
+            footprint: fp3,
+            is_hidden_popup: false,
+            is_mythical: true,
+            orb_mode: .SingleRamping,
+            upgrade_secs: 1200 + scale.to_u64() * 1500
+        }
+        .WrathfulOrb => DefenseDef {
+            kind,
+            level: lv,
+            hp: 1350 + scale * 250,
+            dps: if orb_mode is .SingleRamping { 64 + scale * 18 } else { 36 + scale * 10 },
+            min_range_tiles: 0,
+            max_range_tiles: 10,
+            splash_radius_tenths: 0,
+            target_domain: .GroundAndAir,
+            footprint: fp2,
+            is_hidden_popup: false,
+            is_mythical: true,
+            orb_mode,
+            upgrade_secs: 1500 + scale.to_u64() * 1800
+        }
+    }
+}
+
+pub fn trap_def(kind: TrapKind, level: u8) -> TrapDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    match kind {
+        .Landmines => TrapDef {
+            kind,
+            level: lv,
+            target_domain: .GroundOnly,
+            burst_damage: 90 + scale * 35,
+            dot_dps: 0,
+            dot_duration_secs: 0,
+            trigger_radius_tenths: 15,
+            aoe_radius_tenths: 25,
+            is_seeking: false
+        }
+        .PoisonousVines => TrapDef {
+            kind,
+            level: lv,
+            target_domain: .GroundOnly,
+            burst_damage: 15 + scale * 5,
+            dot_dps: 22 + scale * 8,
+            dot_duration_secs: 5,
+            trigger_radius_tenths: 18,
+            aoe_radius_tenths: 30,
+            is_seeking: false
+        }
+        .Cloud => TrapDef {
+            kind,
+            level: lv,
+            target_domain: .AirOnly,
+            burst_damage: 120 + scale * 40,
+            dot_dps: 0,
+            dot_duration_secs: 0,
+            trigger_radius_tenths: 22,
+            aoe_radius_tenths: 30,
+            is_seeking: false
+        }
+        .AngryCloud => TrapDef {
+            kind,
+            level: lv,
+            target_domain: .AirOnly,
+            burst_damage: 780 + scale * 190,
+            dot_dps: 0,
+            dot_duration_secs: 0,
+            trigger_radius_tenths: 40,
+            aoe_radius_tenths: 5,
+            is_seeking: true
+        }
+    }
+}
+
+pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuildingDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    match kind {
+        .TrainingCenter => OffenseBuildingDef {
+            kind,
+            level: lv,
+            hp: 360 + scale * 70,
+            footprint: Footprint { w: 3, h: 3 },
+            capacity_bonus: 0,
+            upgrade_secs: 240 + scale.to_u64() * 360
+        }
+        .Hub => OffenseBuildingDef {
+            kind,
+            level: lv,
+            hp: 340 + scale * 60,
+            footprint: Footprint { w: 4, h: 4 },
+            capacity_bonus: 25 + scale * 15,
+            upgrade_secs: 300 + scale.to_u64() * 480
+        }
+        .TranscendentShrine => OffenseBuildingDef {
+            kind,
+            level: lv,
+            hp: 600 + scale * 100,
+            footprint: Footprint { w: 3, h: 3 },
+            capacity_bonus: 1,
+            upgrade_secs: 600 + scale.to_u64() * 900
+        }
+        .TotemForge => OffenseBuildingDef {
+            kind,
+            level: lv,
+            hp: 420 + scale * 75,
+            footprint: Footprint { w: 3, h: 3 },
+            capacity_bonus: 1 + scale,
+            upgrade_secs: 420 + scale.to_u64() * 600
+        }
+    }
+}
+
+pub fn unit_def(kind: UnitKind, level: u8) -> UnitDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    match kind {
+        .Heretics => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            housing_space: 1,
+            hp: 52 + scale * 14,
+            dps: 11 + scale * 3,
+            move_speed_tenths: 22,
+            range_tenths: 6,
+            targets_defenses_first: false,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+        .Sharpshooter => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            housing_space: 1,
+            hp: 34 + scale * 9,
+            dps: 14 + scale * 4,
+            move_speed_tenths: 24,
+            range_tenths: 36,
+            targets_defenses_first: false,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+        .Crusader => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            housing_space: 5,
+            hp: 420 + scale * 95,
+            dps: 18 + scale * 5,
+            move_speed_tenths: 14,
+            range_tenths: 8,
+            targets_defenses_first: true,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+        .CavalryKnights => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            housing_space: 8,
+            hp: 620 + scale * 130,
+            dps: 46 + scale * 12,
+            move_speed_tenths: 26,
+            range_tenths: 9,
+            targets_defenses_first: false,
+            breaks_walls_while_moving: true,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+        .Brutes => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            housing_space: 20,
+            hp: 2400 + scale * 420,
+            dps: 190 + scale * 42,
+            move_speed_tenths: 15,
+            range_tenths: 10,
+            targets_defenses_first: false,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BRUTE_MYTHICAL_MULT_BPS
+        }
+        .Gryphon => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: true,
+            housing_space: 14,
+            hp: 1650 + scale * 290,
+            dps: 62 + scale * 14,
+            move_speed_tenths: 18,
+            range_tenths: 12,
+            targets_defenses_first: true,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+        .Wyrm => UnitDef {
+            kind,
+            level: lv,
+            is_airborne: true,
+            housing_space: 18,
+            hp: 1250 + scale * 210,
+            dps: 168 + scale * 36,
+            move_speed_tenths: 20,
+            range_tenths: 26,
+            targets_defenses_first: false,
+            breaks_walls_while_moving: false,
+            mythical_damage_mult_bps: BPS_BASE
+        }
+    }
+}
+
+pub fn totem_def(kind: TotemKind, level: u8) -> TotemDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    match kind {
+        .Power => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 45,
+            duration_tenths: 120 + scale * 10,
+            magnitude_bps: 3000 + scale * 450,
+            affects_player_units_only: true,
+            grants_invulnerability: false,
+            forces_defense_focus: false,
+            revives_fallen: false
+        }
+        .Endurance => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 48,
+            duration_tenths: 100 + scale * 10,
+            magnitude_bps: 1200 + scale * 250,
+            affects_player_units_only: true,
+            grants_invulnerability: false,
+            forces_defense_focus: false,
+            revives_fallen: false
+        }
+        .Immortality => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 40,
+            duration_tenths: 25 + scale * 5,
+            magnitude_bps: BPS_BASE,
+            affects_player_units_only: true,
+            grants_invulnerability: true,
+            forces_defense_focus: false,
+            revives_fallen: false
+        }
+        .Focus => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 50,
+            duration_tenths: 80 + scale * 10,
+            magnitude_bps: BPS_BASE,
+            affects_player_units_only: true,
+            grants_invulnerability: false,
+            forces_defense_focus: true,
+            revives_fallen: false
+        }
+        .Redemption => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 32,
+            duration_tenths: 10,
+            magnitude_bps: 4000 + scale * 500,
+            affects_player_units_only: true,
+            grants_invulnerability: false,
+            forces_defense_focus: false,
+            revives_fallen: true
+        }
+        .Mist => TotemDef {
+            kind,
+            level: lv,
+            radius_tenths: 42,
+            duration_tenths: 45 + scale * 5,
+            magnitude_bps: BPS_BASE,
+            affects_player_units_only: true,
+            grants_invulnerability: false,
+            forces_defense_focus: false,
+            revives_fallen: false
+        }
+    }
+}
+
+pub fn transcendent_def(kind: TranscendentKind, level: u8) -> TranscendentDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    match kind {
+        .Krypton => TranscendentDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            hp: 1150 + scale * 160,
+            dps: 220 + scale * 38,
+            aura_hp_bps: 0,
+            aura_atk_bps: 0,
+            aura_airborne_only: false,
+            draws_defense_aggro: false,
+            rage_hp_threshold_pct: 60,
+            rage_air_loss_threshold_pct: 0,
+            rage_atk_bps: 3500 + scale * 250,
+            rage_haste_bps: 2500 + scale * 200,
+            stun_duration_ms: 0,
+            stun_cooldown_ms: 0
+        }
+        .Euphenia => TranscendentDef {
+            kind,
+            level: lv,
+            is_airborne: true,
+            hp: 2650 + scale * 360,
+            dps: 95 + scale * 18,
+            aura_hp_bps: 1200 + scale * 150,
+            aura_atk_bps: 1000 + scale * 120,
+            aura_airborne_only: false,
+            draws_defense_aggro: true,
+            rage_hp_threshold_pct: 0,
+            rage_air_loss_threshold_pct: 0,
+            rage_atk_bps: 0,
+            rage_haste_bps: 0,
+            stun_duration_ms: 0,
+            stun_cooldown_ms: 0
+        }
+        .Midas => TranscendentDef {
+            kind,
+            level: lv,
+            is_airborne: false,
+            hp: 1950 + scale * 270,
+            dps: 148 + scale * 26,
+            aura_hp_bps: 0,
+            aura_atk_bps: 0,
+            aura_airborne_only: false,
+            draws_defense_aggro: false,
+            rage_hp_threshold_pct: 0,
+            rage_air_loss_threshold_pct: 0,
+            rage_atk_bps: 0,
+            rage_haste_bps: 0,
+            stun_duration_ms: 1200 + scale * 120,
+            stun_cooldown_ms: 4500
+        }
+        .CountRaatid => TranscendentDef {
+            kind,
+            level: lv,
+            is_airborne: true,
+            hp: 1850 + scale * 250,
+            dps: 155 + scale * 28,
+            aura_hp_bps: 0,
+            aura_atk_bps: 2200 + scale * 220,
+            aura_airborne_only: true,
+            draws_defense_aggro: false,
+            rage_hp_threshold_pct: 0,
+            rage_air_loss_threshold_pct: 80,
+            rage_atk_bps: 4500 + scale * 300,
+            rage_haste_bps: 3500 + scale * 250,
+            stun_duration_ms: 0,
+            stun_cooldown_ms: 0
+        }
+    }
+}

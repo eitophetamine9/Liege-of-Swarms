@@ -1,0 +1,77 @@
+namespace liege_core
+
+pub const MAX_BENCH_HP_BONUS_BPS: u32 = 1200
+pub const MAX_BENCH_ATK_BONUS_BPS: u32 = 1200
+
+@derive(Copy, Eq, std.Json)
+pub struct BenchSlot {
+    pub unit: UnitKind
+    pub level: u8
+    pub count: u16
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct BenchBuffs {
+    pub hp_bonus_bps: u32
+    pub atk_bonus_bps: u32
+    pub used_slots: u8
+    pub max_slots: u8
+}
+
+priv fn unit_bench_contribution(slot: BenchSlot) -> (u32, u32) {
+    if slot.count == 0 {
+        return (0, 0)
+    }
+    let lv = clamp_level(slot.level).to_u32()
+    let capped_count = if slot.count > 20 { 20 } else { slot.count.to_u32() }
+    let count_tier = if capped_count >= 12 {
+        3
+    } else if capped_count >= 5 {
+        2
+    } else {
+        1
+    }
+    let unit_weight = 1 + (lv - 1) / 2 + count_tier
+    match slot.unit {
+        .Heretics => (unit_weight * 25, unit_weight * 55)
+        .Sharpshooter => (unit_weight * 20, unit_weight * 65)
+        .Crusader => (unit_weight * 75, unit_weight * 25)
+        .CavalryKnights => (unit_weight * 55, unit_weight * 55)
+        .Brutes => (unit_weight * 85, unit_weight * 45)
+        .Gryphon => (unit_weight * 80, unit_weight * 35)
+        .Wyrm => (unit_weight * 35, unit_weight * 80)
+    }
+}
+
+pub fn compute_bench_buffs(core_level: u8, slots: [BenchSlot]) -> BenchBuffs {
+    let tier = core_tier_spec(core_level)
+    let max_slots = tier.max_bench_slots
+    let limit = if slots.len() > max_slots.to_u64() { max_slots.to_u64() } else { slots.len() }
+    let raw_hp: u32 = 0
+    let raw_atk: u32 = 0
+    let used: u8 = 0
+    for i in 0..limit {
+        let slot = slots[i]
+        if slot.count > 0 {
+            used += 1
+            let pair = unit_bench_contribution(slot)
+            let hp_add = pair.0
+            let atk_add = pair.1
+            raw_hp = raw_hp + hp_add
+            raw_atk = raw_atk + atk_add
+        }
+    }
+    let hp_bonus_bps = if raw_hp > MAX_BENCH_HP_BONUS_BPS { MAX_BENCH_HP_BONUS_BPS } else { raw_hp }
+    let atk_bonus_bps = if raw_atk > MAX_BENCH_ATK_BONUS_BPS { MAX_BENCH_ATK_BONUS_BPS } else { raw_atk }
+    BenchBuffs {
+        hp_bonus_bps,
+        atk_bonus_bps,
+        used_slots: used,
+        max_slots
+    }
+}
+
+pub fn apply_bps_bonus(base: u32, bonus_bps: u32) -> u32 {
+    let scaled = base.to_u64() * (BPS_BASE.to_u64() + bonus_bps.to_u64()) / BPS_BASE.to_u64()
+    scaled.to_u32()
+}

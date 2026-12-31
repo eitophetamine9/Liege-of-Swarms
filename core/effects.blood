@@ -1,0 +1,54 @@
+namespace liege_core
+
+pub service SimClock {
+    fn now_secs() -> u64
+}
+
+pub service MockClockControl {
+    fn set_secs(ts: u64)
+    fn advance_secs(delta: u64)
+}
+
+pub service SimRng {
+    fn next_u64() -> u64
+}
+
+pub layer FixedClock(epoch_secs: u64): SimClock {
+    fn now_secs() -> u64 {
+        epoch_secs
+    }
+}
+
+pub layer MockClock(initial_secs: u64): SimClock, MockClockControl {
+    let cell: std.sync.Atomic<u64> = std.sync.Atomic.new(initial_secs)
+
+    fn now_secs() -> u64 {
+        cell.load(std.sync.Ordering.Relaxed)
+    }
+
+    fn set_secs(ts: u64) {
+        cell.store(ts, std.sync.Ordering.Relaxed)
+    }
+
+    fn advance_secs(delta: u64) {
+        let _ = cell.fetch_add(delta, std.sync.Ordering.Relaxed)
+    }
+}
+
+pub layer SeededRng(seed: u64): SimRng {
+    let state: std.sync.Atomic<u64> = std.sync.Atomic.new(seed)
+
+    fn next_u64() -> u64 {
+        let prev = state.fetch_add(std.rand.SPLITMIX_GAMMA, std.sync.Ordering.Relaxed)
+        std.rand.splitmix_mix(prev)
+    }
+}
+
+pub fn rng_range(lo: u64, hi: u64) -> u64 needs { SimRng } {
+    if hi <= lo {
+        return lo
+    }
+    let span = hi - lo + 1
+    let raw = SimRng.next_u64()
+    lo + (raw % span)
+}
