@@ -262,6 +262,9 @@ export interface ActorSnapshotPayload {
   cloaked: boolean;
   invulnerable: boolean;
   enraged: boolean;
+  attacking: boolean;
+  target_x10: number;
+  target_y10: number;
 }
 
 export interface ShotEventPayload {

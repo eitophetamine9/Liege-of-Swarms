@@ -1,7 +1,7 @@
 namespace liege_core
 
 pub const TICKS_PER_SEC: u32 = 10
-pub const MAX_RAID_TICKS: u32 = 360
+pub const MAX_RAID_TICKS: u32 = 600
 pub const FRAME_STRIDE: u32 = 2
 
 @derive(Copy, Eq, std.Json)
@@ -65,6 +65,9 @@ pub struct ActorSnapshot {
     pub cloaked: bool
     pub invulnerable: bool
     pub enraged: bool
+    pub attacking: bool
+    pub target_x10: u32
+    pub target_y10: u32
 }
 
 @derive(Copy, Eq, std.Json)
@@ -171,6 +174,9 @@ priv struct SimActor {
     cloaked: bool
     invulnerable: bool
     enraged: bool
+    attacking: bool
+    target_x10: u32
+    target_y10: u32
     stun_cd_ticks: u32
     revived_once: bool
 }
@@ -191,6 +197,21 @@ priv fn dist_sq_10(ax: u32, ay: u32, bx: u32, by: u32) -> u64 {
     let dx = if ax >= bx { (ax - bx).to_u64() } else { (bx - ax).to_u64() }
     let dy = if ay >= by { (ay - by).to_u64() } else { (by - ay).to_u64() }
     dx * dx + dy * dy
+}
+
+priv fn closest_point_on_building_10(ax: u32, ay: u32, b: SimBuilding) -> (u32, u32) {
+    let min_x = b.pos.x * 10
+    let max_x = (b.pos.x + b.footprint.w) * 10
+    let min_y = b.pos.y * 10
+    let max_y = (b.pos.y + b.footprint.h) * 10
+    let cx = if ax < min_x { min_x } else if ax > max_x { max_x } else { ax }
+    let cy = if ay < min_y { min_y } else if ay > max_y { max_y } else { ay }
+    (cx, cy)
+}
+
+priv fn dist_sq_to_building_edge(ax: u32, ay: u32, b: SimBuilding) -> u64 {
+    let p = closest_point_on_building_10(ax, ay, b)
+    dist_sq_10(ax, ay, p.0, p.1)
 }
 
 priv fn clamp_u32_mul_bps(base: u32, mult_bps: u32) -> u32 {
@@ -307,7 +328,10 @@ priv fn make_frame(
             alive: a.alive,
             cloaked: a.cloaked,
             invulnerable: a.invulnerable,
-            enraged: a.enraged
+            enraged: a.enraged,
+            attacking: a.attacking,
+            target_x10: a.target_x10,
+            target_y10: a.target_y10
         })
     }
     let t_snaps: Vec<TotemSnapshot> = []
@@ -373,7 +397,7 @@ priv fn choose_building_target(actor: SimActor, buildings: [SimBuilding], force_
         if b.kind is .Defense { kind: .MythicalThorns } && !b.revealed {
             continue
         }
-        let d = dist_sq_10(actor.x10, actor.y10, b.center_x10, b.center_y10)
+        let d = dist_sq_to_building_edge(actor.x10, actor.y10, b)
         if b.kind is .Defense { .. } {
             if d < best_def_d {
                 best_def_d = d
@@ -400,6 +424,33 @@ priv fn find_wall_at(buildings: [SimBuilding], gx: u32, gy: u32) -> Option<u64> 
         }
     }
     .None
+}
+
+priv fn find_blocking_building_at(buildings: [SimBuilding], gx: u32, gy: u32, ignore_id: u32) -> Option<u64> {
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        if b.hp > 0 && b.revealed && b.id != ignore_id && !(b.kind is .Wall) {
+            if gx >= b.pos.x && gx < b.pos.x + b.footprint.w && gy >= b.pos.y && gy < b.pos.y + b.footprint.h {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+priv fn mark_building_nav(mut nav: Vec<u8>, b: SimBuilding, val: u8) {
+    if b.pos.x >= GRID_WIDTH || b.pos.y >= GRID_HEIGHT || b.footprint.w == 0 || b.footprint.h == 0 {
+        return
+    }
+    let xe_u64 = b.pos.x.to_u64() + b.footprint.w.to_u64()
+    let ye_u64 = b.pos.y.to_u64() + b.footprint.h.to_u64()
+    let xe = if xe_u64 > GRID_WIDTH.to_u64() { GRID_WIDTH } else { xe_u64.to_u32() }
+    let ye = if ye_u64 > GRID_HEIGHT.to_u64() { GRID_HEIGHT } else { ye_u64.to_u32() }
+    for yy in b.pos.y..ye {
+        for xx in b.pos.x..xe {
+            nav[(yy * GRID_WIDTH + xx).to_u64()] = val
+        }
+    }
 }
 
 pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { RaidError } {
@@ -509,6 +560,9 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                     cloaked: false,
                     invulnerable: false,
                     enraged: false,
+                    attacking: false,
+                    target_x10: gx * 10 + 5,
+                    target_y10: gy * 10 + 5,
                     stun_cd_ticks: 0,
                     revived_once: false
                 })
@@ -566,6 +620,9 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                     cloaked: false,
                     invulnerable: false,
                     enraged: false,
+                    attacking: false,
+                    target_x10: gx * 10 + 5,
+                    target_y10: gy * 10 + 5,
                     stun_cd_ticks: 0,
                     revived_once: false
                 })
@@ -615,6 +672,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
             a.cloaked = false
             a.invulnerable = false
             a.enraged = false
+            a.attacking = false
             if a.stun_cd_ticks > 0 {
                 a.stun_cd_ticks -= 1
             }
@@ -709,7 +767,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
         let placed_list: Vec<PlacedBuilding> = []
         for bi in 0..buildings.len() {
             let b = buildings[bi]
-            alive_mask.push(b.hp > 0)
+            alive_mask.push(b.hp > 0 && b.revealed)
             placed_list.push(PlacedBuilding {
                 id: b.id,
                 kind: b.kind,
@@ -719,6 +777,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 orb_mode: b.orb_mode
             })
         }
+        let shared_nav = build_nav_grid(placed_list, alive_mask, 0)
 
         for ai in 0..actors.len() {
             let a = actors[ai]
@@ -749,9 +808,12 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 continue
             }
             let target_b = buildings[b_idx]
-            let range_with_fp = a.range_tenths + (target_b.footprint.w * 5)
-            let range_sq = range_with_fp.to_u64() * range_with_fp.to_u64()
-            let cur_d_sq = dist_sq_10(a.x10, a.y10, target_b.center_x10, target_b.center_y10)
+            let edge_pt = closest_point_on_building_10(a.x10, a.y10, target_b)
+            let eff_range = if a.range_tenths < 12 { 12 } else { a.range_tenths }
+            let range_sq = eff_range.to_u64() * eff_range.to_u64()
+            let cur_d_sq = dist_sq_10(a.x10, a.y10, edge_pt.0, edge_pt.1)
+            a.target_x10 = target_b.center_x10
+            a.target_y10 = target_b.center_y10
 
             let rage_haste: u32 = if a.enraged {
                 if a.transcendent_kind is .Some(.CountRaatid) {
@@ -787,8 +849,10 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
             let tick_dmg = if raw_tick_dmg == 0 { 1 } else { raw_tick_dmg + jitter }
 
             if cur_d_sq <= range_sq {
+                a.attacking = true
                 if tick_dmg >= target_b.hp {
                     target_b.hp = 0
+                    mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
                 } else {
                     target_b.hp -= tick_dmg
                 }
@@ -798,24 +862,31 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                     a.stun_cd_ticks = ms.stun_cooldown_ms / 100
                 }
                 buildings[b_idx] = target_b
-                if a.range_tenths >= 20 {
-                    shots.push(ShotEvent {
-                        from_x10: a.x10,
-                        from_y10: a.y10,
-                        to_x10: target_b.center_x10,
-                        to_y10: target_b.center_y10,
-                        style: 1
-                    })
-                }
+                let hit_style: u8 = if a.range_tenths >= 20 { 1 } else { 4 }
+                shots.push(ShotEvent {
+                    from_x10: a.x10,
+                    from_y10: a.y10,
+                    to_x10: edge_pt.0,
+                    to_y10: edge_pt.1,
+                    style: hit_style
+                })
             } else {
                 let start_tile = GridPos { x: a.x10 / 10, y: a.y10 / 10 }
-                let goal_tile = GridPos { x: target_b.center_x10 / 10, y: target_b.center_y10 / 10 }
-                let next_x10 = target_b.center_x10
-                let next_y10 = target_b.center_y10
+                let max_gx = target_b.pos.x + (if target_b.footprint.w > 0 { target_b.footprint.w - 1 } else { 0 })
+                let max_gy = target_b.pos.y + (if target_b.footprint.h > 0 { target_b.footprint.h - 1 } else { 0 })
+                let raw_gx = edge_pt.0 / 10
+                let raw_gy = edge_pt.1 / 10
+                let goal_x = if raw_gx < target_b.pos.x { target_b.pos.x } else if raw_gx > max_gx { max_gx } else { raw_gx }
+                let goal_y = if raw_gy < target_b.pos.y { target_b.pos.y } else if raw_gy > max_gy { max_gy } else { raw_gy }
+                let goal_tile = GridPos { x: goal_x, y: goal_y }
+                let next_x10 = edge_pt.0
+                let next_y10 = edge_pt.1
                 if !a.is_airborne {
-                    let nav = build_nav_grid(placed_list, alive_mask, target_b.id)
+                    let prev_mark = if target_b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
+                    mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
                     let pmode = if a.breaks_walls_while_moving { PathMode.WallBreaker } else { PathMode.Ground }
-                    let path = find_path_astar(nav, start_tile, goal_tile, pmode)
+                    let path = find_path_astar(shared_nav, start_tile, goal_tile, pmode)
+                    mark_building_nav(mut shared_nav, target_b, prev_mark)
                     if path.len() >= 2 {
                         let wp = path[1]
                         if find_wall_at(buildings, wp.x, wp.y) is .Some(w_idx) {
@@ -823,11 +894,45 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                             let wall_dmg = if a.breaks_walls_while_moving { tick_dmg * 8 } else { tick_dmg }
                             if wall_dmg >= wb.hp {
                                 wb.hp = 0
+                                mark_building_nav(mut shared_nav, wb, CELL_OPEN)
                             } else {
                                 wb.hp -= wall_dmg
                             }
                             buildings[w_idx] = wb
+                            a.attacking = true
+                            a.target_x10 = wb.center_x10
+                            a.target_y10 = wb.center_y10
+                            shots.push(ShotEvent {
+                                from_x10: a.x10,
+                                from_y10: a.y10,
+                                to_x10: wb.center_x10,
+                                to_y10: wb.center_y10,
+                                style: 4
+                            })
                             if wb.hp > 0 {
+                                actors[ai] = a
+                                continue
+                            }
+                        } else if find_blocking_building_at(buildings, wp.x, wp.y, target_b.id) is .Some(blk_idx) {
+                            let bb = buildings[blk_idx]
+                            if tick_dmg >= bb.hp {
+                                bb.hp = 0
+                                mark_building_nav(mut shared_nav, bb, CELL_OPEN)
+                            } else {
+                                bb.hp -= tick_dmg
+                            }
+                            buildings[blk_idx] = bb
+                            a.attacking = true
+                            a.target_x10 = bb.center_x10
+                            a.target_y10 = bb.center_y10
+                            shots.push(ShotEvent {
+                                from_x10: a.x10,
+                                from_y10: a.y10,
+                                to_x10: bb.center_x10,
+                                to_y10: bb.center_y10,
+                                style: 4
+                            })
+                            if bb.hp > 0 {
                                 actors[ai] = a
                                 continue
                             }
