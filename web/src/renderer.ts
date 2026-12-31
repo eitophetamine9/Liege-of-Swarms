@@ -7,6 +7,7 @@ import {
   spriteKeyForUnit,
 } from "./sprites_map.js";
 import type {
+  ActorSnapshotPayload,
   BuildingKindJson,
   Footprint,
   GridPos,
@@ -38,16 +39,20 @@ export interface RaidMarkers {
 }
 
 export interface RenderState {
-  mode: "base" | "raid";
+  mode: "base" | "campaign" | "raid";
   gridWidth: number;
   gridHeight: number;
   village: VillageStatePayload;
   nowSecs: number;
+  animTimeMs: number;
+  reducedMotion: boolean;
   selectedBuildingId: number | null;
   hoverTile: GridPos | null;
   placementGhost: PlacementGhost | null;
   raidMarkers: RaidMarkers;
   replayFrame: RaidFramePayload | null;
+  nextReplayFrame: RaidFramePayload | null;
+  frameAlpha: number;
 }
 
 const BASE_TILE_PX = 16;
@@ -64,9 +69,10 @@ export function screenToTile(
   const cx = (clientX - rect.left) * scaleX;
   const cy = (clientY - rect.top) * scaleY;
   const tilePx = BASE_TILE_PX * camera.zoom;
-  const gx = Math.floor((cx - camera.offsetX) / tilePx);
-  const gy = Math.floor((cy - camera.offsetY) / tilePx);
-  return { x: gx, y: gy };
+  return {
+    x: Math.floor((cx - camera.offsetX) / tilePx),
+    y: Math.floor((cy - camera.offsetY) / tilePx),
+  };
 }
 
 export function centerCameraOnGrid(
@@ -101,13 +107,62 @@ function drawHealthBar(
   ctx.fillRect(Math.round(x) + 1, Math.round(y) + 1, Math.round((w - 2) * pct), 3);
 }
 
+function drawBuildingAnimation(
+  ctx: CanvasRenderingContext2D,
+  b: PlacedBuildingPayload,
+  px: number,
+  py: number,
+  pw: number,
+  ph: number,
+  animTimeMs: number,
+  reducedMotion: boolean,
+  isResearching: boolean
+): void {
+  if (reducedMotion) {
+    return;
+  }
+  const pulse = 0.5 + 0.5 * Math.sin(animTimeMs * 0.005 + b.id * 1.3);
+  if (b.kind === "Core") {
+    const cx = Math.round(px + pw * 0.5);
+    const cy = Math.round(py + ph * 0.48);
+    ctx.fillStyle = `rgba(123, 230, 237, ${(0.18 + pulse * 0.28).toFixed(2)})`;
+    const r = Math.max(4, Math.round(pw * (0.12 + pulse * 0.05)));
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  } else if (typeof b.kind === "object" && "Offense" in b.kind && b.kind.Offense.kind === "AwakeningChamber") {
+    const cx = Math.round(px + pw * 0.5);
+    const cy = Math.round(py + ph * 0.48);
+    const intensity = isResearching ? 0.35 + pulse * 0.45 : 0.14 + pulse * 0.22;
+    ctx.fillStyle = `rgba(192, 132, 252, ${intensity.toFixed(2)})`;
+    const r = Math.max(4, Math.round(pw * (isResearching ? 0.18 + pulse * 0.08 : 0.11)));
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  } else if (typeof b.kind === "object" && "Defense" in b.kind) {
+    const dk = b.kind.Defense.kind;
+    if (dk === "WrathfulOrb") {
+      const cx = Math.round(px + pw * 0.5);
+      const cy = Math.round(py + ph * 0.32);
+      const rgb = b.orb_mode === "MultiTarget" ? "192, 132, 252" : "249, 115, 22";
+      ctx.fillStyle = `rgba(${rgb}, ${(0.22 + pulse * 0.35).toFixed(2)})`;
+      const r = Math.max(3, Math.round(pw * (0.15 + pulse * 0.06)));
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    } else if (dk === "MythicalThorns" || dk === "MysticalElvesWatchtower") {
+      const cx = Math.round(px + pw * 0.5);
+      const cy = Math.round(py + ph * 0.5);
+      ctx.fillStyle = `rgba(123, 230, 237, ${(0.12 + pulse * 0.24).toFixed(2)})`;
+      ctx.fillRect(cx - 3, cy - 3, 6, 6);
+    }
+  }
+}
+
 function drawBuildingSprite(
   ctx: CanvasRenderingContext2D,
   bundle: AssetBundle,
   b: PlacedBuildingPayload,
   camera: GridCamera,
   destroyed: boolean,
-  stunned: boolean
+  stunned: boolean,
+  animTimeMs: number,
+  reducedMotion: boolean,
+  isResearching: boolean
 ): void {
   const tilePx = BASE_TILE_PX * camera.zoom;
   const px = Math.round(camera.offsetX + b.pos.x * tilePx);
@@ -139,6 +194,8 @@ function drawBuildingSprite(
   if (sprite) {
     ctx.drawImage(sprite, px, py, pw, ph);
   }
+  drawBuildingAnimation(ctx, b, px, py, pw, ph, animTimeMs, reducedMotion, isResearching);
+
   if (stunned) {
     ctx.strokeStyle = "#f7df86";
     ctx.lineWidth = 2;
@@ -169,6 +226,7 @@ export function renderGameCanvas(
   const maxX = Math.min(state.gridWidth - 1, Math.ceil((canvas.width - camera.offsetX) / tilePx));
   const maxY = Math.min(state.gridHeight - 1, Math.ceil((canvas.height - camera.offsetY) / tilePx));
 
+  const tileDrawSize = Math.ceil(tilePx);
   for (let y = minY; y <= maxY; y += 1) {
     for (let x = minX; x <= maxX; x += 1) {
       const isCourtyard = x >= 14 && x <= 25 && y >= 14 && y <= 25;
@@ -178,14 +236,14 @@ export function renderGameCanvas(
           tile,
           Math.round(camera.offsetX + x * tilePx),
           Math.round(camera.offsetY + y * tilePx),
-          Math.ceil(tilePx),
-          Math.ceil(tilePx)
+          tileDrawSize,
+          tileDrawSize
         );
       }
     }
   }
 
-  ctx.strokeStyle = "rgba(27, 25, 23, 0.28)";
+  ctx.strokeStyle = "rgba(27, 25, 23, 0.35)";
   ctx.lineWidth = 1;
   ctx.strokeRect(
     Math.round(camera.offsetX),
@@ -194,7 +252,10 @@ export function renderGameCanvas(
     Math.round(state.gridHeight * tilePx)
   );
 
-  const buildingSnapMap = new Map<number, { hp: number; max_hp: number; destroyed: boolean; revealed: boolean; stunned: boolean }>();
+  const buildingSnapMap = new Map<
+    number,
+    { hp: number; max_hp: number; destroyed: boolean; revealed: boolean; stunned: boolean }
+  >();
   if (state.replayFrame) {
     for (const bs of state.replayFrame.buildings) {
       buildingSnapMap.set(bs.id, bs);
@@ -206,11 +267,11 @@ export function renderGameCanvas(
     upgradeMap.set(up.building_id, { started: up.started_at_secs, duration: up.duration_secs });
   }
 
-  if (state.mode === "base") {
+  if (state.mode !== "raid" || !state.replayFrame) {
     for (const trap of state.village.traps) {
       const img = bundle.sprites.get(spriteKeyForTrap(trap.kind))?.image;
       if (img) {
-        ctx.globalAlpha = 0.78;
+        ctx.globalAlpha = state.mode === "base" ? 0.8 : 0.45;
         ctx.drawImage(
           img,
           Math.round(camera.offsetX + trap.pos.x * tilePx),
@@ -221,7 +282,7 @@ export function renderGameCanvas(
         ctx.globalAlpha = 1;
       }
     }
-  } else if (state.replayFrame) {
+  } else {
     for (const trap of state.replayFrame.traps) {
       if (!trap.triggered) {
         continue;
@@ -229,9 +290,10 @@ export function renderGameCanvas(
       const tx = Math.round(camera.offsetX + (trap.x10 / 10) * tilePx);
       const ty = Math.round(camera.offsetY + (trap.y10 / 10) * tilePx);
       if (trap.puddle_ticks > 0) {
-        ctx.fillStyle = "rgba(110, 196, 78, 0.32)";
+        const bubble = state.reducedMotion ? 0 : Math.sin(state.animTimeMs * 0.008 + trap.id) * 2;
+        ctx.fillStyle = "rgba(110, 196, 78, 0.34)";
         ctx.beginPath();
-        ctx.arc(tx, ty, tilePx * 3.0, 0, Math.PI * 2);
+        ctx.arc(tx, ty, tilePx * 3.0 + bubble, 0, Math.PI * 2);
         ctx.fill();
       }
       const img = bundle.sprites.get(spriteKeyForTrap(trap.kind))?.image;
@@ -241,12 +303,29 @@ export function renderGameCanvas(
     }
   }
 
+  const hasResearch = state.village.active_research !== null;
   for (const b of state.village.buildings) {
     const snap = buildingSnapMap.get(b.id);
     if (snap && !snap.revealed && !snap.destroyed) {
       continue;
     }
-    drawBuildingSprite(ctx, bundle, b, camera, snap?.destroyed ?? false, snap?.stunned ?? false);
+    const isChamberResearching =
+      state.mode === "base" &&
+      hasResearch &&
+      typeof b.kind === "object" &&
+      "Offense" in b.kind &&
+      b.kind.Offense.kind === "AwakeningChamber";
+    drawBuildingSprite(
+      ctx,
+      bundle,
+      b,
+      camera,
+      snap?.destroyed ?? false,
+      snap?.stunned ?? false,
+      state.animTimeMs,
+      state.reducedMotion,
+      isChamberResearching
+    );
 
     const px = Math.round(camera.offsetX + b.pos.x * tilePx);
     const py = Math.round(camera.offsetY + b.pos.y * tilePx);
@@ -264,7 +343,17 @@ export function renderGameCanvas(
       if (up) {
         const elapsed = Math.max(0, state.nowSecs - up.started);
         const pct = up.duration > 0 ? Math.min(1, elapsed / up.duration) : 1;
-        drawHealthBar(ctx, px + 2, py - 7, Math.max(18, pw - 4), Math.round(pct * 100), 100, "#7be6ed");
+        drawHealthBar(ctx, px + 2, py - 8, Math.max(18, pw - 4), Math.round(pct * 100), 100, "#7be6ed");
+        if (!state.reducedMotion) {
+          const hop = Math.round(Math.abs(Math.sin(state.animTimeMs * 0.01)) * 4);
+          ctx.fillStyle = "#f7df86";
+          ctx.fillRect(Math.round(px + pw / 2 - 2), py - 14 - hop, 4, 4);
+        }
+      } else if (isChamberResearching && state.village.active_research) {
+        const res = state.village.active_research;
+        const elapsed = Math.max(0, state.nowSecs - res.started_at_secs);
+        const pct = res.duration_secs > 0 ? Math.min(1, elapsed / res.duration_secs) : 1;
+        drawHealthBar(ctx, px + 2, py - 8, Math.max(18, pw - 4), Math.round(pct * 100), 100, "#c084fc");
       }
     } else if (snap && !snap.destroyed && snap.hp < snap.max_hp) {
       drawHealthBar(ctx, px + 2, py - 6, Math.max(16, pw - 4), snap.hp, snap.max_hp, "#e8bc4c");
@@ -289,13 +378,14 @@ export function renderGameCanvas(
   }
 
   if (state.mode === "raid" && !state.replayFrame) {
+    const idleBob = state.reducedMotion ? 0 : Math.round(Math.sin(state.animTimeMs * 0.008) * 2);
     for (const u of state.raidMarkers.units) {
       const img = bundle.sprites.get(spriteKeyForUnit(u.kind))?.image;
       if (img) {
         ctx.drawImage(
           img,
           Math.round(camera.offsetX + u.pos.x * tilePx),
-          Math.round(camera.offsetY + u.pos.y * tilePx),
+          Math.round(camera.offsetY + u.pos.y * tilePx) + idleBob,
           Math.round(tilePx),
           Math.round(tilePx)
         );
@@ -308,7 +398,7 @@ export function renderGameCanvas(
         ctx.drawImage(
           img,
           Math.round(camera.offsetX + t.pos.x * tilePx - (size - tilePx) / 2),
-          Math.round(camera.offsetY + t.pos.y * tilePx - (size - tilePx) / 2),
+          Math.round(camera.offsetY + t.pos.y * tilePx - (size - tilePx) / 2) - idleBob,
           size,
           size
         );
@@ -336,15 +426,24 @@ export function renderGameCanvas(
   }
 
   if (state.mode === "raid" && state.replayFrame) {
+    const nextActors = new Map<number, ActorSnapshotPayload>();
+    if (state.nextReplayFrame) {
+      for (const na of state.nextReplayFrame.actors) {
+        nextActors.set(na.id, na);
+      }
+    }
+    const alpha = state.reducedMotion ? 0 : Math.max(0, Math.min(1, state.frameAlpha));
+
     for (const tm of state.replayFrame.active_totems) {
       const cx = Math.round(camera.offsetX + (tm.x10 / 10) * tilePx);
       const cy = Math.round(camera.offsetY + (tm.y10 / 10) * tilePx);
-      const rad = (tm.radius_tenths / 10) * tilePx;
+      const pulse = state.reducedMotion ? 0 : Math.sin(state.animTimeMs * 0.008) * 3;
+      const rad = (tm.radius_tenths / 10) * tilePx + pulse;
       ctx.strokeStyle = "#e8bc4c";
       ctx.fillStyle = "rgba(232, 188, 76, 0.14)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(4, rad), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       const img = bundle.sprites.get(spriteKeyForTotem(tm.kind))?.image;
@@ -357,13 +456,29 @@ export function renderGameCanvas(
       if (!actor.alive) {
         continue;
       }
-      const ax = Math.round(camera.offsetX + (actor.x10 / 10) * tilePx);
-      const ay = Math.round(camera.offsetY + (actor.y10 / 10) * tilePx);
+      const nextA = nextActors.get(actor.id);
+      const interpX10 = nextA && nextA.alive ? actor.x10 + (nextA.x10 - actor.x10) * alpha : actor.x10;
+      const interpY10 = nextA && nextA.alive ? actor.y10 + (nextA.y10 - actor.y10) * alpha : actor.y10;
+      const ax = Math.round(camera.offsetX + (interpX10 / 10) * tilePx);
+      const ayBase = Math.round(camera.offsetY + (interpY10 / 10) * tilePx);
+
+      const bob = state.reducedMotion
+        ? 0
+        : actor.is_airborne
+          ? Math.round(Math.sin(state.animTimeMs * 0.01 + actor.id * 1.7) * 3) - 4
+          : -Math.round(Math.abs(Math.sin(state.animTimeMs * 0.015 + actor.id * 1.1)) * 2.5);
+      const ay = ayBase + bob;
+
       const spriteSize = actor.is_transcendent ? Math.round(tilePx * 1.6) : Math.round(tilePx * 1.15);
       const key = actor.is_transcendent
         ? spriteKeyForTranscendent(actor.transcendent_kind ?? "Krypton")
         : spriteKeyForUnit(actor.unit_kind ?? "Heretics");
       const img = bundle.sprites.get(key)?.image;
+
+      if (actor.is_airborne) {
+        ctx.fillStyle = "rgba(20, 18, 16, 0.45)";
+        ctx.fillRect(Math.round(ax - spriteSize * 0.35), Math.round(ayBase + spriteSize * 0.25), Math.round(spriteSize * 0.7), 4);
+      }
 
       if (actor.invulnerable) {
         ctx.strokeStyle = "#f7df86";
@@ -402,17 +517,29 @@ export function renderGameCanvas(
     }
 
     for (const shot of state.replayFrame.shots) {
-      const fx = Math.round(camera.offsetX + (shot.from_x10 / 10) * tilePx);
-      const fy = Math.round(camera.offsetY + (shot.from_y10 / 10) * tilePx);
-      const tx = Math.round(camera.offsetX + (shot.to_x10 / 10) * tilePx);
-      const ty = Math.round(camera.offsetY + (shot.to_y10 / 10) * tilePx);
-      ctx.strokeStyle =
+      const fx = camera.offsetX + (shot.from_x10 / 10) * tilePx;
+      const fy = camera.offsetY + (shot.from_y10 / 10) * tilePx;
+      const tx = camera.offsetX + (shot.to_x10 / 10) * tilePx;
+      const ty = camera.offsetY + (shot.to_y10 / 10) * tilePx;
+      const color =
         shot.style === 3 ? "#c084fc" : shot.style === 2 ? "#f97316" : shot.style === 1 ? "#7be6ed" : "#f7df86";
+      ctx.strokeStyle = color;
       ctx.lineWidth = shot.style === 3 ? 3 : 2;
       ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(tx, ty);
+      ctx.moveTo(Math.round(fx), Math.round(fy));
+      ctx.lineTo(Math.round(tx), Math.round(ty));
       ctx.stroke();
+
+      if (!state.reducedMotion) {
+        const px = Math.round(fx + (tx - fx) * alpha);
+        const py = Math.round(fy + (ty - fy) * alpha);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(px - 2, py - 2, 4, 4);
+        if (alpha > 0.72) {
+          ctx.fillStyle = color;
+          ctx.fillRect(Math.round(tx) - 4, Math.round(ty) - 4, 8, 8);
+        }
+      }
     }
   }
 }

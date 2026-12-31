@@ -16,13 +16,14 @@
       <img src="./assets/sprites/building_core.png" alt="Liege of Swarms Citadel Core" class="pixelated w-11 h-11 border-2 border-[#c8962e] bg-[#1b1917]" />
       <div>
         <h1 class="font-pixel text-xs sm:text-sm text-[#e8bc4c] tracking-wide">LIEGE OF SWARMS</h1>
-        <p class="font-terminal text-lg text-[#b7ae9e] leading-none mt-1">Zero-MTX Base Builder &amp; Deterministic Raid Simulator</p>
+        <p class="font-terminal text-lg text-[#b7ae9e] leading-none mt-1">Zero-MTX Base Builder, Awakening Chamber &amp; Deterministic Campaigns</p>
       </div>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <button id="tab-base" type="button" class="min-h-[44px] px-4 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]">BASE BUILDER</button>
-      <button id="tab-raid" type="button" class="min-h-[44px] px-4 border-2 border-[#3a3631] bg-[#1b1917] text-[#b7ae9e] font-pixel text-[10px]">RAID SIMULATOR</button>
+      <button id="tab-base" type="button" class="min-h-[44px] px-3 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]">BASE BUILDER</button>
+      <button id="tab-campaign" type="button" class="min-h-[44px] px-3 border-2 border-[#3a3631] bg-[#1b1917] text-[#b7ae9e] font-pixel text-[10px]">CAMPAIGNS</button>
+      <button id="tab-raid" type="button" class="min-h-[44px] px-3 border-2 border-[#3a3631] bg-[#1b1917] text-[#b7ae9e] font-pixel text-[10px]">RAID SIMULATOR</button>
       <button id="btn-open-save" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-terminal text-lg hover:border-[#e8bc4c]">Save / Export</button>
       <div id="core-status" class="font-terminal text-lg px-3 py-1 bg-[#1b1917] border-2 border-[#534f49] text-[#7be6ed]">Loading WASM...</div>
     </div>
@@ -36,7 +37,7 @@
   <main class="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
     <section class="lg:col-span-8 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="font-pixel text-[10px] text-[#e8bc4c]">40x40 PIXEL BATTLEFIELD (DRAG TO PAN, WHEEL TO ZOOM, CLICK TO PLACE)</span>
+        <span id="canvas-title" class="font-pixel text-[10px] text-[#e8bc4c]">40x40 PIXEL BATTLEFIELD</span>
         <div class="flex items-center gap-1">
           <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="min-h-[44px] min-w-[44px] border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-pixel text-xs">-</button>
           <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="min-h-[44px] min-w-[44px] border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-pixel text-xs">+</button>
@@ -56,11 +57,16 @@
       </div>
     </section>
 
-    <aside class="lg:col-span-4 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-4 max-h-[760px] overflow-y-auto">
+    <aside class="lg:col-span-4 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-4 max-h-[780px] overflow-y-auto">
       <div id="panel-base" class="flex flex-col gap-4">
         <div>
-          <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">SELECTED BUILDING</h2>
+          <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">SELECTED BUILDING &amp; TIMED UPGRADE</h2>
           <div id="building-inspector" class="bg-[#1b1917] border-2 border-[#3a3631] p-3"></div>
+        </div>
+
+        <div>
+          <h2 class="font-pixel text-[10px] text-[#c084fc] mb-2">AWAKENING CHAMBER (UNIT LAB)</h2>
+          <div id="awakening-panel" class="space-y-2"></div>
         </div>
 
         <div>
@@ -70,15 +76,25 @@
 
         <div>
           <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">BUILD PALETTE</h2>
-          <div id="build-palette" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1"></div>
+          <div id="build-palette" class="grid grid-cols-1 gap-1"></div>
         </div>
       </div>
 
+      <div id="panel-campaign" class="hidden flex flex-col gap-3">
+        <div class="bg-[#1b1917] border-2 border-[#3a3631] p-2 font-terminal text-lg text-[#b7ae9e]">
+          Select any pre-determined campaign fortress to preview its defenses and test strategies for fair Gold and Elixir star rewards.
+        </div>
+        <div id="campaign-list" class="flex flex-col gap-2"></div>
+      </div>
+
       <div id="panel-raid" class="hidden flex flex-col gap-3">
+        <div id="raid-target-banner" class="bg-[#1b1917] border-2 border-[#c8962e] p-2 font-terminal text-lg text-[#f7df86]"></div>
+
         <div class="flex flex-wrap items-center gap-2">
           <label for="raid-seed" class="font-terminal text-lg text-[#b7ae9e]">Seed:</label>
           <input id="raid-seed" type="number" value="424242" min="0" class="min-h-[44px] w-28 bg-[#1b1917] border-2 border-[#3a3631] px-2 font-terminal text-lg text-[#f5efe6]" />
           <button id="btn-random-seed" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-terminal text-lg">Roll</button>
+          <button id="btn-target-own" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#d6cec0] font-terminal text-base">Practice Own Base</button>
         </div>
 
         <div class="grid grid-cols-2 gap-2">

@@ -42,9 +42,57 @@ pub struct StartUpgradeRequest {
 }
 
 @derive(std.Json)
+pub struct StartUpgradeAutoRequest {
+    pub village: VillageState
+    pub builder_id: u8
+    pub building_id: u32
+}
+
+@derive(std.Json)
+pub struct StartAwakeningRequest {
+    pub village: VillageState
+    pub unit: UnitKind
+}
+
+@derive(std.Json)
 pub struct ToggleOrbModeRequest {
     pub village: VillageState
     pub building_id: u32
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct BuildingUpgradeCostRequest {
+    pub kind: BuildingKind
+    pub level: u8
+}
+
+@derive(std.Json)
+pub struct ClaimCampaignRequest {
+    pub village: VillageState
+    pub stage_id: u8
+    pub stars: u8
+}
+
+@derive(Copy, std.Json)
+pub struct EffectiveUnitStat {
+    pub kind: UnitKind
+    pub level: u8
+    pub is_airborne: bool
+    pub housing_space: u16
+    pub base_hp: u32
+    pub buffed_hp: u32
+    pub base_dps: u32
+    pub buffed_dps: u32
+    pub awakening_elixir_cost: u64
+    pub awakening_secs: u64
+    pub can_awaken_next: bool
+}
+
+@derive(std.Json)
+pub struct UnitStatsReport {
+    pub chamber_level: u8
+    pub bench_buffs: BenchBuffs
+    pub units: Vec<EffectiveUnitStat>
 }
 
 priv fn write_json_out(text: str, mut out_buf: [u8]) -> i32 {
@@ -113,7 +161,8 @@ pub fn build_catalog() -> CoreCatalog {
         offense_building_def(.TrainingCenter, 1),
         offense_building_def(.Hub, 1),
         offense_building_def(.TranscendentShrine, 1),
-        offense_building_def(.TotemForge, 1)
+        offense_building_def(.TotemForge, 1),
+        offense_building_def(.AwakeningChamber, 1)
     ]
     let units: Vec<UnitDef> = [
         unit_def(.Heretics, 1),
@@ -139,7 +188,7 @@ pub fn build_catalog() -> CoreCatalog {
         transcendent_def(.CountRaatid, 1)
     ]
     CoreCatalog {
-        version: 2,
+        version: 3,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -153,9 +202,50 @@ pub fn build_catalog() -> CoreCatalog {
     }
 }
 
+pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
+    let chamber_lv = max_awakening_chamber_level(village)
+    let buffs = compute_bench_buffs(village.core_level, village.bench)
+    let max_allowed = if chamber_lv < village.core_level { chamber_lv } else { village.core_level }
+    let all_kinds: Vec<UnitKind> = [
+        .Heretics,
+        .Sharpshooter,
+        .Crusader,
+        .CavalryKnights,
+        .Brutes,
+        .Gryphon,
+        .Wyrm
+    ]
+    let rows: Vec<EffectiveUnitStat> = []
+    for i in 0..all_kinds.len() {
+        let k = all_kinds[i]
+        let lv = get_unit_level(village.unit_levels, k)
+        let spec = unit_def(k, lv)
+        let cost = unit_awakening_cost(k, lv)
+        let can_awaken = chamber_lv > 0 && lv < max_allowed && lv < MAX_CORE_LEVEL && village.active_research is .None
+        rows.push(EffectiveUnitStat {
+            kind: k,
+            level: lv,
+            is_airborne: spec.is_airborne,
+            housing_space: spec.housing_space,
+            base_hp: spec.hp,
+            buffed_hp: apply_bps_bonus(spec.hp, buffs.hp_bonus_bps),
+            base_dps: spec.dps,
+            buffed_dps: apply_bps_bonus(spec.dps, buffs.atk_bonus_bps),
+            awakening_elixir_cost: cost.elixir,
+            awakening_secs: cost.duration_secs,
+            can_awaken_next: can_awaken
+        })
+    }
+    UnitStatsReport {
+        chamber_level: chamber_lv,
+        bench_buffs: buffs,
+        units: rows
+    }
+}
+
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    2
+    3
 }
 
 @export("liege_max_core_level")
@@ -184,6 +274,13 @@ pub fn liege_catalog_json(mut out_buf: [u8]) -> i32 {
     write_json_out(encoded, mut out_buf)
 }
 
+@export("liege_campaigns_json")
+pub fn liege_campaigns_json(mut out_buf: [u8]) -> i32 {
+    let stages = all_campaign_stages()
+    let encoded = std.json.encode(stages)
+    write_json_out(encoded, mut out_buf)
+}
+
 @export("liege_starter_village_json")
 pub fn liege_starter_village_json(created_at_secs: u64, mut out_buf: [u8]) -> i32 {
     let village = new_starter_village(created_at_secs)
@@ -199,6 +296,21 @@ pub fn liege_bench_buffs_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
             let buffs = compute_bench_buffs(req.core_level, req.slots)
             let encoded = std.json.encode(buffs)
             write_json_out(encoded, mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_unit_stats_json")
+pub fn liege_unit_stats_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<VillageState>(input_json)
+    match decoded {
+        .Ok(village) => {
+            if !has_valid_upgrade_invariants(village) {
+                return -3
+            }
+            let report = build_unit_stats_report(village)
+            write_json_out(std.json.encode(report), mut out_buf)
         }
         .Err(_) => -1
     }
@@ -264,6 +376,48 @@ pub fn liege_start_upgrade_json(now_secs: u64, input_json: [u8], mut out_buf: [u
     }
 }
 
+@export("liege_start_upgrade_auto_json")
+pub fn liege_start_upgrade_auto_json(now_secs: u64, input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<StartUpgradeAutoRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = provide { FixedClock(now_secs) } {
+                try start_upgrade_with_cost(mut v, req.builder_id, req.building_id)
+            }
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_start_awakening_json")
+pub fn liege_start_awakening_json(now_secs: u64, input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<StartAwakeningRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = provide { FixedClock(now_secs) } {
+                try start_unit_awakening(mut v, req.unit)
+            }
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
 @export("liege_toggle_orb_mode_json")
 pub fn liege_toggle_orb_mode_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     let decoded = try std.json.decode_bytes<ToggleOrbModeRequest>(input_json)
@@ -283,12 +437,51 @@ pub fn liege_toggle_orb_mode_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     }
 }
 
+@export("liege_claim_campaign_json")
+pub fn liege_claim_campaign_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<ClaimCampaignRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try claim_campaign_stars(mut v, req.stage_id, req.stars)
+            match res {
+                .Ok(claimed) => {
+                    let out = CampaignClaimResult {
+                        gold_awarded: claimed.0,
+                        elixir_awarded: claimed.1,
+                        best_stars: claimed.2,
+                        village: v
+                    }
+                    write_json_out(std.json.encode(out), mut out_buf)
+                }
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_building_upgrade_cost_json")
+pub fn liege_building_upgrade_cost_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<BuildingUpgradeCostRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            let cost = building_upgrade_cost(req.kind, req.level)
+            write_json_out(std.json.encode(cost), mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
 @export("liege_simulate_raid_json")
 pub fn liege_simulate_raid_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     let decoded = try std.json.decode_bytes<RaidPlan>(input_json)
     match decoded {
         .Ok(plan) => {
-            if !has_valid_upgrade_invariants(plan.village) || plan.units.len() > 200 || plan.totems.len() > 32 {
+            if !has_valid_upgrade_invariants(plan.village) || plan.units.len() > 200 || plan.totems.len() > 32 || plan.attacker_bench.len() > 16 {
                 return -3
             }
             let seed = plan.seed

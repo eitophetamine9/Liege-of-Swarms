@@ -32,6 +32,8 @@ pub struct TotemDeploy {
 pub struct RaidPlan {
     pub seed: u64
     pub village: VillageState
+    pub attacker_core_level: u8
+    pub attacker_bench: Vec<BenchSlot>
     pub units: Vec<UnitDeploy>
     pub transcendents: Vec<TranscendentDeploy>
     pub totems: Vec<TotemDeploy>
@@ -404,7 +406,16 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     if plan.transcendents.len() > 1 {
         fail .TranscendentAlreadyDeployed
     }
-    let raid_guard = new_raid(plan.seed, plan.village.core_level, plan.village.bench)
+    let eff_core = if plan.attacker_core_level >= 1 && plan.attacker_core_level <= MAX_CORE_LEVEL {
+        plan.attacker_core_level
+    } else {
+        plan.village.core_level
+    }
+    let raid_guard = if plan.attacker_bench.len() > 0 {
+        new_raid(plan.seed, eff_core, plan.attacker_bench)
+    } else {
+        new_raid(plan.seed, eff_core, plan.village.bench)
+    }
     if plan.transcendents.len() == 1 {
         deploy_transcendent(mut raid_guard, plan.transcendents[0].kind)?
     }

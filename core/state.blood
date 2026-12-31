@@ -35,6 +35,25 @@ pub struct UpgradeOrder {
     pub duration_secs: u64
 }
 
+@derive(Copy, Eq, std.Json)
+pub struct UnitLevels {
+    pub heretics: u8
+    pub sharpshooter: u8
+    pub crusader: u8
+    pub cavalry_knights: u8
+    pub brutes: u8
+    pub gryphon: u8
+    pub wyrm: u8
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ResearchOrder {
+    pub unit: UnitKind
+    pub target_level: u8
+    pub started_at_secs: u64
+    pub duration_secs: u64
+}
+
 @derive(Eq, std.Json)
 pub struct VillageState {
     pub core_level: u8
@@ -46,6 +65,9 @@ pub struct VillageState {
     pub traps: Vec<PlacedTrap>
     pub upgrades: Vec<UpgradeOrder>
     pub bench: Vec<BenchSlot>
+    pub unit_levels: UnitLevels
+    pub active_research: Option<ResearchOrder>
+    pub campaign_stars: Vec<u8>
 }
 
 @derive(Copy, Eq, std.Json)
@@ -65,16 +87,110 @@ pub enum VillageError {
     BuildingNotFound
     DuplicateBuildingId
     DuplicateCore
+    BuildingLimitReached
     InvalidBuildingLevel
     OutOfBounds
     Collision
     MaxCoreLevelReached
     NotWrathfulOrb
+    InsufficientResources
+    AwakeningChamberRequired
+    AwakeningChamberLevelRequired
+    ResearchBusy
+    InvalidCampaignStage
 }
 
 @derive(Copy, Eq, Show)
 pub enum RaidError {
     TranscendentAlreadyDeployed
+}
+
+pub fn default_unit_levels() -> UnitLevels {
+    UnitLevels {
+        heretics: 1,
+        sharpshooter: 1,
+        crusader: 1,
+        cavalry_knights: 1,
+        brutes: 1,
+        gryphon: 1,
+        wyrm: 1
+    }
+}
+
+pub fn get_unit_level(levels: UnitLevels, kind: UnitKind) -> u8 {
+    let raw = match kind {
+        .Heretics => levels.heretics
+        .Sharpshooter => levels.sharpshooter
+        .Crusader => levels.crusader
+        .CavalryKnights => levels.cavalry_knights
+        .Brutes => levels.brutes
+        .Gryphon => levels.gryphon
+        .Wyrm => levels.wyrm
+    }
+    clamp_level(raw)
+}
+
+pub fn set_unit_level(levels: UnitLevels, kind: UnitKind, level: u8) -> UnitLevels {
+    let lv = clamp_level(level)
+    match kind {
+        .Heretics => UnitLevels { heretics: lv, sharpshooter: levels.sharpshooter, crusader: levels.crusader, cavalry_knights: levels.cavalry_knights, brutes: levels.brutes, gryphon: levels.gryphon, wyrm: levels.wyrm }
+        .Sharpshooter => UnitLevels { heretics: levels.heretics, sharpshooter: lv, crusader: levels.crusader, cavalry_knights: levels.cavalry_knights, brutes: levels.brutes, gryphon: levels.gryphon, wyrm: levels.wyrm }
+        .Crusader => UnitLevels { heretics: levels.heretics, sharpshooter: levels.sharpshooter, crusader: lv, cavalry_knights: levels.cavalry_knights, brutes: levels.brutes, gryphon: levels.gryphon, wyrm: levels.wyrm }
+        .CavalryKnights => UnitLevels { heretics: levels.heretics, sharpshooter: levels.sharpshooter, crusader: levels.crusader, cavalry_knights: lv, brutes: levels.brutes, gryphon: levels.gryphon, wyrm: levels.wyrm }
+        .Brutes => UnitLevels { heretics: levels.heretics, sharpshooter: levels.sharpshooter, crusader: levels.crusader, cavalry_knights: levels.cavalry_knights, brutes: lv, gryphon: levels.gryphon, wyrm: levels.wyrm }
+        .Gryphon => UnitLevels { heretics: levels.heretics, sharpshooter: levels.sharpshooter, crusader: levels.crusader, cavalry_knights: levels.cavalry_knights, brutes: levels.brutes, gryphon: lv, wyrm: levels.wyrm }
+        .Wyrm => UnitLevels { heretics: levels.heretics, sharpshooter: levels.sharpshooter, crusader: levels.crusader, cavalry_knights: levels.cavalry_knights, brutes: levels.brutes, gryphon: levels.gryphon, wyrm: lv }
+    }
+}
+
+pub fn building_upgrade_cost(kind: BuildingKind, current_level: u8) -> UpgradeCost {
+    let cur = clamp_level(current_level)
+    let next_lv = clamp_level(cur + 1)
+    let mult = cur.to_u64()
+    match kind {
+        .Core => {
+            let tier = core_tier_spec(next_lv)
+            UpgradeCost {
+                gold: 350 * mult,
+                elixir: 0,
+                duration_secs: tier.upgrade_secs
+            }
+        }
+        .Defense { kind: d_kind } => {
+            let def = defense_def(d_kind, cur, .SingleRamping)
+            UpgradeCost {
+                gold: 220 * mult,
+                elixir: 0,
+                duration_secs: def.upgrade_secs
+            }
+        }
+        .Offense { kind: o_kind } => {
+            let off = offense_building_def(o_kind, cur)
+            UpgradeCost {
+                gold: 0,
+                elixir: 200 * mult,
+                duration_secs: off.upgrade_secs
+            }
+        }
+        .Wall => UpgradeCost {
+            gold: 80 * mult,
+            elixir: 0,
+            duration_secs: 15 + (mult - 1) * 10
+        }
+    }
+}
+
+pub fn max_awakening_chamber_level(state: VillageState) -> u8 {
+    let best: u8 = 0
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .AwakeningChamber } {
+            if b.level > best {
+                best = b.level
+            }
+        }
+    }
+    best
 }
 
 priv fn saturating_add_u64(a: u64, b: u64) -> u64 {
@@ -137,6 +253,9 @@ pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> b
 }
 
 pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails { VillageError } {
+    if state.buildings.len() >= 256 {
+        fail .BuildingLimitReached
+    }
     if building.level < 1 || building.level > MAX_CORE_LEVEL {
         fail .InvalidBuildingLevel
     }
@@ -245,6 +364,76 @@ pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, 
     state.upgrades.push(order)
 }
 
+pub fn start_upgrade_with_cost(mut state: VillageState, builder_id: u8, building_id: u32) needs { SimClock } fails { VillageError } {
+    if builder_id >= state.builder_count {
+        fail .InvalidBuilderId
+    }
+    if is_builder_busy(state, builder_id) {
+        fail .BuilderBusy
+    }
+    if is_building_upgrading(state, building_id) {
+        fail .BuildingAlreadyUpgrading
+    }
+    let .Some(idx) = find_building_index(state, building_id) else {
+        fail .BuildingNotFound
+    }
+    let building = state.buildings[idx]
+    if building.level >= MAX_CORE_LEVEL {
+        fail .MaxCoreLevelReached
+    }
+    if building.kind is .Core {
+        if state.core_level >= MAX_CORE_LEVEL {
+            fail .MaxCoreLevelReached
+        }
+    } else if building.level >= state.core_level {
+        fail .MaxCoreLevelReached
+    }
+    let cost = building_upgrade_cost(building.kind, building.level)
+    if state.gold < cost.gold || state.elixir < cost.elixir {
+        fail .InsufficientResources
+    }
+    state.gold -= cost.gold
+    state.elixir -= cost.elixir
+    let now = SimClock.now_secs()
+    state.upgrades.push(UpgradeOrder {
+        builder_id,
+        building_id,
+        target_level: building.level + 1,
+        started_at_secs: now,
+        duration_secs: cost.duration_secs
+    })
+}
+
+pub fn start_unit_awakening(mut state: VillageState, unit: UnitKind) needs { SimClock } fails { VillageError } {
+    if state.active_research is .Some(_) {
+        fail .ResearchBusy
+    }
+    let chamber_lv = max_awakening_chamber_level(state)
+    if chamber_lv == 0 {
+        fail .AwakeningChamberRequired
+    }
+    let cur_lv = get_unit_level(state.unit_levels, unit)
+    if cur_lv >= MAX_CORE_LEVEL {
+        fail .MaxCoreLevelReached
+    }
+    let max_allowed = if chamber_lv < state.core_level { chamber_lv } else { state.core_level }
+    if cur_lv >= max_allowed {
+        fail .AwakeningChamberLevelRequired
+    }
+    let cost = unit_awakening_cost(unit, cur_lv)
+    if state.elixir < cost.elixir {
+        fail .InsufficientResources
+    }
+    state.elixir -= cost.elixir
+    let now = SimClock.now_secs()
+    state.active_research = .Some(ResearchOrder {
+        unit,
+        target_level: cur_lv + 1,
+        started_at_secs: now,
+        duration_secs: cost.duration_secs
+    })
+}
+
 pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimClock } {
     let now = SimClock.now_secs()
     let elapsed = if now > state.last_saved_timestamp {
@@ -265,7 +454,8 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
             if find_building_index(state, order.building_id) is .Some(b_idx) {
                 let b = state.buildings[b_idx]
                 let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
-                let desired = if order.target_level > max_for_b { max_for_b } else { clamp_level(order.target_level) }
+                let step_cap = if b.level >= max_for_b { max_for_b } else { b.level + 1 }
+                let desired = if order.target_level > step_cap { step_cap } else { clamp_level(order.target_level) }
                 let next_lv = if desired < b.level { b.level } else { desired }
                 state.buildings[b_idx] = PlacedBuilding {
                     id: b.id,
@@ -288,6 +478,27 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
         }
     }
     state.upgrades = remaining
+
+    if state.active_research is .Some(res) {
+        let done = now >= res.started_at_secs && (now - res.started_at_secs) >= res.duration_secs
+        if done {
+            let cur_u = get_unit_level(state.unit_levels, res.unit)
+            let chamber_lv = max_awakening_chamber_level(state)
+            let max_allowed = if chamber_lv < state.core_level { chamber_lv } else { state.core_level }
+            let step_cap = if cur_u >= max_allowed { cur_u } else { cur_u + 1 }
+            let target_u = if res.target_level > step_cap { step_cap } else { clamp_level(res.target_level) }
+            let final_u = if target_u < cur_u { cur_u } else { target_u }
+            state.unit_levels = set_unit_level(state.unit_levels, res.unit, final_u)
+            for bi in 0..state.bench.len() {
+                let sl = state.bench[bi]
+                if sl.unit == res.unit {
+                    state.bench[bi] = BenchSlot { unit: sl.unit, level: final_u, count: sl.count }
+                }
+            }
+            state.active_research = .None
+        }
+    }
+
     if now > state.last_saved_timestamp {
         state.last_saved_timestamp = now
     }
@@ -354,6 +565,14 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         },
         PlacedBuilding {
             id: 8,
+            kind: .Offense { kind: .AwakeningChamber },
+            level: 1,
+            pos: GridPos { x: 12, y: 14 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 9,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 17, y: 17 },
@@ -361,7 +580,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 9,
+            id: 10,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 18, y: 17 },
@@ -369,7 +588,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 10,
+            id: 11,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 19, y: 17 },
@@ -377,7 +596,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 11,
+            id: 12,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 20, y: 17 },
@@ -385,7 +604,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 12,
+            id: 13,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 21, y: 17 },
@@ -401,13 +620,16 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
     VillageState {
         core_level: 1,
         builder_count: 2,
-        gold: 500,
-        elixir: 500,
+        gold: 1200,
+        elixir: 1200,
         last_saved_timestamp: created_at_secs,
         buildings,
         traps,
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
 }
 
@@ -451,7 +673,7 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     if state.builder_count == 0 || state.builder_count > tier.max_builders {
         return false
     }
-    if state.buildings.len() > 256 || state.traps.len() > 64 || state.bench.len() > 16 {
+    if state.buildings.len() > 256 || state.traps.len() > 64 || state.bench.len() > 16 || state.campaign_stars.len() > 16 {
         return false
     }
     for i in 0..state.buildings.len() {
@@ -463,6 +685,16 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     for i in 0..state.traps.len() {
         let tr = state.traps[i]
         if tr.level < 1 || tr.level > MAX_CORE_LEVEL || tr.pos.x >= GRID_WIDTH || tr.pos.y >= GRID_HEIGHT {
+            return false
+        }
+    }
+    for i in 0..state.campaign_stars.len() {
+        if state.campaign_stars[i] > 3 {
+            return false
+        }
+    }
+    if state.active_research is .Some(res) {
+        if res.target_level < 2 || res.target_level > MAX_CORE_LEVEL || max_awakening_chamber_level(state) == 0 {
             return false
         }
     }

@@ -12,8 +12,8 @@ test "offline_upgrade_completion_with_mock_clock" {
         assert e1 == 120
         assert v.core_level == 1
         assert v.upgrades.len() == 1
-        assert v.gold == 520
-        assert v.elixir == 520
+        assert v.gold == 1220
+        assert v.elixir == 1220
 
         MockClockControl.advance_secs(180)
         let e2 = advance_offline_progression(mut v)
@@ -247,4 +247,66 @@ test "overflow_safe_offline_and_bounds_checks" {
         orb_mode: .SingleRamping
     })
     assert dup_core is .Err(.DuplicateCore)
+}
+
+test "awakening_chamber_research_and_timed_building_upgrades" {
+    provide { MockClock(2000) } {
+        let v = new_starter_village(2000)
+        assert max_awakening_chamber_level(v) == 1
+
+        let blocked_lv1 = try start_unit_awakening(mut v, .Heretics)
+        assert blocked_lv1 is .Err(.AwakeningChamberLevelRequired)
+
+        start_upgrade_with_cost(mut v, 0, 1)?
+        MockClockControl.advance_secs(30)
+        let _ = advance_offline_progression(mut v)
+        assert v.core_level == 2
+
+        start_upgrade_with_cost(mut v, 0, 8)?
+        MockClockControl.advance_secs(40)
+        let _ = advance_offline_progression(mut v)
+        assert max_awakening_chamber_level(v) == 2
+
+        start_unit_awakening(mut v, .Heretics)?
+        let dup_res = try start_unit_awakening(mut v, .Sharpshooter)
+        assert dup_res is .Err(.ResearchBusy)
+
+        MockClockControl.advance_secs(25)
+        let _ = advance_offline_progression(mut v)
+        assert get_unit_level(v.unit_levels, .Heretics) == 2
+        assert v.active_research is .None
+
+        v.bench.push(BenchSlot { unit: .Brutes, level: 2, count: 6 })
+        let report = build_unit_stats_report(v)
+        assert report.chamber_level == 2
+        assert report.units[0].level == 2
+        assert report.units[0].buffed_hp > report.units[0].base_hp
+        assert report.units[0].buffed_dps > report.units[0].base_dps
+    }
+}
+
+test "singleplayer_campaigns_valid_and_claim_rewards" {
+    let stages = all_campaign_stages()
+    assert stages.len() == 7
+    for i in 0..stages.len() {
+        let st = stages[i]
+        assert st.id == (i + 1).to_u8()
+        assert has_valid_upgrade_invariants(st.village)
+        assert st.village.core_level == st.recommended_core
+    }
+
+    let player = new_starter_village(100)
+    let start_gold = player.gold
+    let c1 = claim_campaign_stars(mut player, 1, 2)?
+    assert c1.0 == 400
+    assert c1.2 == 2
+    assert player.gold == start_gold + 400
+
+    let c2 = claim_campaign_stars(mut player, 1, 3)?
+    assert c2.0 == 200
+    assert c2.2 == 3
+
+    let c3 = claim_campaign_stars(mut player, 1, 3)?
+    assert c3.0 == 120
+    assert c3.2 == 3
 }

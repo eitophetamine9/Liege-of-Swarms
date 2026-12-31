@@ -29,6 +29,8 @@ test "raid_replay_is_deterministic_for_same_seed" {
     let plan = RaidPlan {
         seed: 777123,
         village: v,
+        attacker_core_level: 1,
+        attacker_bench: [],
         units: [
             UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 15 } },
             UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 16 } },
@@ -56,6 +58,8 @@ test "raid_rejects_multiple_transcendents" {
     let bad_plan = RaidPlan {
         seed: 1,
         village: v,
+        attacker_core_level: 1,
+        attacker_bench: [],
         units: [],
         transcendents: [
             TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 10, y: 10 } },
@@ -81,12 +85,17 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         ],
         traps: [],
         upgrades: [],
-        bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }]
+        bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
 
     let midas_plan = RaidPlan {
         seed: 9,
         village: v,
+        attacker_core_level: 4,
+        attacker_bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }],
         units: [UnitDeploy { tick: 0, kind: .Sharpshooter, level: 1, pos: GridPos { x: 14, y: 19 } }],
         transcendents: [TranscendentDeploy { tick: 0, kind: .Midas, level: 3, pos: GridPos { x: 15, y: 19 } }],
         totems: [
@@ -134,11 +143,16 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
             PlacedTrap { id: 51, kind: .AngryCloud, level: 7, pos: GridPos { x: 15, y: 20 } }
         ],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let raatid_plan = RaidPlan {
         seed: 55,
         village: raatid_v,
+        attacker_core_level: 5,
+        attacker_bench: [],
         units: [
             UnitDeploy { tick: 0, kind: .Wyrm, level: 1, pos: GridPos { x: 15, y: 19 } }
         ],
@@ -183,11 +197,16 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         ],
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let close_plan = RaidPlan {
         seed: 7,
         village: deadzone_v,
+        attacker_core_level: 3,
+        attacker_bench: [],
         units: [UnitDeploy { tick: 0, kind: .Brutes, level: 1, pos: GridPos { x: 18, y: 17 } }],
         transcendents: [],
         totems: [],
@@ -214,11 +233,16 @@ test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
         ],
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let thorns_plan = RaidPlan {
         seed: 21,
         village: thorns_only,
+        attacker_core_level: 2,
+        attacker_bench: [],
         units: [UnitDeploy { tick: 0, kind: .Brutes, level: 5, pos: GridPos { x: 5, y: 5 } }],
         transcendents: [TranscendentDeploy { tick: 2, kind: .Euphenia, level: 2, pos: GridPos { x: 6, y: 5 } }],
         totems: [],
@@ -249,7 +273,10 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         buildings: bad_buildings,
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     assert !has_valid_upgrade_invariants(bad_v)
 
@@ -267,11 +294,16 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
             PlacedTrap { id: 10, kind: .Landmines, level: 7, pos: GridPos { x: 15, y: 19 } }
         ],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let plan = RaidPlan {
         seed: 88,
         village: arena,
+        attacker_core_level: 5,
+        attacker_bench: [],
         units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 15, y: 19 } }],
         transcendents: [TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 15, y: 18 } }],
         totems: [TotemDeploy { tick: 4, kind: .Redemption, level: 3, pos: GridPos { x: 15, y: 19 } }],

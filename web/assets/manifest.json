@@ -132,6 +132,14 @@
       "tilesW": 3,
       "tilesH": 3
     },
+    "offense.awakening_chamber": {
+      "path": "assets/sprites/offense_awakening_chamber.png",
+      "category": "offense",
+      "width": 48,
+      "height": 48,
+      "tilesW": 3,
+      "tilesH": 3
+    },
     "trap.landmines": {
       "path": "assets/sprites/trap_landmines.png",
       "category": "trap",
