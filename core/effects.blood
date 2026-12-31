@@ -48,7 +48,11 @@ pub fn rng_range(lo: u64, hi: u64) -> u64 needs { SimRng } {
     if hi <= lo {
         return lo
     }
-    let span = hi - lo + 1
+    let diff = hi - lo
+    if diff == std.u64.MAX {
+        return SimRng.next_u64()
+    }
+    let span = diff + 1
     let raw = SimRng.next_u64()
     lo + (raw % span)
 }

@@ -1,6 +1,6 @@
 import { loadAssetBundle, type AssetBundle } from "./assets.js";
 import { loadVillageLocal, saveVillageLocal } from "./storage.js";
-import { LiegeCoreWasm } from "./wasm.js";
+import { LiegeCoreWasm, type AdvanceVillagePayload } from "./wasm.js";
 
 function renderPreviewCanvas(canvas: HTMLCanvasElement, bundle: AssetBundle): void {
   const ctx = canvas.getContext("2d");
@@ -48,7 +48,7 @@ function renderPreviewCanvas(canvas: HTMLCanvasElement, bundle: AssetBundle): vo
 }
 
 function renderSpriteGallery(container: HTMLElement, bundle: AssetBundle): void {
-  container.innerHTML = "";
+  const cards: HTMLElement[] = [];
   for (const [key, loaded] of bundle.sprites) {
     const card = document.createElement("div");
     card.className = "bg-[#1b1917] border-2 border-[#3a3631] p-2 flex flex-col items-center gap-1";
@@ -60,8 +60,32 @@ function renderSpriteGallery(container: HTMLElement, bundle: AssetBundle): void 
     label.className = "font-terminal text-sm text-[#b7ae9e] text-center break-all leading-tight";
     label.textContent = `${key} (${loaded.entry.width}x${loaded.entry.height})`;
     card.append(img, label);
-    container.append(card);
+    cards.push(card);
   }
+  container.replaceChildren(...cards);
+}
+
+function renderDiagnostics(container: HTMLElement, lines: string[]): void {
+  const nodes = lines.map((line) => {
+    const row = document.createElement("div");
+    row.textContent = line;
+    return row;
+  });
+  container.replaceChildren(...nodes);
+}
+
+function loadAndAdvanceVillage(core: LiegeCoreWasm, nowSecs: number): AdvanceVillagePayload {
+  const saved = loadVillageLocal();
+  if (saved) {
+    try {
+      return core.advanceVillage(nowSecs, saved);
+    } catch {
+      const fresh = core.starterVillage(nowSecs);
+      return core.advanceVillage(nowSecs, fresh);
+    }
+  }
+  const fresh = core.starterVillage(nowSecs);
+  return core.advanceVillage(nowSecs, fresh);
 }
 
 async function boot(): Promise<void> {
@@ -77,8 +101,7 @@ async function boot(): Promise<void> {
     ]);
 
     const nowSecs = Math.floor(Date.now() / 1000);
-    const saved = loadVillageLocal() ?? core.starterVillage(nowSecs);
-    const advanced = core.advanceVillage(nowSecs, saved);
+    const advanced = loadAndAdvanceVillage(core, nowSecs);
     saveVillageLocal(advanced.village);
 
     const catalog = core.catalog();
@@ -90,14 +113,14 @@ async function boot(): Promise<void> {
       statusEl.textContent = `WASM v${core.version()} Ready | Core Cap ${core.maxCoreLevel()}`;
     }
     if (diagEl) {
-      diagEl.innerHTML = [
-        `<div>Grid: ${catalog.grid_width}x${catalog.grid_height}</div>`,
-        `<div>Defenses: ${catalog.defenses.length} | Traps: ${catalog.traps.length}</div>`,
-        `<div>Units: ${catalog.units.length} | Totems: ${catalog.totems.length}</div>`,
-        `<div>Transcendents: ${catalog.transcendents.length}</div>`,
-        `<div>Core Lv ${advanced.village.core_level} | Gold ${advanced.village.gold} | Elixir ${advanced.village.elixir}</div>`,
-        `<div>Sample Bench Buff: +${(bench.hp_bonus_bps / 100).toFixed(1)}% HP / +${(bench.atk_bonus_bps / 100).toFixed(1)}% ATK</div>`,
-      ].join("");
+      renderDiagnostics(diagEl, [
+        `Grid: ${catalog.grid_width}x${catalog.grid_height}`,
+        `Defenses: ${catalog.defenses.length} | Traps: ${catalog.traps.length}`,
+        `Units: ${catalog.units.length} | Totems: ${catalog.totems.length}`,
+        `Transcendents: ${catalog.transcendents.length}`,
+        `Core Lv ${advanced.village.core_level} | Gold ${advanced.village.gold} | Elixir ${advanced.village.elixir}`,
+        `Sample Bench Buff: +${(bench.hp_bonus_bps / 100).toFixed(1)}% HP / +${(bench.atk_bonus_bps / 100).toFixed(1)}% ATK`,
+      ]);
     }
     if (canvas) {
       renderPreviewCanvas(canvas, bundle);

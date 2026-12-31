@@ -53,6 +53,9 @@ pub enum VillageError {
     BuilderBusy
     BuildingAlreadyUpgrading
     BuildingNotFound
+    DuplicateBuildingId
+    DuplicateCore
+    InvalidBuildingLevel
     OutOfBounds
     Collision
     MaxCoreLevelReached
@@ -63,19 +66,50 @@ pub enum RaidError {
     TranscendentAlreadyDeployed
 }
 
+priv fn saturating_add_u64(a: u64, b: u64) -> u64 {
+    if a > std.u64.MAX - b {
+        std.u64.MAX
+    } else {
+        a + b
+    }
+}
+
+priv fn saturating_mul_u64(a: u64, b: u64) -> u64 {
+    if a == 0 || b == 0 {
+        0
+    } else if a > std.u64.MAX / b {
+        std.u64.MAX
+    } else {
+        a * b
+    }
+}
+
+priv fn safe_rate_gain(rate_per_hour: u64, elapsed_secs: u64) -> u64 {
+    let whole_hours = elapsed_secs / 3600
+    let rem_secs = elapsed_secs % 3600
+    let whole_gain = saturating_mul_u64(whole_hours, rate_per_hour)
+    let rem_gain = saturating_mul_u64(rem_secs, rate_per_hour) / 3600
+    saturating_add_u64(whole_gain, rem_gain)
+}
+
 pub fn rect_overlaps(a_pos: GridPos, a_fp: Footprint, b_pos: GridPos, b_fp: Footprint) -> bool {
-    let a_right = a_pos.x + a_fp.w
-    let a_bottom = a_pos.y + a_fp.h
-    let b_right = b_pos.x + b_fp.w
-    let b_bottom = b_pos.y + b_fp.h
-    a_pos.x < b_right && a_right > b_pos.x && a_pos.y < b_bottom && a_bottom > b_pos.y
+    let ax = a_pos.x.to_u64()
+    let ay = a_pos.y.to_u64()
+    let bx = b_pos.x.to_u64()
+    let by = b_pos.y.to_u64()
+    let a_right = ax + a_fp.w.to_u64()
+    let a_bottom = ay + a_fp.h.to_u64()
+    let b_right = bx + b_fp.w.to_u64()
+    let b_bottom = by + b_fp.h.to_u64()
+    ax < b_right && a_right > bx && ay < b_bottom && a_bottom > by
 }
 
 pub fn is_within_grid(pos: GridPos, fp: Footprint) -> bool {
     if fp.w == 0 || fp.h == 0 {
         return false
     }
-    pos.x + fp.w <= GRID_WIDTH && pos.y + fp.h <= GRID_HEIGHT
+    pos.x.to_u64() + fp.w.to_u64() <= GRID_WIDTH.to_u64()
+        && pos.y.to_u64() + fp.h.to_u64() <= GRID_HEIGHT.to_u64()
 }
 
 pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> bool {
@@ -92,11 +126,20 @@ pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> b
 }
 
 pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails { VillageError } {
+    if building.level < 1 || building.level > MAX_CORE_LEVEL {
+        fail .InvalidBuildingLevel
+    }
     if !is_within_grid(building.pos, building.footprint) {
         fail .OutOfBounds
     }
     for i in 0..state.buildings.len() {
         let existing = state.buildings[i]
+        if existing.id == building.id {
+            fail .DuplicateBuildingId
+        }
+        if building.kind is .Core && existing.kind is .Core {
+            fail .DuplicateCore
+        }
         if rect_overlaps(building.pos, building.footprint, existing.pos, existing.footprint) {
             fail .Collision
         }
@@ -175,27 +218,29 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
     }
     let tier = core_tier_spec(state.core_level)
     if elapsed > 0 {
-        state.gold += (tier.gold_per_hour * elapsed) / 3600
-        state.elixir += (tier.elixir_per_hour * elapsed) / 3600
+        state.gold = saturating_add_u64(state.gold, safe_rate_gain(tier.gold_per_hour, elapsed))
+        state.elixir = saturating_add_u64(state.elixir, safe_rate_gain(tier.elixir_per_hour, elapsed))
     }
     let remaining: Vec<UpgradeOrder> = []
     for i in 0..state.upgrades.len() {
         let order = state.upgrades[i]
-        let finishes_at = order.started_at_secs + order.duration_secs
-        if now >= finishes_at {
+        let completed = now >= order.started_at_secs && (now - order.started_at_secs) >= order.duration_secs
+        if completed {
             if find_building_index(state, order.building_id) is .Some(b_idx) {
                 let b = state.buildings[b_idx]
-                let capped = clamp_level(order.target_level)
+                let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
+                let desired = if order.target_level > max_for_b { max_for_b } else { clamp_level(order.target_level) }
+                let next_lv = if desired < b.level { b.level } else { desired }
                 state.buildings[b_idx] = PlacedBuilding {
                     id: b.id,
                     kind: b.kind,
-                    level: capped,
+                    level: next_lv,
                     pos: b.pos,
                     footprint: b.footprint
                 }
                 if b.kind is .Core {
-                    state.core_level = capped
-                    let new_tier = core_tier_spec(capped)
+                    state.core_level = next_lv
+                    let new_tier = core_tier_spec(next_lv)
                     if state.builder_count < new_tier.max_builders {
                         state.builder_count = new_tier.max_builders
                     }
@@ -269,7 +314,11 @@ pub fn deploy_transcendent(mut raid: RaidState, kind: TranscendentKind) fails { 
 pub fn effective_defense_dps(defense: DefenseDef, target: UnitDef) -> u32 {
     if defense.is_mythical && target.mythical_damage_mult_bps > BPS_BASE {
         let scaled = defense.dps.to_u64() * target.mythical_damage_mult_bps.to_u64() / BPS_BASE.to_u64()
-        scaled.to_u32()
+        if scaled > std.u32.MAX.to_u64() {
+            std.u32.MAX
+        } else {
+            scaled.to_u32()
+        }
     } else {
         defense.dps
     }
@@ -277,6 +326,10 @@ pub fn effective_defense_dps(defense: DefenseDef, target: UnitDef) -> u32 {
 
 pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     if state.core_level < 1 || state.core_level > MAX_CORE_LEVEL {
+        return false
+    }
+    let tier = core_tier_spec(state.core_level)
+    if state.builder_count == 0 || state.builder_count > tier.max_builders {
         return false
     }
     if state.upgrades.len() > state.builder_count.to_u64() {

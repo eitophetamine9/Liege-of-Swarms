@@ -2,17 +2,40 @@ import type { VillageStatePayload } from "./wasm.js";
 
 const STORAGE_KEY = "liege_of_swarms_save_v1";
 
-export function saveVillageLocal(village: VillageStatePayload): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(village));
+function isVillageStateShape(value: unknown): value is VillageStatePayload {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.core_level === "number" &&
+    typeof v.builder_count === "number" &&
+    typeof v.gold === "number" &&
+    typeof v.elixir === "number" &&
+    typeof v.last_saved_timestamp === "number" &&
+    Array.isArray(v.buildings) &&
+    Array.isArray(v.upgrades) &&
+    Array.isArray(v.bench)
+  );
+}
+
+export function saveVillageLocal(village: VillageStatePayload): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(village));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function loadVillageLocal(): VillageStatePayload | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    return null;
-  }
   try {
-    return JSON.parse(raw) as VillageStatePayload;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return isVillageStateShape(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -34,6 +57,10 @@ export function importVillageBase64(encoded: string): VillageStatePayload {
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const json = new TextDecoder().decode(bytes);
-  return JSON.parse(json) as VillageStatePayload;
+  const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const parsed: unknown = JSON.parse(json);
+  if (!isVillageStateShape(parsed)) {
+    throw new Error("Invalid village save payload");
+  }
+  return parsed;
 }

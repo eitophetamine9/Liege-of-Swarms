@@ -73,5 +73,9 @@ pub fn compute_bench_buffs(core_level: u8, slots: [BenchSlot]) -> BenchBuffs {
 
 pub fn apply_bps_bonus(base: u32, bonus_bps: u32) -> u32 {
     let scaled = base.to_u64() * (BPS_BASE.to_u64() + bonus_bps.to_u64()) / BPS_BASE.to_u64()
-    scaled.to_u32()
+    if scaled > std.u32.MAX.to_u64() {
+        std.u32.MAX
+    } else {
+        scaled.to_u32()
+    }
 }

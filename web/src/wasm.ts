@@ -95,21 +95,37 @@ export class LiegeCoreWasm {
     return this.exports.liege_defense_effective_dps(defenseCode, level, unitCode) >>> 0;
   }
 
-  private readJsonOut(outCap: number, writer: (outPtr: number, cap: number) => number): string {
-    const outPtr = this.exports.blood_alloc(outCap, 16) >>> 0;
-    if (outPtr === 0) {
-      throw new Error("WASM output buffer allocation failed");
+  private static toU64BigInt(value: number): bigint {
+    if (!Number.isFinite(value) || value <= 0) {
+      return 0n;
     }
-    try {
-      const written = writer(outPtr, outCap);
-      if (written < 0) {
-        throw new Error(`WASM JSON call failed with code ${written}`);
+    return BigInt(Math.floor(value));
+  }
+
+  private readJsonOut(initialCap: number, writer: (outPtr: number, cap: number) => number): string {
+    const maxCap = 1024 * 1024;
+    let outCap = Math.max(1024, initialCap);
+    while (outCap <= maxCap) {
+      const outPtr = this.exports.blood_alloc(outCap, 16) >>> 0;
+      if (outPtr === 0) {
+        throw new Error("WASM output buffer allocation failed");
       }
-      const view = new Uint8Array(this.exports.memory.buffer, outPtr, written);
-      return decoder.decode(view);
-    } finally {
-      this.exports.blood_free(outPtr, outCap);
+      try {
+        const written = writer(outPtr, outCap);
+        if (written === -2) {
+          outCap *= 2;
+          continue;
+        }
+        if (written < 0) {
+          throw new Error(`WASM JSON call failed with code ${written}`);
+        }
+        const view = new Uint8Array(this.exports.memory.buffer, outPtr, written);
+        return decoder.decode(view);
+      } finally {
+        this.exports.blood_free(outPtr, outCap);
+      }
     }
+    throw new Error("WASM JSON output exceeded maximum buffer size");
   }
 
   private callJsonInOut(payload: unknown, outCap: number, invoke: (inPtr: number, inLen: number, outPtr: number, cap: number) => number): string {
@@ -134,7 +150,7 @@ export class LiegeCoreWasm {
 
   starterVillage(createdAtSecs: number): VillageStatePayload {
     const raw = this.readJsonOut(32768, (outPtr, cap) =>
-      this.exports.liege_starter_village_json(BigInt(Math.max(0, Math.floor(createdAtSecs))), outPtr, cap)
+      this.exports.liege_starter_village_json(LiegeCoreWasm.toU64BigInt(createdAtSecs), outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
   }
@@ -148,7 +164,7 @@ export class LiegeCoreWasm {
 
   advanceVillage(nowSecs: number, village: VillageStatePayload): AdvanceVillagePayload {
     const raw = this.callJsonInOut(village, 65536, (inPtr, inLen, outPtr, cap) =>
-      this.exports.liege_advance_village_json(BigInt(Math.max(0, Math.floor(nowSecs))), inPtr, inLen, outPtr, cap)
+      this.exports.liege_advance_village_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as AdvanceVillagePayload;
   }

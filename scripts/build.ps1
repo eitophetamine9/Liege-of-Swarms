@@ -48,6 +48,8 @@ if (-not $SkipWeb -and (Test-Path (Join-Path $webDir "package.json"))) {
         if (Test-Path (Join-Path $webDir "node_modules")) {
             & npm run build
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } else {
+            Write-Warning "Skipping web TypeScript build because web/node_modules is not installed. Run 'npm install' in web/."
         }
     } finally {
         Pop-Location

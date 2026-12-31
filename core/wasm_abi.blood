@@ -38,27 +38,29 @@ priv fn write_json_out(text: str, mut out_buf: [u8]) -> i32 {
     bytes.len().to_i32()
 }
 
-priv fn defense_from_code(code: u32) -> DefenseKind {
+priv fn defense_from_code(code: u32) -> Option<DefenseKind> {
     match code {
-        0 => .Ballista
-        1 => .SharpshooterTower
-        2 => .RocketeersExperiment
-        3 => .AntiAirArtillery
-        4 => .MythicalThorns
-        5 => .MysticalElvesWatchtower
-        _ => .WrathfulOrb
+        0 => .Some(.Ballista)
+        1 => .Some(.SharpshooterTower)
+        2 => .Some(.RocketeersExperiment)
+        3 => .Some(.AntiAirArtillery)
+        4 => .Some(.MythicalThorns)
+        5 => .Some(.MysticalElvesWatchtower)
+        6 => .Some(.WrathfulOrb)
+        _ => .None
     }
 }
 
-priv fn unit_from_code(code: u32) -> UnitKind {
+priv fn unit_from_code(code: u32) -> Option<UnitKind> {
     match code {
-        0 => .Heretics
-        1 => .Sharpshooter
-        2 => .Crusader
-        3 => .CavalryKnights
-        4 => .Brutes
-        5 => .Gryphon
-        _ => .Wyrm
+        0 => .Some(.Heretics)
+        1 => .Some(.Sharpshooter)
+        2 => .Some(.Crusader)
+        3 => .Some(.CavalryKnights)
+        4 => .Some(.Brutes)
+        5 => .Some(.Gryphon)
+        6 => .Some(.Wyrm)
+        _ => .None
     }
 }
 
@@ -143,9 +145,15 @@ pub fn liege_max_core_level() -> u32 {
 
 @export("liege_defense_effective_dps")
 pub fn liege_defense_effective_dps(defense_code: u32, level: u32, unit_code: u32) -> u32 {
+    let .Some(d_kind) = defense_from_code(defense_code) else {
+        return 0
+    }
+    let .Some(u_kind) = unit_from_code(unit_code) else {
+        return 0
+    }
     let lv = if level > 255 { 7 } else { level.to_u8() }
-    let d = defense_def(defense_from_code(defense_code), lv, .SingleRamping)
-    let u = unit_def(unit_from_code(unit_code), lv)
+    let d = defense_def(d_kind, lv, .SingleRamping)
+    let u = unit_def(u_kind, lv)
     effective_defense_dps(d, u)
 }
 
@@ -181,6 +189,9 @@ pub fn liege_advance_village_json(now_secs: u64, input_json: [u8], mut out_buf: 
     let decoded = try std.json.decode_bytes<VillageState>(input_json)
     match decoded {
         .Ok(village) => {
+            if !has_valid_upgrade_invariants(village) {
+                return -3
+            }
             let v = village
             let elapsed = provide { FixedClock(now_secs) } {
                 advance_offline_progression(mut v)
