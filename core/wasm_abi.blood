@@ -27,6 +27,26 @@ pub struct AdvanceResult {
     pub village: VillageState
 }
 
+@derive(std.Json)
+pub struct PlaceBuildingRequest {
+    pub village: VillageState
+    pub building: PlacedBuilding
+}
+
+@derive(std.Json)
+pub struct StartUpgradeRequest {
+    pub village: VillageState
+    pub builder_id: u8
+    pub building_id: u32
+    pub duration_secs: u64
+}
+
+@derive(std.Json)
+pub struct ToggleOrbModeRequest {
+    pub village: VillageState
+    pub building_id: u32
+}
+
 priv fn write_json_out(text: str, mut out_buf: [u8]) -> i32 {
     let bytes = std.bytes.of_str(text)
     if bytes.len() > out_buf.len() {
@@ -119,7 +139,7 @@ pub fn build_catalog() -> CoreCatalog {
         transcendent_def(.CountRaatid, 1)
     ]
     CoreCatalog {
-        version: 1,
+        version: 2,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -135,7 +155,7 @@ pub fn build_catalog() -> CoreCatalog {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    1
+    2
 }
 
 @export("liege_max_core_level")
@@ -199,6 +219,86 @@ pub fn liege_advance_village_json(now_secs: u64, input_json: [u8], mut out_buf: 
             let result = AdvanceResult { elapsed_secs: elapsed, village: v }
             let encoded = std.json.encode(result)
             write_json_out(encoded, mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_place_building_json")
+pub fn liege_place_building_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<PlaceBuildingRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try place_building(mut v, req.building)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_start_upgrade_json")
+pub fn liege_start_upgrade_json(now_secs: u64, input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<StartUpgradeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = provide { FixedClock(now_secs) } {
+                try start_upgrade(mut v, req.builder_id, req.building_id, req.duration_secs)
+            }
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_toggle_orb_mode_json")
+pub fn liege_toggle_orb_mode_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<ToggleOrbModeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try toggle_wrathful_orb_mode(mut v, req.building_id)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_simulate_raid_json")
+pub fn liege_simulate_raid_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<RaidPlan>(input_json)
+    match decoded {
+        .Ok(plan) => {
+            if !has_valid_upgrade_invariants(plan.village) {
+                return -3
+            }
+            let seed = plan.seed
+            let res = provide { SeededRng(seed) } {
+                try simulate_raid(plan)
+            }
+            match res {
+                .Ok(replay) => write_json_out(std.json.encode(replay), mut out_buf)
+                .Err(_) => -5
+            }
         }
         .Err(_) => -1
     }

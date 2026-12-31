@@ -11,39 +11,104 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="bg-[#1b1917] text-[#f5efe6] min-h-screen antialiased selection:bg-[#c8962e] selection:text-[#1b1917]">
-  <header class="border-b-4 border-[#3a3631] bg-[#24201c] px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+  <header class="border-b-4 border-[#3a3631] bg-[#24201c] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3">
-      <img src="./assets/sprites/building_core.png" alt="Liege of Swarms Citadel Core" class="pixelated w-10 h-10 border-2 border-[#c8962e] bg-[#1b1917]" />
+      <img src="./assets/sprites/building_core.png" alt="Liege of Swarms Citadel Core" class="pixelated w-11 h-11 border-2 border-[#c8962e] bg-[#1b1917]" />
       <div>
-        <h1 class="font-pixel text-sm sm:text-base text-[#e8bc4c] tracking-wide">LIEGE OF SWARMS</h1>
-        <p class="font-terminal text-lg text-[#b7ae9e] leading-none mt-1">Fair Zero-MTX Base Builder &amp; Deterministic Raid Simulator</p>
+        <h1 class="font-pixel text-xs sm:text-sm text-[#e8bc4c] tracking-wide">LIEGE OF SWARMS</h1>
+        <p class="font-terminal text-lg text-[#b7ae9e] leading-none mt-1">Zero-MTX Base Builder &amp; Deterministic Raid Simulator</p>
       </div>
     </div>
-    <div id="core-status" class="font-terminal text-lg px-3 py-1 bg-[#1b1917] border-2 border-[#534f49] text-[#7be6ed]">
-      Loading Blood WASM core...
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="tab-base" type="button" class="min-h-[44px] px-4 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]">BASE BUILDER</button>
+      <button id="tab-raid" type="button" class="min-h-[44px] px-4 border-2 border-[#3a3631] bg-[#1b1917] text-[#b7ae9e] font-pixel text-[10px]">RAID SIMULATOR</button>
+      <button id="btn-open-save" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-terminal text-lg hover:border-[#e8bc4c]">Save / Export</button>
+      <div id="core-status" class="font-terminal text-lg px-3 py-1 bg-[#1b1917] border-2 border-[#534f49] text-[#7be6ed]">Loading WASM...</div>
     </div>
   </header>
 
-  <main class="max-w-6xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
-    <section class="lg:col-span-2 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel">
-      <div class="flex items-center justify-between mb-2">
-        <h2 class="font-pixel text-xs text-[#e8bc4c]">PIXEL GRID PREVIEW (PHASE 1)</h2>
-        <span class="font-terminal text-lg text-[#b7ae9e]">Nearest-Neighbor 16x16 Base Tiles</span>
+  <section class="max-w-7xl mx-auto px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+    <div id="hud-resources" class="flex flex-wrap items-center gap-2"></div>
+    <div id="toast-banner" class="hidden" role="status" aria-live="polite"></div>
+  </section>
+
+  <main class="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <section class="lg:col-span-8 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-pixel text-[10px] text-[#e8bc4c]">40x40 PIXEL BATTLEFIELD (DRAG TO PAN, WHEEL TO ZOOM, CLICK TO PLACE)</span>
+        <div class="flex items-center gap-1">
+          <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="min-h-[44px] min-w-[44px] border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-pixel text-xs">-</button>
+          <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="min-h-[44px] min-w-[44px] border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-pixel text-xs">+</button>
+          <button id="btn-reset-cam" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-terminal text-lg">Center</button>
+        </div>
       </div>
-      <div class="overflow-hidden border-2 border-[#1b1917] bg-[#141210] flex items-center justify-center">
-        <canvas id="preview-canvas" width="512" height="384" class="pixelated w-full max-w-[640px] h-auto block"></canvas>
+
+      <div class="overflow-hidden border-2 border-[#1b1917] bg-[#141210]">
+        <canvas id="game-canvas" width="800" height="560" class="pixelated w-full h-auto block cursor-crosshair touch-none"></canvas>
+      </div>
+
+      <div id="playback-bar" class="hidden bg-[#1b1917] border-2 border-[#3a3631] p-2 flex flex-wrap items-center gap-2">
+        <button id="btn-play-pause" type="button" class="min-h-[44px] px-3 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-pixel text-[10px]">PLAY / PAUSE</button>
+        <button id="btn-speed" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#24201c] text-[#f5efe6] font-pixel text-[10px]">SPEED</button>
+        <input id="replay-scrubber" type="range" min="0" max="0" value="0" aria-label="Replay timeline scrubber" class="flex-1 min-w-[140px] accent-[#e8bc4c]" />
+        <span id="replay-readout" class="font-terminal text-lg text-[#7be6ed]"></span>
       </div>
     </section>
 
-    <aside class="bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-3">
-      <h2 class="font-pixel text-xs text-[#e8bc4c]">CORE DIAGNOSTICS</h2>
-      <div id="wasm-diagnostics" class="font-terminal text-lg text-[#f5efe6] space-y-1 bg-[#1b1917] p-3 border-2 border-[#3a3631]">
-        Waiting for WASM bridge...
+    <aside class="lg:col-span-4 bg-[#24201c] border-4 border-[#3a3631] p-3 shadow-pixel flex flex-col gap-4 max-h-[760px] overflow-y-auto">
+      <div id="panel-base" class="flex flex-col gap-4">
+        <div>
+          <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">SELECTED BUILDING</h2>
+          <div id="building-inspector" class="bg-[#1b1917] border-2 border-[#3a3631] p-3"></div>
+        </div>
+
+        <div>
+          <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">THE BENCH (CAPPED PASSIVE BUFFS)</h2>
+          <div id="bench-panel"></div>
+        </div>
+
+        <div>
+          <h2 class="font-pixel text-[10px] text-[#e8bc4c] mb-2">BUILD PALETTE</h2>
+          <div id="build-palette" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1"></div>
+        </div>
       </div>
-      <h3 class="font-pixel text-[10px] text-[#e8bc4c] mt-2">LOADED SPRITES</h3>
-      <div id="sprite-gallery" class="grid grid-cols-2 gap-2"></div>
+
+      <div id="panel-raid" class="hidden flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="raid-seed" class="font-terminal text-lg text-[#b7ae9e]">Seed:</label>
+          <input id="raid-seed" type="number" value="424242" min="0" class="min-h-[44px] w-28 bg-[#1b1917] border-2 border-[#3a3631] px-2 font-terminal text-lg text-[#f5efe6]" />
+          <button id="btn-random-seed" type="button" class="min-h-[44px] px-3 border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-terminal text-lg">Roll</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-quick-swarm" type="button" class="min-h-[44px] px-2 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]">QUICK SWARM</button>
+          <button id="btn-clear-raid" type="button" class="min-h-[44px] px-2 border-2 border-[#534f49] bg-[#1b1917] text-[#d6cec0] font-pixel text-[10px]">CLEAR DROPS</button>
+        </div>
+
+        <button id="btn-simulate-raid" type="button" class="min-h-[44px] w-full px-3 py-2 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-pixel text-xs hover:bg-[#1e464d]">SIMULATE RAID</button>
+
+        <div id="raid-summary" class="font-terminal text-lg bg-[#1b1917] border-2 border-[#3a3631] p-2 space-y-1 text-[#f5efe6]"></div>
+
+        <div id="raid-palette"></div>
+      </div>
     </aside>
   </main>
+
+  <div id="save-modal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-[#24201c] border-4 border-[#e8bc4c] p-4 max-w-xl w-full shadow-pixel space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-pixel text-xs text-[#e8bc4c]">LOCAL SAVE (BASE64 JSON)</h2>
+        <button id="btn-close-save" type="button" class="min-h-[44px] min-w-[44px] border-2 border-[#534f49] bg-[#1b1917] text-[#f5efe6] font-pixel text-xs">X</button>
+      </div>
+      <textarea id="save-base64" rows="6" aria-label="Base64 village save data" class="w-full bg-[#141210] border-2 border-[#3a3631] p-2 font-mono text-xs text-[#f5efe6]"></textarea>
+      <div class="flex flex-wrap gap-2">
+        <button id="btn-copy-save" type="button" class="min-h-[44px] px-4 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]">COPY</button>
+        <button id="btn-import-save" type="button" class="min-h-[44px] px-4 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-pixel text-[10px]">IMPORT</button>
+        <button id="btn-reset-save" type="button" class="min-h-[44px] px-4 border-2 border-[#dc2626] bg-[#3b1515] text-[#fecaca] font-pixel text-[10px]">RESET BASE</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="./dist/main.js"></script>
 </body>

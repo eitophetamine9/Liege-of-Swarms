@@ -1,0 +1,134 @@
+import type { BuildingKindJson } from "./wasm.js";
+
+const DEFENSE_KEYS: Record<string, string> = {
+  Ballista: "defense.ballista",
+  SharpshooterTower: "defense.sharpshooter_tower",
+  RocketeersExperiment: "defense.rocketeers_experiment",
+  AntiAirArtillery: "defense.anti_air_artillery",
+  MythicalThorns: "defense.mythical_thorns",
+  MysticalElvesWatchtower: "defense.mystical_elves_watchtower",
+  WrathfulOrb: "defense.wrathful_orb",
+};
+
+const OFFENSE_KEYS: Record<string, string> = {
+  TrainingCenter: "offense.training_center",
+  Hub: "offense.hub",
+  TranscendentShrine: "offense.transcendent_shrine",
+  TotemForge: "offense.totem_forge",
+};
+
+const TRAP_KEYS: Record<string, string> = {
+  Landmines: "trap.landmines",
+  PoisonousVines: "trap.poisonous_vines",
+  Cloud: "trap.cloud",
+  AngryCloud: "trap.angry_cloud",
+};
+
+const UNIT_KEYS: Record<string, string> = {
+  Heretics: "unit.heretic",
+  Sharpshooter: "unit.sharpshooter",
+  Crusader: "unit.crusader",
+  CavalryKnights: "unit.cavalry_knights",
+  Brutes: "unit.brutes",
+  Gryphon: "unit.gryphon",
+  Wyrm: "unit.wyrm",
+};
+
+const TRANSCENDENT_KEYS: Record<string, string> = {
+  Krypton: "transcendent.krypton",
+  Euphenia: "transcendent.euphenia",
+  Midas: "transcendent.midas",
+  CountRaatid: "transcendent.count_raatid",
+};
+
+const TOTEM_KEYS: Record<string, string> = {
+  Power: "totem.power",
+  Endurance: "totem.endurance",
+  Immortality: "totem.immortality",
+  Focus: "totem.focus",
+  Redemption: "totem.redemption",
+  Mist: "totem.mist",
+};
+
+export const DISPLAY_LABELS: Record<string, string> = {
+  Core: "Citadel Core",
+  Wall: "Stone Wall",
+  Ballista: "Ballista",
+  SharpshooterTower: "Sharpshooter Tower",
+  RocketeersExperiment: "Rocketeer's Experiment",
+  AntiAirArtillery: "Anti-Air Artillery",
+  MythicalThorns: "Mythical Thorns",
+  MysticalElvesWatchtower: "Mystical Elve's Watchtower",
+  WrathfulOrb: "Wrathful Orb",
+  TrainingCenter: "Training Center",
+  Hub: "Hub",
+  TranscendentShrine: "Transcendent Shrine",
+  TotemForge: "Totem Forge",
+  Landmines: "Landmines",
+  PoisonousVines: "Poisonous Vines",
+  Cloud: "Cloud",
+  AngryCloud: "Angry Cloud",
+  Heretics: "Heretics",
+  Sharpshooter: "Sharpshooter",
+  Crusader: "Crusader",
+  CavalryKnights: "Cavalry Knights",
+  Brutes: "Brutes",
+  Gryphon: "Gryphon",
+  Wyrm: "Wyrm",
+  Krypton: "Krypton the Wrathful Soul",
+  Euphenia: "Euphenia the Archangel",
+  Midas: "Midas the Golden King",
+  CountRaatid: "Count Raatid the Ancient Vampire",
+  Power: "Totem of Power",
+  Endurance: "Totem of Endurance",
+  Immortality: "Totem of Immortality",
+  Focus: "Totem of Focus",
+  Redemption: "Totem of Redemption",
+  Mist: "Totem of Mist",
+};
+
+export function spriteKeyForBuilding(kind: BuildingKindJson): string {
+  if (kind === "Core") {
+    return "building.core";
+  }
+  if (kind === "Wall") {
+    return "building.wall";
+  }
+  if ("Defense" in kind) {
+    return DEFENSE_KEYS[kind.Defense.kind] ?? "defense.ballista";
+  }
+  return OFFENSE_KEYS[kind.Offense.kind] ?? "offense.training_center";
+}
+
+export function buildingKindName(kind: BuildingKindJson): string {
+  if (kind === "Core") {
+    return "Core";
+  }
+  if (kind === "Wall") {
+    return "Wall";
+  }
+  if ("Defense" in kind) {
+    return kind.Defense.kind;
+  }
+  return kind.Offense.kind;
+}
+
+export function spriteKeyForTrap(kind: string): string {
+  return TRAP_KEYS[kind] ?? "trap.landmines";
+}
+
+export function spriteKeyForUnit(kind: string): string {
+  return UNIT_KEYS[kind] ?? "unit.heretic";
+}
+
+export function spriteKeyForTranscendent(kind: string): string {
+  return TRANSCENDENT_KEYS[kind] ?? "transcendent.krypton";
+}
+
+export function spriteKeyForTotem(kind: string): string {
+  return TOTEM_KEYS[kind] ?? "totem.power";
+}
+
+export function labelFor(kindName: string): string {
+  return DISPLAY_LABELS[kindName] ?? kindName;
+}

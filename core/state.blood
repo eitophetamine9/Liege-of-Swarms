@@ -15,6 +15,15 @@ pub struct PlacedBuilding {
     pub level: u8
     pub pos: GridPos
     pub footprint: Footprint
+    pub orb_mode: WrathfulOrbMode
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct PlacedTrap {
+    pub id: u32
+    pub kind: TrapKind
+    pub level: u8
+    pub pos: GridPos
 }
 
 @derive(Copy, Eq, std.Json)
@@ -34,6 +43,7 @@ pub struct VillageState {
     pub elixir: u64
     pub last_saved_timestamp: u64
     pub buildings: Vec<PlacedBuilding>
+    pub traps: Vec<PlacedTrap>
     pub upgrades: Vec<UpgradeOrder>
     pub bench: Vec<BenchSlot>
 }
@@ -59,6 +69,7 @@ pub enum VillageError {
     OutOfBounds
     Collision
     MaxCoreLevelReached
+    NotWrathfulOrb
 }
 
 @derive(Copy, Eq, Show)
@@ -145,6 +156,31 @@ pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails {
         }
     }
     state.buildings.push(building)
+}
+
+pub fn toggle_wrathful_orb_mode(mut state: VillageState, building_id: u32) -> WrathfulOrbMode fails { VillageError } {
+    let .Some(idx) = find_building_index(state, building_id) else {
+        fail .BuildingNotFound
+    }
+    let b = state.buildings[idx]
+    if b.kind is .Defense { kind: .WrathfulOrb } {
+        let next_mode = if b.orb_mode is .SingleRamping {
+            WrathfulOrbMode.MultiTarget
+        } else {
+            WrathfulOrbMode.SingleRamping
+        }
+        state.buildings[idx] = PlacedBuilding {
+            id: b.id,
+            kind: b.kind,
+            level: b.level,
+            pos: b.pos,
+            footprint: b.footprint,
+            orb_mode: next_mode
+        }
+        next_mode
+    } else {
+        fail .NotWrathfulOrb
+    }
 }
 
 pub fn find_building_index(state: VillageState, building_id: u32) -> Option<u64> {
@@ -236,7 +272,8 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
                     kind: b.kind,
                     level: next_lv,
                     pos: b.pos,
-                    footprint: b.footprint
+                    footprint: b.footprint,
+                    orb_mode: b.orb_mode
                 }
                 if b.kind is .Core {
                     state.core_level = next_lv
@@ -258,28 +295,109 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
 }
 
 pub fn new_starter_village(created_at_secs: u64) -> VillageState {
-    let core_b = PlacedBuilding {
-        id: 1,
-        kind: .Core,
-        level: 1,
-        pos: GridPos { x: 18, y: 18 },
-        footprint: Footprint { w: 3, h: 3 }
-    }
-    let ballista = PlacedBuilding {
-        id: 2,
-        kind: .Defense { kind: .Ballista },
-        level: 1,
-        pos: GridPos { x: 15, y: 18 },
-        footprint: Footprint { w: 2, h: 2 }
-    }
-    let tower = PlacedBuilding {
-        id: 3,
-        kind: .Defense { kind: .SharpshooterTower },
-        level: 1,
-        pos: GridPos { x: 22, y: 18 },
-        footprint: Footprint { w: 2, h: 2 }
-    }
-    let buildings: Vec<PlacedBuilding> = [core_b, ballista, tower]
+    let buildings: Vec<PlacedBuilding> = [
+        PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 1,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 2,
+            kind: .Defense { kind: .Ballista },
+            level: 1,
+            pos: GridPos { x: 15, y: 18 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 3,
+            kind: .Defense { kind: .SharpshooterTower },
+            level: 1,
+            pos: GridPos { x: 22, y: 18 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 4,
+            kind: .Defense { kind: .MythicalThorns },
+            level: 1,
+            pos: GridPos { x: 19, y: 15 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 5,
+            kind: .Defense { kind: .WrathfulOrb },
+            level: 1,
+            pos: GridPos { x: 19, y: 22 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 6,
+            kind: .Offense { kind: .TrainingCenter },
+            level: 1,
+            pos: GridPos { x: 12, y: 22 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 7,
+            kind: .Offense { kind: .Hub },
+            level: 1,
+            pos: GridPos { x: 24, y: 22 },
+            footprint: Footprint { w: 4, h: 4 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 8,
+            kind: .Wall,
+            level: 1,
+            pos: GridPos { x: 17, y: 17 },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 9,
+            kind: .Wall,
+            level: 1,
+            pos: GridPos { x: 18, y: 17 },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 10,
+            kind: .Wall,
+            level: 1,
+            pos: GridPos { x: 19, y: 17 },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 11,
+            kind: .Wall,
+            level: 1,
+            pos: GridPos { x: 20, y: 17 },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        },
+        PlacedBuilding {
+            id: 12,
+            kind: .Wall,
+            level: 1,
+            pos: GridPos { x: 21, y: 17 },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        }
+    ]
+    let traps: Vec<PlacedTrap> = [
+        PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 17, y: 21 } },
+        PlacedTrap { id: 102, kind: .PoisonousVines, level: 1, pos: GridPos { x: 22, y: 21 } },
+        PlacedTrap { id: 103, kind: .Cloud, level: 1, pos: GridPos { x: 17, y: 15 } }
+    ]
     VillageState {
         core_level: 1,
         builder_count: 2,
@@ -287,6 +405,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         elixir: 500,
         last_saved_timestamp: created_at_secs,
         buildings,
+        traps,
         upgrades: [],
         bench: []
     }

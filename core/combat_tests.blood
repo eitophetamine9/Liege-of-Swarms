@@ -1,0 +1,203 @@
+namespace liege_core
+
+test "astar_routes_around_walls_and_cavalry_breaches" {
+    let walls: Vec<PlacedBuilding> = [
+        PlacedBuilding { id: 1, kind: .Wall, level: 1, pos: GridPos { x: 5, y: 4 }, footprint: Footprint { w: 1, h: 1 }, orb_mode: .SingleRamping },
+        PlacedBuilding { id: 2, kind: .Wall, level: 1, pos: GridPos { x: 5, y: 5 }, footprint: Footprint { w: 1, h: 1 }, orb_mode: .SingleRamping },
+        PlacedBuilding { id: 3, kind: .Wall, level: 1, pos: GridPos { x: 5, y: 6 }, footprint: Footprint { w: 1, h: 1 }, orb_mode: .SingleRamping }
+    ]
+    let alive: Vec<bool> = [true, true, true]
+    let nav = build_nav_grid(walls, alive, 999)
+
+    let ground_path = find_path_astar(nav, GridPos { x: 4, y: 5 }, GridPos { x: 6, y: 5 }, .Ground)
+    assert ground_path.len() > 3
+    for i in 0..ground_path.len() {
+        let step = ground_path[i]
+        assert !(step.x == 5 && step.y == 5)
+    }
+
+    let cav_path = find_path_astar(nav, GridPos { x: 4, y: 5 }, GridPos { x: 6, y: 5 }, .WallBreaker)
+    assert cav_path.len() == 3
+    assert cav_path[1] == GridPos { x: 5, y: 5 }
+
+    let air_path = find_path_astar(nav, GridPos { x: 4, y: 5 }, GridPos { x: 6, y: 5 }, .Airborne)
+    assert air_path.len() == 3
+}
+
+test "raid_replay_is_deterministic_for_same_seed" {
+    let v = new_starter_village(1000)
+    let plan = RaidPlan {
+        seed: 777123,
+        village: v,
+        units: [
+            UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 15 } },
+            UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 16 } },
+            UnitDeploy { tick: 4, kind: .Sharpshooter, level: 2, pos: GridPos { x: 13, y: 18 } },
+            UnitDeploy { tick: 8, kind: .Brutes, level: 1, pos: GridPos { x: 16, y: 24 } }
+        ],
+        transcendents: [
+            TranscendentDeploy { tick: 2, kind: .Krypton, level: 2, pos: GridPos { x: 14, y: 19 } }
+        ],
+        totems: [
+            TotemDeploy { tick: 10, kind: .Power, level: 1, pos: GridPos { x: 16, y: 19 } }
+        ],
+        max_ticks: 180
+    }
+    let r1 = provide { SeededRng(plan.seed) } { simulate_raid(plan.clone())? }
+    let r2 = provide { SeededRng(plan.seed) } { simulate_raid(plan)? }
+    assert std.json.encode(r1) == std.json.encode(r2)
+    assert r1.frames.len() > 5
+    assert r1.active_transcendent is .Some(.Krypton)
+    assert r1.units_deployed == 4
+}
+
+test "raid_rejects_multiple_transcendents" {
+    let v = new_starter_village(0)
+    let bad_plan = RaidPlan {
+        seed: 1,
+        village: v,
+        units: [],
+        transcendents: [
+            TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 10, y: 10 } },
+            TranscendentDeploy { tick: 5, kind: .Euphenia, level: 1, pos: GridPos { x: 12, y: 10 } }
+        ],
+        totems: [],
+        max_ticks: 40
+    }
+    let res = provide { SeededRng(1) } { try simulate_raid(bad_plan) }
+    assert res is .Err(.TranscendentAlreadyDeployed)
+}
+
+test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
+    let v = VillageState {
+        core_level: 4,
+        builder_count: 3,
+        gold: 500,
+        elixir: 500,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 1, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .SharpshooterTower }, level: 5, pos: GridPos { x: 15, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }]
+    }
+
+    let midas_plan = RaidPlan {
+        seed: 9,
+        village: v,
+        units: [UnitDeploy { tick: 0, kind: .Sharpshooter, level: 1, pos: GridPos { x: 14, y: 19 } }],
+        transcendents: [TranscendentDeploy { tick: 0, kind: .Midas, level: 3, pos: GridPos { x: 15, y: 19 } }],
+        totems: [
+            TotemDeploy { tick: 0, kind: .Immortality, level: 2, pos: GridPos { x: 15, y: 19 } },
+            TotemDeploy { tick: 2, kind: .Mist, level: 1, pos: GridPos { x: 14, y: 19 } }
+        ],
+        max_ticks: 40
+    }
+    let mr = provide { SeededRng(9) } { simulate_raid(midas_plan)? }
+    let saw_stun = false
+    let saw_invuln = false
+    let saw_cloak = false
+    for fi in 0..mr.frames.len() {
+        let fr = mr.frames[fi]
+        for bi in 0..fr.buildings.len() {
+            if fr.buildings[bi].stunned {
+                saw_stun = true
+            }
+        }
+        for ai in 0..fr.actors.len() {
+            if fr.actors[ai].invulnerable {
+                saw_invuln = true
+            }
+            if fr.actors[ai].cloaked {
+                saw_cloak = true
+            }
+        }
+    }
+    assert saw_stun
+    assert saw_invuln
+    assert saw_cloak
+
+    let raatid_v = VillageState {
+        core_level: 5,
+        builder_count: 4,
+        gold: 500,
+        elixir: 500,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 4, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .AntiAirArtillery }, level: 7, pos: GridPos { x: 16, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping }
+        ],
+        traps: [
+            PlacedTrap { id: 50, kind: .AngryCloud, level: 7, pos: GridPos { x: 15, y: 19 } },
+            PlacedTrap { id: 51, kind: .AngryCloud, level: 7, pos: GridPos { x: 15, y: 20 } }
+        ],
+        upgrades: [],
+        bench: []
+    }
+    let raatid_plan = RaidPlan {
+        seed: 55,
+        village: raatid_v,
+        units: [
+            UnitDeploy { tick: 0, kind: .Wyrm, level: 1, pos: GridPos { x: 15, y: 19 } }
+        ],
+        transcendents: [
+            TranscendentDeploy { tick: 0, kind: .CountRaatid, level: 2, pos: GridPos { x: 25, y: 19 } }
+        ],
+        totems: [
+            TotemDeploy { tick: 15, kind: .Redemption, level: 2, pos: GridPos { x: 15, y: 19 } }
+        ],
+        max_ticks: 60
+    }
+    let rr = provide { SeededRng(55) } { simulate_raid(raatid_plan)? }
+    let saw_raatid_rage = false
+    for fi in 0..rr.frames.len() {
+        let fr = rr.frames[fi]
+        for ai in 0..fr.actors.len() {
+            if fr.actors[ai].transcendent_kind is .Some(.CountRaatid) && fr.actors[ai].enraged {
+                saw_raatid_rage = true
+            }
+        }
+    }
+    assert saw_raatid_rage
+}
+
+test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
+    let v = new_starter_village(0)
+    let m1 = toggle_wrathful_orb_mode(mut v, 5)?
+    assert m1 is .MultiTarget
+    let m2 = toggle_wrathful_orb_mode(mut v, 5)?
+    assert m2 is .SingleRamping
+    let bad = try toggle_wrathful_orb_mode(mut v, 2)
+    assert bad is .Err(.NotWrathfulOrb)
+
+    let deadzone_v = VillageState {
+        core_level: 3,
+        builder_count: 3,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Defense { kind: .RocketeersExperiment }, level: 3, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: []
+    }
+    let close_plan = RaidPlan {
+        seed: 7,
+        village: deadzone_v,
+        units: [UnitDeploy { tick: 0, kind: .Brutes, level: 1, pos: GridPos { x: 18, y: 17 } }],
+        transcendents: [],
+        totems: [],
+        max_ticks: 10
+    }
+    let rep = provide { SeededRng(7) } { simulate_raid(close_plan)? }
+    for fi in 0..rep.frames.len() {
+        let fr = rep.frames[fi]
+        for si in 0..fr.shots.len() {
+            assert fr.shots[si].style != 2
+        }
+    }
+}

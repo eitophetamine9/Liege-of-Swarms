@@ -1,0 +1,186 @@
+namespace liege_core
+
+pub const CELL_OPEN: u8 = 0
+pub const CELL_WALL: u8 = 1
+pub const CELL_SOLID: u8 = 2
+
+priv const GRID_CELLS: u64 = 1600
+priv const INF_COST: u32 = 1_000_000_000
+priv const NO_PARENT: u32 = 9999
+
+priv fn cell_idx(x: u32, y: u32) -> u64 {
+    (y * GRID_WIDTH + x).to_u64()
+}
+
+priv fn manhattan(ax: u32, ay: u32, bx: u32, by: u32) -> u32 {
+    let dx = if ax >= bx { ax - bx } else { bx - ax }
+    let dy = if ay >= by { ay - by } else { by - ay }
+    dx + dy
+}
+
+pub fn build_nav_grid(buildings: [PlacedBuilding], alive_mask: [bool], ignore_building_id: u32) -> Vec<u8> {
+    let grid = Vec.filled<u8>(GRID_CELLS, CELL_OPEN)
+    for i in 0..buildings.len() {
+        if !alive_mask[i] {
+            continue
+        }
+        let b = buildings[i]
+        if b.id == ignore_building_id {
+            continue
+        }
+        let mark = if b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
+        let x_end = b.pos.x + b.footprint.w
+        let y_end = b.pos.y + b.footprint.h
+        for yy in b.pos.y..y_end {
+            for xx in b.pos.x..x_end {
+                if xx < GRID_WIDTH && yy < GRID_HEIGHT {
+                    grid[cell_idx(xx, yy)] = mark
+                }
+            }
+        }
+    }
+    grid
+}
+
+@derive(Copy, Eq)
+pub enum PathMode {
+    Ground
+    WallBreaker
+    Airborne
+}
+
+pub fn find_path_astar(
+    nav_grid: [u8],
+    start: GridPos,
+    goal: GridPos,
+    mode: PathMode
+) -> Vec<GridPos> {
+    if start.x >= GRID_WIDTH || start.y >= GRID_HEIGHT || goal.x >= GRID_WIDTH || goal.y >= GRID_HEIGHT {
+        return []
+    }
+    if start == goal {
+        return [start]
+    }
+    let start_i = cell_idx(start.x, start.y)
+    let goal_i = cell_idx(goal.x, goal.y)
+
+    let g_score = Vec.filled<u32>(GRID_CELLS, INF_COST)
+    let f_score = Vec.filled<u32>(GRID_CELLS, INF_COST)
+    let parent = Vec.filled<u32>(GRID_CELLS, NO_PARENT)
+    let closed = Vec.filled<bool>(GRID_CELLS, false)
+    let open = Vec.filled<bool>(GRID_CELLS, false)
+
+    g_score[start_i] = 0
+    f_score[start_i] = manhattan(start.x, start.y, goal.x, goal.y) * 10
+    open[start_i] = true
+
+    let open_list: Vec<u32> = [start_i.to_u32()]
+    let found = false
+    let expansions: u32 = 0
+
+    while open_list.len() > 0 && expansions < 1600 {
+        let best_pos: u64 = 0
+        let best_node = open_list[0]
+        let best_f = f_score[best_node.to_u64()]
+        for i in 1..open_list.len() {
+            let cand = open_list[i]
+            let cf = f_score[cand.to_u64()]
+            if cf < best_f || (cf == best_f && cand < best_node) {
+                best_f = cf
+                best_node = cand
+                best_pos = i
+            }
+        }
+        let last_idx = open_list.len() - 1
+        open_list[best_pos] = open_list[last_idx]
+        let popped = open_list.pop() catch { NotFound {} => 0 }
+        let _ = popped
+
+        let cur = best_node.to_u64()
+        if closed[cur] {
+            continue
+        }
+        open[cur] = false
+        closed[cur] = true
+        expansions += 1
+
+        if cur == goal_i {
+            found = true
+            break
+        }
+
+        let cx = (cur % GRID_WIDTH.to_u64()).to_u32()
+        let cy = (cur / GRID_WIDTH.to_u64()).to_u32()
+
+        for dir in 0..4 {
+            let has_nb = false
+            let nx: u32 = cx
+            let ny: u32 = cy
+            if dir == 0 && cy > 0 {
+                ny = cy - 1
+                has_nb = true
+            } else if dir == 1 && cx + 1 < GRID_WIDTH {
+                nx = cx + 1
+                has_nb = true
+            } else if dir == 2 && cy + 1 < GRID_HEIGHT {
+                ny = cy + 1
+                has_nb = true
+            } else if dir == 3 && cx > 0 {
+                nx = cx - 1
+                has_nb = true
+            }
+            if !has_nb {
+                continue
+            }
+            let ni = cell_idx(nx, ny)
+            if closed[ni] {
+                continue
+            }
+            let cell = nav_grid[ni]
+            let step_cost: u32 = if mode is .Airborne || ni == goal_i {
+                10
+            } else if cell == CELL_OPEN {
+                10
+            } else if cell == CELL_WALL {
+                if mode is .WallBreaker { 16 } else { 85 }
+            } else {
+                250
+            }
+            let tentative = g_score[cur] + step_cost
+            if tentative < g_score[ni] {
+                parent[ni] = cur.to_u32()
+                g_score[ni] = tentative
+                f_score[ni] = tentative + manhattan(nx, ny, goal.x, goal.y) * 10
+                if !open[ni] {
+                    open[ni] = true
+                    open_list.push(ni.to_u32())
+                }
+            }
+        }
+    }
+
+    if !found {
+        return []
+    }
+
+    let rev: Vec<GridPos> = []
+    let trace = goal_i.to_u32()
+    let guard: u32 = 0
+    while trace != NO_PARENT && guard < 1605 {
+        let tx = trace % GRID_WIDTH
+        let ty = trace / GRID_WIDTH
+        rev.push(GridPos { x: tx, y: ty })
+        if trace.to_u64() == start_i {
+            break
+        }
+        trace = parent[trace.to_u64()]
+        guard += 1
+    }
+
+    let path: Vec<GridPos> = []
+    let n = rev.len()
+    for i in 0..n {
+        path.push(rev[n - 1 - i])
+    }
+    path
+}
