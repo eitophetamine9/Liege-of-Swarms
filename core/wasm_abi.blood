@@ -60,6 +60,12 @@ pub struct ToggleOrbModeRequest {
     pub building_id: u32
 }
 
+@derive(Copy, Eq, std.Json)
+pub struct BuildingUpgradeCostRequest {
+    pub kind: BuildingKind
+    pub level: u8
+}
+
 @derive(std.Json)
 pub struct ClaimCampaignRequest {
     pub village: VillageState
@@ -458,12 +464,24 @@ pub fn liege_claim_campaign_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     }
 }
 
+@export("liege_building_upgrade_cost_json")
+pub fn liege_building_upgrade_cost_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<BuildingUpgradeCostRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            let cost = building_upgrade_cost(req.kind, req.level)
+            write_json_out(std.json.encode(cost), mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
 @export("liege_simulate_raid_json")
 pub fn liege_simulate_raid_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
     let decoded = try std.json.decode_bytes<RaidPlan>(input_json)
     match decoded {
         .Ok(plan) => {
-            if !has_valid_upgrade_invariants(plan.village) || plan.units.len() > 200 || plan.totems.len() > 32 {
+            if !has_valid_upgrade_invariants(plan.village) || plan.units.len() > 200 || plan.totems.len() > 32 || plan.attacker_bench.len() > 16 {
                 return -3
             }
             let seed = plan.seed

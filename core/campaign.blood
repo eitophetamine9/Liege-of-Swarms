@@ -263,9 +263,8 @@ pub fn claim_campaign_stars(mut player: VillageState, stage_id: u8, earned_stars
     let gold_gain: u64 = 0
     let elixir_gain: u64 = 0
     if clamped > prev {
-        let delta = (clamped - prev).to_u64()
-        gold_gain = (stage.reward_gold * delta) / 3
-        elixir_gain = (stage.reward_elixir * delta) / 3
+        gold_gain = (stage.reward_gold * clamped.to_u64()) / 3 - (stage.reward_gold * prev.to_u64()) / 3
+        elixir_gain = (stage.reward_elixir * clamped.to_u64()) / 3 - (stage.reward_elixir * prev.to_u64()) / 3
         player.campaign_stars[idx] = clamped
     } else if clamped > 0 {
         gold_gain = (stage.reward_gold * clamped.to_u64()) / 15

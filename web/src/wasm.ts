@@ -18,6 +18,7 @@ export interface WasmExports {
   liege_start_awakening_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_toggle_orb_mode_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_claim_campaign_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_building_upgrade_cost_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_simulate_raid_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
 }
 
@@ -221,9 +222,17 @@ export interface TotemDeployPayload {
   pos: GridPos;
 }
 
+export interface UpgradeCostPayload {
+  gold: number;
+  elixir: number;
+  duration_secs: number;
+}
+
 export interface RaidPlanPayload {
   seed: number;
   village: VillageStatePayload;
+  attacker_core_level: number;
+  attacker_bench: BenchSlotInput[];
   units: UnitDeployPayload[];
   transcendents: TranscendentDeployPayload[];
   totems: TotemDeployPayload[];
@@ -465,6 +474,13 @@ export class LiegeCoreWasm {
       this.exports.liege_claim_campaign_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as CampaignClaimResultPayload;
+  }
+
+  buildingUpgradeCost(kind: BuildingKindJson, level: number): UpgradeCostPayload {
+    const raw = this.callJsonInOut({ kind, level }, 4096, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_building_upgrade_cost_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as UpgradeCostPayload;
   }
 
   simulateRaid(plan: RaidPlanPayload): RaidReplayPayload {

@@ -87,6 +87,7 @@ pub enum VillageError {
     BuildingNotFound
     DuplicateBuildingId
     DuplicateCore
+    BuildingLimitReached
     InvalidBuildingLevel
     OutOfBounds
     Collision
@@ -252,6 +253,9 @@ pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> b
 }
 
 pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails { VillageError } {
+    if state.buildings.len() >= 256 {
+        fail .BuildingLimitReached
+    }
     if building.level < 1 || building.level > MAX_CORE_LEVEL {
         fail .InvalidBuildingLevel
     }
@@ -450,7 +454,8 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
             if find_building_index(state, order.building_id) is .Some(b_idx) {
                 let b = state.buildings[b_idx]
                 let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
-                let desired = if order.target_level > max_for_b { max_for_b } else { clamp_level(order.target_level) }
+                let step_cap = if b.level >= max_for_b { max_for_b } else { b.level + 1 }
+                let desired = if order.target_level > step_cap { step_cap } else { clamp_level(order.target_level) }
                 let next_lv = if desired < b.level { b.level } else { desired }
                 state.buildings[b_idx] = PlacedBuilding {
                     id: b.id,
@@ -478,9 +483,18 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
         let done = now >= res.started_at_secs && (now - res.started_at_secs) >= res.duration_secs
         if done {
             let cur_u = get_unit_level(state.unit_levels, res.unit)
-            let target_u = clamp_level(res.target_level)
+            let chamber_lv = max_awakening_chamber_level(state)
+            let max_allowed = if chamber_lv < state.core_level { chamber_lv } else { state.core_level }
+            let step_cap = if cur_u >= max_allowed { cur_u } else { cur_u + 1 }
+            let target_u = if res.target_level > step_cap { step_cap } else { clamp_level(res.target_level) }
             let final_u = if target_u < cur_u { cur_u } else { target_u }
             state.unit_levels = set_unit_level(state.unit_levels, res.unit, final_u)
+            for bi in 0..state.bench.len() {
+                let sl = state.bench[bi]
+                if sl.unit == res.unit {
+                    state.bench[bi] = BenchSlot { unit: sl.unit, level: final_u, count: sl.count }
+                }
+            }
             state.active_research = .None
         }
     }
@@ -671,6 +685,16 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     for i in 0..state.traps.len() {
         let tr = state.traps[i]
         if tr.level < 1 || tr.level > MAX_CORE_LEVEL || tr.pos.x >= GRID_WIDTH || tr.pos.y >= GRID_HEIGHT {
+            return false
+        }
+    }
+    for i in 0..state.campaign_stars.len() {
+        if state.campaign_stars[i] > 3 {
+            return false
+        }
+    }
+    if state.active_research is .Some(res) {
+        if res.target_level < 2 || res.target_level > MAX_CORE_LEVEL || max_awakening_chamber_level(state) == 0 {
             return false
         }
     }

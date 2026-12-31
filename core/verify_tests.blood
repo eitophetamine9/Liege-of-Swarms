@@ -126,6 +126,8 @@ test "verify_raid_replay_invariants_across_all_transcendents" {
         let plan = RaidPlan {
             seed: 100 + t_idx,
             village: v.clone(),
+            attacker_core_level: 1,
+            attacker_bench: [],
             units: [
                 UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 18 } },
                 UnitDeploy { tick: 2, kind: .CavalryKnights, level: 2, pos: GridPos { x: 18, y: 14 } },

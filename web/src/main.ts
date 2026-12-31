@@ -88,7 +88,7 @@ function unitLevelFromVillage(levels: UnitLevelsPayload, kind: string): number {
 }
 
 function canPlaceLocally(village: VillageStatePayload, pos: GridPos, fp: Footprint, gridW: number, gridH: number): boolean {
-  if (pos.x < 0 || pos.y < 0 || pos.x + fp.w > gridW || pos.y + fp.h > gridH) {
+  if (village.buildings.length >= 256 || pos.x < 0 || pos.y < 0 || pos.x + fp.w > gridW || pos.y + fp.h > gridH) {
     return false;
   }
   for (const b of village.buildings) {
@@ -136,27 +136,6 @@ function freeBuilderId(village: VillageStatePayload): number | null {
     }
   }
   return null;
-}
-
-function upgradePreviewCost(catalog: CoreCatalogPayload, b: PlacedBuildingPayload): { gold: number; elixir: number; secs: number } {
-  const mult = Math.max(1, b.level);
-  if (b.kind === "Core") {
-    const nextTier = catalog.core_tiers.find((t) => t.level === b.level + 1);
-    return { gold: 350 * mult, elixir: 0, secs: nextTier ? nextTier.upgrade_secs : 60 };
-  }
-  if (b.kind === "Wall") {
-    return { gold: 80 * mult, elixir: 0, secs: 15 + (mult - 1) * 10 };
-  }
-  if ("Defense" in b.kind) {
-    const dk = b.kind.Defense.kind;
-    const def = catalog.defenses.find((d) => d.kind === dk);
-    const baseSecs = def ? def.upgrade_secs : 25;
-    return { gold: 220 * mult, elixir: 0, secs: baseSecs + (mult - 1) * 25 };
-  }
-  const ok = b.kind.Offense.kind;
-  const off = catalog.offense_buildings.find((o) => o.kind === ok);
-  const baseSecs = off ? off.upgrade_secs : 30;
-  return { gold: 0, elixir: 200 * mult, secs: baseSecs + (mult - 1) * 30 };
 }
 
 function formatDuration(secs: number): string {
@@ -276,6 +255,8 @@ async function boot(): Promise<void> {
   let lastAnimTs = 0;
   let frameAccumMs = 0;
   let lastDrawTs = 0;
+  let inspectorTimerEl: HTMLElement | null = null;
+  let labTimerEl: HTMLElement | null = null;
 
   let isDragging = false;
   let dragMoved = false;
@@ -477,18 +458,20 @@ async function boot(): Promise<void> {
       }
     }
 
+    inspectorTimerEl = null;
     const activeUpgrade = village.upgrades.find((u) => u.building_id === b.id);
     if (activeUpgrade) {
       const rem = Math.max(0, activeUpgrade.started_at_secs + activeUpgrade.duration_secs - nowSecs);
       const status = document.createElement("div");
       status.className = "font-terminal text-lg text-[#7be6ed]";
       status.textContent = `Upgrading to Lv ${activeUpgrade.target_level} (Builder #${activeUpgrade.builder_id + 1}, ${formatDuration(rem)} left)`;
+      inspectorTimerEl = status;
       wrap.append(status);
     } else {
       const upBtn = document.createElement("button");
       upBtn.type = "button";
       const maxForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
-      const preview = upgradePreviewCost(catalog, b);
+      const preview = core.buildingUpgradeCost(b.kind, b.level);
       const hasBuilder = freeBuilderId(village) !== null;
       const canAfford = village.gold >= preview.gold && village.elixir >= preview.elixir;
       const canUp = b.level < maxForB && hasBuilder && canAfford;
@@ -503,10 +486,10 @@ async function boot(): Promise<void> {
             ? "MAX CORE LEVEL (7)"
             : "UPGRADE CORE FIRST"
           : !canAfford
-            ? `NEED ${costStr} (${formatDuration(preview.secs)})`
+            ? `NEED ${costStr} (${formatDuration(preview.duration_secs)})`
             : !hasBuilder
               ? "NO FREE BUILDER"
-              : `UPGRADE LV ${b.level + 1} (${costStr}, ${formatDuration(preview.secs)})`;
+              : `UPGRADE LV ${b.level + 1} (${costStr}, ${formatDuration(preview.duration_secs)})`;
       upBtn.addEventListener("click", () => {
         const bId = freeBuilderId(village);
         if (bId === null) {
@@ -553,6 +536,7 @@ async function boot(): Promise<void> {
     }
     const nodes: HTMLElement[] = [];
 
+    labTimerEl = null;
     const header = document.createElement("div");
     header.className = "bg-[#1b1917] border-2 border-[#5b21b6] p-2 font-terminal text-lg text-[#e9d5ff]";
     if (unitStatsReport.chamber_level === 0) {
@@ -560,6 +544,7 @@ async function boot(): Promise<void> {
     } else if (village.active_research) {
       const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
       header.textContent = `Awakening ${labelFor(village.active_research.unit)} -> Lv ${village.active_research.target_level} (${formatDuration(rem)} left)`;
+      labTimerEl = header;
     } else {
       header.textContent = `Awakening Chamber Lv ${unitStatsReport.chamber_level} (Max Unit Lv ${Math.min(unitStatsReport.chamber_level, village.core_level)})`;
     }
@@ -931,15 +916,12 @@ async function boot(): Promise<void> {
     const parsedSeed = Number(seedInput?.value ?? "4242");
     const seed = Number.isFinite(parsedSeed) && parsedSeed >= 0 ? Math.floor(parsedSeed) : 4242;
     const targetMap = activeMapVillage();
-    const raidVillage: VillageStatePayload = {
-      ...targetMap,
-      core_level: village.core_level,
-      bench: village.bench,
-    };
     try {
       replay = core.simulateRaid({
         seed,
-        village: raidVillage,
+        village: targetMap,
+        attacker_core_level: village.core_level,
+        attacker_bench: village.bench,
         units: raidMarkers.units,
         transcendents: raidMarkers.transcendents,
         totems: raidMarkers.totems,
@@ -1228,16 +1210,32 @@ async function boot(): Promise<void> {
 
   window.setInterval(() => {
     nowSecs = Math.floor(Date.now() / 1000);
-    if (village.upgrades.length > 0 || village.active_research !== null || nowSecs - village.last_saved_timestamp >= 10) {
+    const anyUpgradeDone = village.upgrades.some((u) => nowSecs >= u.started_at_secs + u.duration_secs);
+    const researchDone =
+      village.active_research !== null &&
+      nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs;
+    const dueForIncome = nowSecs - village.last_saved_timestamp >= 30;
+
+    if (anyUpgradeDone || researchDone || dueForIncome) {
       try {
         village = core.advanceVillage(nowSecs, village).village;
         saveVillageLocal(village);
-        renderHud();
-        renderInspector();
-        renderAwakeningChamber();
-        renderBench();
+        refreshAll();
       } catch {
       }
+      return;
+    }
+
+    if (inspectorTimerEl && selectedBuildingId !== null) {
+      const activeUp = village.upgrades.find((u) => u.building_id === selectedBuildingId);
+      if (activeUp) {
+        const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
+        inspectorTimerEl.textContent = `Upgrading to Lv ${activeUp.target_level} (Builder #${activeUp.builder_id + 1}, ${formatDuration(rem)} left)`;
+      }
+    }
+    if (labTimerEl && village.active_research) {
+      const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+      labTimerEl.textContent = `Awakening ${labelFor(village.active_research.unit)} -> Lv ${village.active_research.target_level} (${formatDuration(rem)} left)`;
     }
   }, 1000);
 
@@ -1262,8 +1260,7 @@ async function boot(): Promise<void> {
       }
     }
 
-    const minFrameGap = reducedMotion ? 100 : 16;
-    if (ts - lastDrawTs >= minFrameGap) {
+    if (!reducedMotion || ts - lastDrawTs >= 100) {
       lastDrawTs = ts;
       redraw(ts);
     }
