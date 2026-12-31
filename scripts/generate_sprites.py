@@ -543,6 +543,7 @@ def main() -> None:
         ("offense.hub", "offense_hub.png", "offense", 64, 64, 4, 4, make_offense_building("Y", "E", 64, 64)),
         ("offense.transcendent_shrine", "offense_transcendent_shrine.png", "offense", 48, 48, 3, 3, make_offense_building("A", "C", 48, 48)),
         ("offense.totem_forge", "offense_totem_forge.png", "offense", 48, 48, 3, 3, make_offense_building("N", "c", 48, 48)),
+        ("offense.awakening_chamber", "offense_awakening_chamber.png", "offense", 48, 48, 3, 3, make_offense_building("C", "A", 48, 48)),
         ("trap.landmines", "trap_landmines.png", "trap", 16, 16, 1, 1, make_trap("j", "R")),
         ("trap.poisonous_vines", "trap_poisonous_vines.png", "trap", 16, 16, 1, 1, make_trap("f", "P")),
         ("trap.cloud", "trap_cloud.png", "trap", 16, 16, 1, 1, make_trap("I", "x")),

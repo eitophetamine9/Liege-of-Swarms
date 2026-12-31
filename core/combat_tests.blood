@@ -81,7 +81,10 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         ],
         traps: [],
         upgrades: [],
-        bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }]
+        bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
 
     let midas_plan = RaidPlan {
@@ -134,7 +137,10 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
             PlacedTrap { id: 51, kind: .AngryCloud, level: 7, pos: GridPos { x: 15, y: 20 } }
         ],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let raatid_plan = RaidPlan {
         seed: 55,
@@ -183,7 +189,10 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         ],
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let close_plan = RaidPlan {
         seed: 7,
@@ -214,7 +223,10 @@ test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
         ],
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let thorns_plan = RaidPlan {
         seed: 21,
@@ -249,7 +261,10 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         buildings: bad_buildings,
         traps: [],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     assert !has_valid_upgrade_invariants(bad_v)
 
@@ -267,7 +282,10 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
             PlacedTrap { id: 10, kind: .Landmines, level: 7, pos: GridPos { x: 15, y: 19 } }
         ],
         upgrades: [],
-        bench: []
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
     }
     let plan = RaidPlan {
         seed: 88,

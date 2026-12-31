@@ -162,3 +162,39 @@ test "verify_raid_replay_invariants_across_all_transcendents" {
         }
     }
 }
+
+@tag("verify")
+test "verify_unit_balance_across_all_levels" {
+    for lv in 1..=7 {
+        let l = lv.to_u8()
+        let heretic = unit_def(.Heretics, l)
+        let sharp = unit_def(.Sharpshooter, l)
+        let crusader = unit_def(.Crusader, l)
+        let cav = unit_def(.CavalryKnights, l)
+        let brute = unit_def(.Brutes, l)
+        let gryphon = unit_def(.Gryphon, l)
+        let wyrm = unit_def(.Wyrm, l)
+
+        assert sharp.hp / sharp.housing_space.to_u32() < heretic.hp / heretic.housing_space.to_u32()
+        assert heretic.hp / heretic.housing_space.to_u32() < wyrm.hp / wyrm.housing_space.to_u32()
+        assert wyrm.hp / wyrm.housing_space.to_u32() < cav.hp / cav.housing_space.to_u32()
+        assert cav.hp / cav.housing_space.to_u32() < crusader.hp / crusader.housing_space.to_u32()
+        assert crusader.hp / crusader.housing_space.to_u32() < gryphon.hp / gryphon.housing_space.to_u32()
+        assert gryphon.hp / gryphon.housing_space.to_u32() < brute.hp / brute.housing_space.to_u32()
+
+        assert crusader.dps * sharp.housing_space.to_u32() < sharp.dps * crusader.housing_space.to_u32()
+        assert gryphon.dps * wyrm.housing_space.to_u32() < wyrm.dps * gryphon.housing_space.to_u32()
+        assert brute.mythical_damage_mult_bps == BRUTE_MYTHICAL_MULT_BPS
+
+        if lv > 1 {
+            let prev_l = (lv - 1).to_u8()
+            for u_idx in 0..7 {
+                let uk = unit_from_idx(u_idx)
+                let cur = unit_def(uk, l)
+                let prev = unit_def(uk, prev_l)
+                assert cur.hp > prev.hp
+                assert cur.dps > prev.dps
+            }
+        }
+    }
+}

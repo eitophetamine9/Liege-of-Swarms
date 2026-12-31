@@ -7,12 +7,17 @@ export interface WasmExports {
   liege_max_core_level: () => number;
   liege_defense_effective_dps: (defenseCode: number, level: number, unitCode: number) => number;
   liege_catalog_json: (outPtr: number, outLen: number) => number;
+  liege_campaigns_json: (outPtr: number, outLen: number) => number;
   liege_starter_village_json: (createdAtSecs: bigint, outPtr: number, outLen: number) => number;
   liege_bench_buffs_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_unit_stats_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_advance_village_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_place_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_start_upgrade_auto_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_start_awakening_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_toggle_orb_mode_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_claim_campaign_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_simulate_raid_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
 }
 
@@ -51,6 +56,23 @@ export interface PlacedTrapPayload {
 export interface UpgradeOrderPayload {
   builder_id: number;
   building_id: number;
+  target_level: number;
+  started_at_secs: number;
+  duration_secs: number;
+}
+
+export interface UnitLevelsPayload {
+  heretics: number;
+  sharpshooter: number;
+  crusader: number;
+  cavalry_knights: number;
+  brutes: number;
+  gryphon: number;
+  wyrm: number;
+}
+
+export interface ResearchOrderPayload {
+  unit: string;
   target_level: number;
   started_at_secs: number;
   duration_secs: number;
@@ -130,11 +152,52 @@ export interface VillageStatePayload {
   traps: PlacedTrapPayload[];
   upgrades: UpgradeOrderPayload[];
   bench: BenchSlotInput[];
+  unit_levels: UnitLevelsPayload;
+  active_research: ResearchOrderPayload | null;
+  campaign_stars: number[];
 }
 
 export interface AdvanceVillagePayload {
   elapsed_secs: number;
   village: VillageStatePayload;
+}
+
+export interface CampaignStagePayload {
+  id: number;
+  name: string;
+  subtitle: string;
+  strategy_hint: string;
+  recommended_core: number;
+  reward_gold: number;
+  reward_elixir: number;
+  village: VillageStatePayload;
+}
+
+export interface CampaignClaimResultPayload {
+  gold_awarded: number;
+  elixir_awarded: number;
+  best_stars: number;
+  village: VillageStatePayload;
+}
+
+export interface EffectiveUnitStatPayload {
+  kind: string;
+  level: number;
+  is_airborne: boolean;
+  housing_space: number;
+  base_hp: number;
+  buffed_hp: number;
+  base_dps: number;
+  buffed_dps: number;
+  awakening_elixir_cost: number;
+  awakening_secs: number;
+  can_awaken_next: boolean;
+}
+
+export interface UnitStatsReportPayload {
+  chamber_level: number;
+  bench_buffs: BenchBuffsResult;
+  units: EffectiveUnitStatPayload[];
 }
 
 export interface UnitDeployPayload {
@@ -333,6 +396,11 @@ export class LiegeCoreWasm {
     return JSON.parse(raw) as CoreCatalogPayload;
   }
 
+  campaigns(): CampaignStagePayload[] {
+    const raw = this.readJsonOut(131072, (outPtr, cap) => this.exports.liege_campaigns_json(outPtr, cap));
+    return JSON.parse(raw) as CampaignStagePayload[];
+  }
+
   starterVillage(createdAtSecs: number): VillageStatePayload {
     const raw = this.readJsonOut(32768, (outPtr, cap) =>
       this.exports.liege_starter_village_json(LiegeCoreWasm.toU64BigInt(createdAtSecs), outPtr, cap)
@@ -345,6 +413,13 @@ export class LiegeCoreWasm {
       this.exports.liege_bench_buffs_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as BenchBuffsResult;
+  }
+
+  unitStats(village: VillageStatePayload): UnitStatsReportPayload {
+    const raw = this.callJsonInOut(village, 16384, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_unit_stats_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as UnitStatsReportPayload;
   }
 
   advanceVillage(nowSecs: number, village: VillageStatePayload): AdvanceVillagePayload {
@@ -361,12 +436,19 @@ export class LiegeCoreWasm {
     return JSON.parse(raw) as VillageStatePayload;
   }
 
-  startUpgrade(nowSecs: number, village: VillageStatePayload, builderId: number, buildingId: number, durationSecs: number): VillageStatePayload {
+  startUpgradeAuto(nowSecs: number, village: VillageStatePayload, builderId: number, buildingId: number): VillageStatePayload {
     const raw = this.callJsonInOut(
-      { village, builder_id: builderId, building_id: buildingId, duration_secs: durationSecs },
+      { village, builder_id: builderId, building_id: buildingId },
       65536,
       (inPtr, inLen, outPtr, cap) =>
-        this.exports.liege_start_upgrade_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
+        this.exports.liege_start_upgrade_auto_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  startAwakening(nowSecs: number, village: VillageStatePayload, unit: string): VillageStatePayload {
+    const raw = this.callJsonInOut({ village, unit }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_start_awakening_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
   }
@@ -376,6 +458,13 @@ export class LiegeCoreWasm {
       this.exports.liege_toggle_orb_mode_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  claimCampaign(village: VillageStatePayload, stageId: number, stars: number): CampaignClaimResultPayload {
+    const raw = this.callJsonInOut({ village, stage_id: stageId, stars }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_claim_campaign_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as CampaignClaimResultPayload;
   }
 
   simulateRaid(plan: RaidPlanPayload): RaidReplayPayload {

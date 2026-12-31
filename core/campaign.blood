@@ -1,0 +1,285 @@
+namespace liege_core
+
+pub const CAMPAIGN_COUNT: u8 = 7
+
+@derive(Eq, std.Json)
+pub struct CampaignStage {
+    pub id: u8
+    pub name: str
+    pub subtitle: str
+    pub strategy_hint: str
+    pub recommended_core: u8
+    pub reward_gold: u64
+    pub reward_elixir: u64
+    pub village: VillageState
+}
+
+@derive(Eq, std.Json)
+pub struct CampaignClaimResult {
+    pub gold_awarded: u64
+    pub elixir_awarded: u64
+    pub best_stars: u8
+    pub village: VillageState
+}
+
+priv fn make_wall_line(mut out: Vec<PlacedBuilding>, start_id: u32, x0: u32, y0: u32, dx: u32, dy: u32, count: u32, lv: u8) -> u32 {
+    let next_id = start_id
+    for i in 0..count {
+        out.push(PlacedBuilding {
+            id: next_id,
+            kind: .Wall,
+            level: lv,
+            pos: GridPos { x: x0 + dx * i, y: y0 + dy * i },
+            footprint: Footprint { w: 1, h: 1 },
+            orb_mode: .SingleRamping
+        })
+        next_id += 1
+    }
+    next_id
+}
+
+priv fn make_campaign_village(core_lv: u8, move buildings: Vec<PlacedBuilding>, move traps: Vec<PlacedTrap>) -> VillageState {
+    VillageState {
+        core_level: core_lv,
+        builder_count: core_tier_spec(core_lv).max_builders,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings,
+        traps,
+        upgrades: [],
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(7, 0)
+    }
+}
+
+pub fn campaign_stage(stage_id: u8) -> CampaignStage {
+    let sid = if stage_id < 1 { 1 } else if stage_id > CAMPAIGN_COUNT { CAMPAIGN_COUNT } else { stage_id }
+    match sid {
+        1 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 1, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .Ballista }, level: 1, pos: GridPos { x: 15, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .SharpshooterTower }, level: 1, pos: GridPos { x: 22, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let _ = make_wall_line(mut b, 10, 17, 17, 1, 0, 5, 1)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 19, y: 22 } }
+            ]
+            CampaignStage {
+                id: 1,
+                name: "Outpost of Thorns",
+                subtitle: "Core 1 Frontier Camp",
+                strategy_hint: "Flank around the north wall with Heretics and Sharpshooters, or tank the Ballista with a Crusader.",
+                recommended_core: 1,
+                reward_gold: 600,
+                reward_elixir: 600,
+                village: make_campaign_village(1, move b, move t)
+            }
+        }
+        2 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 2, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .RocketeersExperiment }, level: 2, pos: GridPos { x: 18, y: 14 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .Ballista }, level: 2, pos: GridPos { x: 14, y: 19 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .SharpshooterTower }, level: 2, pos: GridPos { x: 23, y: 19 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let nid = make_wall_line(mut b, 10, 14, 13, 1, 0, 11, 2)
+            let _ = make_wall_line(mut b, nid, 14, 22, 1, 0, 11, 2)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .Landmines, level: 2, pos: GridPos { x: 19, y: 12 } },
+                PlacedTrap { id: 102, kind: .PoisonousVines, level: 2, pos: GridPos { x: 19, y: 23 } }
+            ]
+            CampaignStage {
+                id: 2,
+                name: "Wallbreaker's Gate",
+                subtitle: "Core 2 Mortar Corridor",
+                strategy_hint: "Charge Cavalry Knights straight through the walls to slip inside the Rocketeer's minimum range dead zone.",
+                recommended_core: 2,
+                reward_gold: 1000,
+                reward_elixir: 1000,
+                village: make_campaign_village(2, move b, move t)
+            }
+        }
+        3 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 3, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .AntiAirArtillery }, level: 3, pos: GridPos { x: 14, y: 17 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .AntiAirArtillery }, level: 3, pos: GridPos { x: 22, y: 17 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .SharpshooterTower }, level: 3, pos: GridPos { x: 18, y: 22 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 5, kind: .Defense { kind: .Ballista }, level: 3, pos: GridPos { x: 18, y: 14 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let _ = make_wall_line(mut b, 10, 13, 16, 0, 1, 6, 3)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .Cloud, level: 3, pos: GridPos { x: 16, y: 15 } },
+                PlacedTrap { id: 102, kind: .Cloud, level: 3, pos: GridPos { x: 22, y: 15 } }
+            ]
+            CampaignStage {
+                id: 3,
+                name: "Skyguard Bastion",
+                subtitle: "Core 3 Anti-Air Battery",
+                strategy_hint: "Dual Anti-Air Artillery punish unprotected flyers. Lead with Crusaders or Brutes on the ground, or soak with Euphenia.",
+                recommended_core: 3,
+                reward_gold: 1600,
+                reward_elixir: 1600,
+                village: make_campaign_village(3, move b, move t)
+            }
+        }
+        4 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 4, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .MythicalThorns }, level: 4, pos: GridPos { x: 15, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .MythicalThorns }, level: 4, pos: GridPos { x: 22, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .RocketeersExperiment }, level: 4, pos: GridPos { x: 18, y: 22 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 5, kind: .Defense { kind: .Ballista }, level: 4, pos: GridPos { x: 18, y: 14 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let nid = make_wall_line(mut b, 10, 14, 17, 0, 1, 5, 4)
+            let _ = make_wall_line(mut b, nid, 25, 17, 0, 1, 5, 4)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .PoisonousVines, level: 4, pos: GridPos { x: 16, y: 21 } },
+                PlacedTrap { id: 102, kind: .PoisonousVines, level: 4, pos: GridPos { x: 22, y: 21 } },
+                PlacedTrap { id: 103, kind: .Landmines, level: 4, pos: GridPos { x: 19, y: 16 } }
+            ]
+            CampaignStage {
+                id: 4,
+                name: "Briar Hollow",
+                subtitle: "Core 4 Hidden Mythical Ambush",
+                strategy_hint: "Hidden Mythical Thorns shred Brutes at 1.75x damage. Probe with Heretics and heal through Poisonous Vines using Totem of Endurance.",
+                recommended_core: 4,
+                reward_gold: 2400,
+                reward_elixir: 2400,
+                village: make_campaign_village(4, move b, move t)
+            }
+        }
+        5 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 5, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .MysticalElvesWatchtower }, level: 5, pos: GridPos { x: 14, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .WrathfulOrb }, level: 5, pos: GridPos { x: 22, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .MultiTarget },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .AntiAirArtillery }, level: 5, pos: GridPos { x: 18, y: 13 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 5, kind: .Defense { kind: .SharpshooterTower }, level: 5, pos: GridPos { x: 18, y: 23 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let nid = make_wall_line(mut b, 10, 13, 17, 1, 0, 13, 5)
+            let _ = make_wall_line(mut b, nid, 13, 22, 1, 0, 13, 5)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .AngryCloud, level: 5, pos: GridPos { x: 16, y: 14 } },
+                PlacedTrap { id: 102, kind: .Landmines, level: 5, pos: GridPos { x: 21, y: 23 } }
+            ]
+            CampaignStage {
+                id: 5,
+                name: "Spire of the Elven Watch",
+                subtitle: "Core 5 Long-Range Killzone",
+                strategy_hint: "The Elven Watchtower covers 14 tiles. Cloak ranged squads with Totem of Mist or dive with Immortality and Count Raatid.",
+                recommended_core: 5,
+                reward_gold: 3500,
+                reward_elixir: 3500,
+                village: make_campaign_village(5, move b, move t)
+            }
+        }
+        6 => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 6, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .WrathfulOrb }, level: 6, pos: GridPos { x: 15, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .WrathfulOrb }, level: 6, pos: GridPos { x: 22, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .MultiTarget },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .RocketeersExperiment }, level: 6, pos: GridPos { x: 18, y: 14 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 5, kind: .Defense { kind: .AntiAirArtillery }, level: 6, pos: GridPos { x: 18, y: 22 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 6, kind: .Defense { kind: .MythicalThorns }, level: 6, pos: GridPos { x: 15, y: 22 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let nid = make_wall_line(mut b, 10, 14, 17, 1, 0, 11, 6)
+            let _ = make_wall_line(mut b, nid, 14, 21, 1, 0, 11, 6)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .AngryCloud, level: 6, pos: GridPos { x: 22, y: 16 } },
+                PlacedTrap { id: 102, kind: .PoisonousVines, level: 6, pos: GridPos { x: 19, y: 26 } },
+                PlacedTrap { id: 103, kind: .Landmines, level: 6, pos: GridPos { x: 14, y: 19 } }
+            ]
+            CampaignStage {
+                id: 6,
+                name: "Crucible of the Wrathful Orb",
+                subtitle: "Core 6 Dual-Orb Citadel",
+                strategy_hint: "Use Midas to stun the Single-Ramping Wrathful Orb before its beam hits 3x, and direct Crusaders with Totem of Focus.",
+                recommended_core: 6,
+                reward_gold: 5000,
+                reward_elixir: 5000,
+                village: make_campaign_village(6, move b, move t)
+            }
+        }
+        _ => {
+            let b: Vec<PlacedBuilding> = [
+                PlacedBuilding { id: 1, kind: .Core, level: 7, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 2, kind: .Defense { kind: .MysticalElvesWatchtower }, level: 7, pos: GridPos { x: 14, y: 17 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 3, kind: .Defense { kind: .WrathfulOrb }, level: 7, pos: GridPos { x: 22, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 4, kind: .Defense { kind: .WrathfulOrb }, level: 7, pos: GridPos { x: 18, y: 14 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .MultiTarget },
+                PlacedBuilding { id: 5, kind: .Defense { kind: .RocketeersExperiment }, level: 7, pos: GridPos { x: 18, y: 22 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 6, kind: .Defense { kind: .AntiAirArtillery }, level: 7, pos: GridPos { x: 14, y: 22 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 7, kind: .Defense { kind: .MythicalThorns }, level: 7, pos: GridPos { x: 22, y: 14 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 8, kind: .Defense { kind: .Ballista }, level: 7, pos: GridPos { x: 22, y: 22 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+                PlacedBuilding { id: 9, kind: .Defense { kind: .SharpshooterTower }, level: 7, pos: GridPos { x: 14, y: 14 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+            ]
+            let n1 = make_wall_line(mut b, 20, 13, 13, 1, 0, 13, 7)
+            let n2 = make_wall_line(mut b, n1, 13, 25, 1, 0, 13, 7)
+            let n3 = make_wall_line(mut b, n2, 13, 14, 0, 1, 11, 7)
+            let _ = make_wall_line(mut b, n3, 25, 14, 0, 1, 11, 7)
+            let t: Vec<PlacedTrap> = [
+                PlacedTrap { id: 101, kind: .Landmines, level: 7, pos: GridPos { x: 19, y: 12 } },
+                PlacedTrap { id: 102, kind: .PoisonousVines, level: 7, pos: GridPos { x: 19, y: 26 } },
+                PlacedTrap { id: 103, kind: .Cloud, level: 7, pos: GridPos { x: 12, y: 19 } },
+                PlacedTrap { id: 104, kind: .AngryCloud, level: 7, pos: GridPos { x: 26, y: 19 } }
+            ]
+            CampaignStage {
+                id: 7,
+                name: "Citadel of the Swarm Liege",
+                subtitle: "Core 7 Grand Fortress",
+                strategy_hint: "Awaken units in the Awakening Chamber, fill all 4 Bench slots, and combine Totems with a maxed Transcendent to conquer all 7 defense types.",
+                recommended_core: 7,
+                reward_gold: 8000,
+                reward_elixir: 8000,
+                village: make_campaign_village(7, move b, move t)
+            }
+        }
+    }
+}
+
+pub fn all_campaign_stages() -> Vec<CampaignStage> {
+    let stages: Vec<CampaignStage> = []
+    for id in 1..=CAMPAIGN_COUNT {
+        stages.push(campaign_stage(id))
+    }
+    stages
+}
+
+pub fn claim_campaign_stars(mut player: VillageState, stage_id: u8, earned_stars: u8) -> (u64, u64, u8) fails { VillageError } {
+    if stage_id < 1 || stage_id > CAMPAIGN_COUNT {
+        fail .InvalidCampaignStage
+    }
+    let idx = (stage_id - 1).to_u64()
+    while player.campaign_stars.len() < CAMPAIGN_COUNT.to_u64() {
+        player.campaign_stars.push(0)
+    }
+    let clamped = if earned_stars > 3 { 3 } else { earned_stars }
+    let prev = player.campaign_stars[idx]
+    let stage = campaign_stage(stage_id)
+    let gold_gain: u64 = 0
+    let elixir_gain: u64 = 0
+    if clamped > prev {
+        let delta = (clamped - prev).to_u64()
+        gold_gain = (stage.reward_gold * delta) / 3
+        elixir_gain = (stage.reward_elixir * delta) / 3
+        player.campaign_stars[idx] = clamped
+    } else if clamped > 0 {
+        gold_gain = (stage.reward_gold * clamped.to_u64()) / 15
+        elixir_gain = (stage.reward_elixir * clamped.to_u64()) / 15
+    }
+    if player.gold <= std.u64.MAX - gold_gain {
+        player.gold += gold_gain
+    } else {
+        player.gold = std.u64.MAX
+    }
+    if player.elixir <= std.u64.MAX - elixir_gain {
+        player.elixir += elixir_gain
+    } else {
+        player.elixir = std.u64.MAX
+    }
+    (gold_gain, elixir_gain, player.campaign_stars[idx])
+}

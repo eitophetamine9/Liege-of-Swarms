@@ -15,6 +15,7 @@ const OFFENSE_KEYS: Record<string, string> = {
   Hub: "offense.hub",
   TranscendentShrine: "offense.transcendent_shrine",
   TotemForge: "offense.totem_forge",
+  AwakeningChamber: "offense.awakening_chamber",
 };
 
 const TRAP_KEYS: Record<string, string> = {
@@ -64,6 +65,7 @@ export const DISPLAY_LABELS: Record<string, string> = {
   Hub: "Hub",
   TranscendentShrine: "Transcendent Shrine",
   TotemForge: "Totem Forge",
+  AwakeningChamber: "Awakening Chamber",
   Landmines: "Landmines",
   PoisonousVines: "Poisonous Vines",
   Cloud: "Cloud",
