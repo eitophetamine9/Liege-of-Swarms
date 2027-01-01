@@ -1,5 +1,6 @@
 # Liege of Swarms
 
+[![Live Demo on Vercel](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://liege-of-swarms.vercel.app)
 [![Blood](https://img.shields.io/badge/Blood-0.0.28-9B1B30?style=for-the-badge)](https://github.com/anomalyco/blood)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0?style=for-the-badge&logo=webassembly&logoColor=white)](https://webassembly.org)
 [![LLVM](https://img.shields.io/badge/LLVM%20%2F%20Clang-262D3A?style=for-the-badge&logo=llvm&logoColor=white)](https://llvm.org)
@@ -8,6 +9,8 @@
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![Python 3](https://img.shields.io/badge/Python%203-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
 [![OpenGameArt CC0 Audio](https://img.shields.io/badge/SFX-OpenGameArt%20CC0-3E9148?style=for-the-badge)](https://opengameart.org)
+
+Play live at **[liege-of-swarms.vercel.app](https://liege-of-swarms.vercel.app)**.
 
 A fair, free-to-play, zero-microtransaction base-building and raid simulation web app inspired by Clash of Clans. Progression is deterministic and stored locally in the browser (`localStorage` with base64 JSON export/import), with no account logins, no backend database, and no pay-to-win speedups.
 
@@ -21,7 +24,7 @@ A fair, free-to-play, zero-microtransaction base-building and raid simulation we
 
 ## Features
 
-- **Classic Clash-Inspired Contextual UI & Fantasy Typography:** Full-bleed edge-to-edge 2.5D isometric village canvas paired with `Cinzel Decorative`, `Cinzel`, `Marcellus`, and `Exo 2` typography and clean floating corner HUD overlays (Core/Builders/Capacity, Gold/Elixir, Runic Milestones, Attack, Shop, SFX, Save). Management screens (`Awakening Chamber`, `Army Capacity & Bench`, `Transcendent Shrine`, `Totem Forge`, `Core Tiers`, and `Building Info`) remain hidden until their specific building is clicked.
+- **Classic Clash-Inspired Contextual UI & Unified Fantasy Typography:** Full-bleed edge-to-edge 2.5D isometric village canvas paired with a single unified fantasy serif font (`Alegreya` with lining tabular numerals), custom Liege of Swarms heraldic emblem & multi-size favicons, and clean floating corner HUD overlays (Core/Builders/Capacity, Gold/Elixir, Runic Milestones, Attack, Shop, SFX, Save). Management screens (`Awakening Chamber`, `Army Capacity & Bench`, `Transcendent Shrine`, `Totem Forge`, `Core Tiers`, and `Building Info`) remain hidden until their specific building is clicked.
 - **Blood-Driven Progression, Paid Construction & 2-Day Max Timers (Core 1-7):** No free builds: every structure has Gold/Elixir build costs, per-Core unlock levels and max counts, and builder construction timers (Stone Walls build instantly for Gold; timed structures construct from level 0 to 1 with scaffolding visuals). All build, upgrade, and awakening timers scale fairly up to a verified 48-hour (2-day) hard cap at Core 7 via `elapsed = now - last_saved_timestamp` with zero gem speedups.
 - **Army Capacity Limits & Core 4+ Transcendents:** Blood core computes and strictly enforces total Army Capacity (Crystal Core base + completed Hub bonuses), Totem Capacity, spaced-out Unit unlocks (Core 1 through Core 6), and Transcendent unlocks starting at Core 4 (`Krypton` C4, `Euphenia` C5, `Midas` C6, `Count Raatid` C7) with strictly 1 Transcendent per battle.
 - **Awakening Chamber (Unit Laboratory):** Dedicated research building (unlocked at Core 2) that levels up unlocked Units (`1..=7`, capped by Awakening Chamber and Core level) in a single-slot research queue running independently from builders, automatically updating Bench and Raid stats on completion.
