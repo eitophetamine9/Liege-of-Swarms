@@ -554,8 +554,8 @@ def make_training_center() -> list[list[str]]:
 
 def make_hub() -> list[list[str]]:
     g = blank(64, 68)
-    fill_diamond(g, 32, 54, 28, 14, "h")
-    iso_prism(g, 32, 51, 26, 13, 6, "L", "S", "D")
+    fill_diamond(g, 32, 53, 28, 14, "h")
+    iso_prism(g, 32, 50, 26, 13, 6, "L", "S", "D")
     fill_diamond(g, 32, 44, 20, 10, "p")
     fill_diamond(g, 32, 44, 10, 5, "D")
     fill_ellipse(g, 32, 41, 7, 5, "k")
@@ -730,7 +730,7 @@ def make_cavalry() -> list[list[str]]:
     fill_rect(g, 10, 4, 8, 10, "I")
     fill_rect(g, 11, 4, 6, 5, "J")
     fill_rect(g, 12, 2, 4, 3, "Y")
-    draw_line(g, 15, 11, 28, 3, "J", 2)
+    draw_line(g, 15, 11, 27, 3, "J", 2)
     fill_poly(g, [(22, 7), (26, 9), (21, 10)], "R")
     add_outline(g)
     return g
