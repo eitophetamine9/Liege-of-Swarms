@@ -5,6 +5,7 @@ pub enum BuildingKind {
     Core
     Defense { kind: DefenseKind }
     Offense { kind: OffenseBuildingKind }
+    Storage { kind: StorageKind }
     Wall
 }
 
@@ -191,6 +192,21 @@ pub fn building_upgrade_cost(kind: BuildingKind, current_level: u8) -> UpgradeCo
                 duration_secs: off.upgrade_secs
             }
         }
+        .Storage { kind: s_kind } => {
+            let st = storage_building_def(s_kind, cur)
+            match s_kind {
+                .TokenVault => UpgradeCost {
+                    gold: 0,
+                    elixir: 180 * mult,
+                    duration_secs: st.upgrade_secs
+                }
+                .EssenceVessel => UpgradeCost {
+                    gold: 180 * mult,
+                    elixir: 0,
+                    duration_secs: st.upgrade_secs
+                }
+            }
+        }
         .Wall => {
             UpgradeCost {
                 gold: 80 * mult,
@@ -210,6 +226,37 @@ pub fn total_army_capacity(state: VillageState) -> u32 {
         }
     }
     cap
+}
+
+pub fn max_token_storage(state: VillageState) -> u64 {
+    let total = core_tier_spec(state.core_level).base_storage
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Storage { kind: .TokenVault } && b.level >= 1 {
+            total = saturating_add_u64(total, storage_building_def(.TokenVault, b.level).storage_capacity)
+        }
+    }
+    total
+}
+
+pub fn max_essence_storage(state: VillageState) -> u64 {
+    let total = core_tier_spec(state.core_level).base_storage
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Storage { kind: .EssenceVessel } && b.level >= 1 {
+            total = saturating_add_u64(total, storage_building_def(.EssenceVessel, b.level).storage_capacity)
+        }
+    }
+    total
+}
+
+pub fn add_capped_resource(current: u64, gain: u64, cap: u64) -> (u64, u64) {
+    if current >= cap || gain == 0 {
+        return (current, 0)
+    }
+    let headroom = cap - current
+    let awarded = if gain > headroom { headroom } else { gain }
+    (current + awarded, awarded)
 }
 
 pub fn count_buildings_of_kind(state: VillageState, kind: BuildingKind) -> u32 {
@@ -753,8 +800,13 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
     }
     let tier = core_tier_spec(state.core_level)
     if elapsed > 0 {
-        state.gold = saturating_add_u64(state.gold, safe_rate_gain(tier.gold_per_hour, elapsed))
-        state.elixir = saturating_add_u64(state.elixir, safe_rate_gain(tier.elixir_per_hour, elapsed))
+        let g_gain = safe_rate_gain(tier.gold_per_hour, elapsed)
+        let e_gain = safe_rate_gain(tier.elixir_per_hour, elapsed)
+        state.gold = add_capped_resource(state.gold, g_gain, max_token_storage(state)).0
+        state.elixir = add_capped_resource(state.elixir, e_gain, max_essence_storage(state)).0
+    }
+    while state.campaign_stars.len() < CAMPAIGN_COUNT.to_u64() {
+        state.campaign_stars.push(0)
     }
     let remaining: Vec<UpgradeOrder> = []
     for i in 0..state.upgrades.len() {
@@ -904,8 +956,8 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
     VillageState {
         core_level: 1,
         builder_count: 2,
-        gold: 1200,
-        elixir: 1200,
+        gold: 1_000,
+        elixir: 1_000,
         last_saved_timestamp: created_at_secs,
         buildings,
         traps,
@@ -913,7 +965,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0)
     }
 }
 

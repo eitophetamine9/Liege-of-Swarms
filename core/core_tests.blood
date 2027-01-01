@@ -12,8 +12,8 @@ test "offline_upgrade_completion_with_mock_clock" {
         assert e1 == 120
         assert v.core_level == 1
         assert v.upgrades.len() == 1
-        assert v.gold == 1220
-        assert v.elixir == 1220
+        assert v.gold == 1020
+        assert v.elixir == 1020
 
         MockClockControl.advance_secs(180)
         let e2 = advance_offline_progression(mut v)
@@ -222,7 +222,7 @@ test "overflow_safe_offline_and_bounds_checks" {
         })
         let elapsed = advance_offline_progression(mut v)
         assert elapsed == std.u64.MAX
-        assert v.gold == std.u64.MAX
+        assert v.gold == std.u64.MAX - 10
         assert v.upgrades.len() == 1
         assert v.core_level == 1
     }
@@ -305,15 +305,18 @@ test "awakening_chamber_research_and_timed_building_upgrades" {
 
 test "singleplayer_campaigns_valid_and_claim_rewards" {
     let stages = all_campaign_stages()
-    assert stages.len() == 7
+    assert stages.len() == 12
     for i in 0..stages.len() {
         let st = stages[i]
         assert st.id == (i + 1).to_u8()
         assert has_valid_upgrade_invariants(st.village)
         assert st.village.core_level == st.recommended_core
+        assert st.village.campaign_stars.len() == 12
     }
 
     let player = new_starter_village(100)
+    assert max_token_storage(player) == 1_500
+    assert max_essence_storage(player) == 1_500
     let start_gold = player.gold
     let c1 = claim_campaign_stars(mut player, 1, 2)?
     assert c1.0 == 400
@@ -321,12 +324,27 @@ test "singleplayer_campaigns_valid_and_claim_rewards" {
     assert player.gold == start_gold + 400
 
     let c2 = claim_campaign_stars(mut player, 1, 3)?
-    assert c2.0 == 200
+    assert c2.0 == 100
     assert c2.2 == 3
+    assert player.gold == 1_500
 
     let c3 = claim_campaign_stars(mut player, 1, 3)?
-    assert c3.0 == 120
+    assert c3.0 == 0
     assert c3.2 == 3
+    assert player.gold == 1_500
+
+    place_building(mut player, PlacedBuilding {
+        id: 80,
+        kind: .Storage { kind: .TokenVault },
+        level: 1,
+        pos: GridPos { x: 4, y: 4 },
+        footprint: Footprint { w: 2, h: 2 },
+        orb_mode: .SingleRamping
+    })?
+    assert max_token_storage(player) == 3_500
+    let c4 = claim_campaign_stars(mut player, 1, 3)?
+    assert c4.0 == 120
+    assert player.gold == 1_620
 }
 
 test "move_building_relocates_safely_and_rejects_collisions" {
@@ -353,8 +371,8 @@ test "paid_building_construction_limits_and_completion" {
     provide { MockClock(3000) } {
         let v = new_starter_village(3000)
         assert total_army_capacity(v) == 55
-        assert v.gold == 1200
-        assert v.elixir == 1200
+        assert v.gold == 1000
+        assert v.elixir == 1000
 
         let locked = try start_build_building(mut v, 0, PlacedBuilding {
             id: 200,
@@ -384,7 +402,7 @@ test "paid_building_construction_limits_and_completion" {
             footprint: Footprint { w: 1, h: 1 },
             orb_mode: .SingleRamping
         })?
-        assert v.gold == 1150
+        assert v.gold == 950
         assert v.upgrades.len() == 0
         let .Some(w_idx) = find_building_index(v, 202) else {
             assert false
@@ -400,7 +418,7 @@ test "paid_building_construction_limits_and_completion" {
             footprint: Footprint { w: 2, h: 2 },
             orb_mode: .SingleRamping
         })?
-        assert v.gold == 900
+        assert v.gold == 700
         assert v.upgrades.len() == 1
         assert v.upgrades[0].target_level == 1
         let .Some(b_idx) = find_building_index(v, 203) else {
@@ -432,19 +450,32 @@ test "paid_building_construction_limits_and_completion" {
     }
 }
 
-test "abi_v7_catalog_and_village_limits_report" {
-    assert liege_core_version() == 7
+test "abi_v8_catalog_and_village_limits_report" {
+    assert liege_core_version() == 8
     let cat = build_catalog()
-    assert cat.version == 7
-    assert cat.building_rules.len() == 14
+    assert cat.version == 8
+    assert cat.defenses.len() == 9
+    assert cat.storage_buildings.len() == 2
+    assert cat.building_rules.len() == 18
     assert cat.unit_unlocks.len() == 7
     assert cat.totem_unlocks.len() == 6
     assert cat.transcendent_unlocks.len() == 4
+    assert cat.core_tiers[0].base_storage == 1_500
+    assert cat.core_tiers[6].base_storage == 25_000
+
+    let brute_brazier_dps = liege_defense_effective_dps(7, 1, 4)
+    assert brute_brazier_dps == defense_def(.BrimstoneBrazier, 1, .SingleRamping).dps
+    let frost_base = defense_def(.FrostObelisk, 1, .SingleRamping).dps
+    let brute_frost_dps = liege_defense_effective_dps(8, 1, 4)
+    assert brute_frost_dps == (frost_base * BRUTE_MYTHICAL_MULT_BPS) / BPS_BASE
+    assert liege_defense_effective_dps(8, 1, 0) == frost_base
 
     let v1 = new_starter_village(0)
     let lim1 = build_village_limits_report(v1)
     assert lim1.army_capacity == 55
     assert lim1.totem_capacity == 1
+    assert lim1.max_gold == 1_500
+    assert lim1.max_elixir == 1_500
     assert lim1.unlocked_units.len() == 2
     assert lim1.unlocked_totems.len() == 1
     assert lim1.unlocked_transcendents.len() == 0
@@ -454,6 +485,8 @@ test "abi_v7_catalog_and_village_limits_report" {
     let lim4 = build_village_limits_report(v4)
     assert lim4.army_capacity == 130
     assert lim4.totem_capacity == 4
+    assert lim4.max_gold == 8_000
+    assert lim4.max_elixir == 8_000
     assert lim4.unlocked_units.len() == 5
     assert lim4.unlocked_totems.len() == 4
     assert lim4.unlocked_transcendents.len() == 1
@@ -462,6 +495,8 @@ test "abi_v7_catalog_and_village_limits_report" {
     let v7 = v1.clone()
     v7.core_level = 7
     let lim7 = build_village_limits_report(v7)
+    assert lim7.max_gold == 25_000
+    assert lim7.max_elixir == 25_000
     assert lim7.unlocked_units.len() == 7
     assert lim7.unlocked_totems.len() == 6
     assert lim7.unlocked_transcendents.len() == 4
@@ -677,5 +712,66 @@ test "apply_layout_rearranges_village_and_validates_errors" {
 
         let bad_json = std.bytes.of_str("{bad")
         assert liege_apply_layout_json(bad_json, mut out_buf) == -1
+    }
+}
+
+test "storage_buildings_caps_and_legacy_migration" {
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        assert v.gold == 1_000
+        assert v.elixir == 1_000
+        assert max_token_storage(v) == 1_500
+        assert max_essence_storage(v) == 1_500
+
+        MockClockControl.advance_secs(7200)
+        let _ = advance_offline_progression(mut v)
+        assert v.gold == 1_500
+        assert v.elixir == 1_500
+
+        start_build_building(mut v, 0, PlacedBuilding {
+            id: 50,
+            kind: .Storage { kind: .TokenVault },
+            level: 0,
+            pos: GridPos { x: 4, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        assert v.elixir == 1_350
+        assert max_token_storage(v) == 1_500
+
+        start_build_building(mut v, 1, PlacedBuilding {
+            id: 51,
+            kind: .Storage { kind: .EssenceVessel },
+            level: 0,
+            pos: GridPos { x: 8, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        assert v.gold == 1_350
+        assert max_essence_storage(v) == 1_500
+
+        MockClockControl.advance_secs(15)
+        let _ = advance_offline_progression(mut v)
+        assert max_token_storage(v) == 3_500
+        assert max_essence_storage(v) == 3_500
+
+        let legacy = new_starter_village(2000)
+        legacy.gold = 9_999
+        legacy.elixir = 8_888
+        legacy.campaign_stars = Vec.filled<u8>(7, 1)
+        MockClockControl.set_secs(5600)
+        let _ = advance_offline_progression(mut legacy)
+        assert legacy.gold == 9_999
+        assert legacy.elixir == 8_888
+        assert legacy.campaign_stars.len() == 12
+        assert legacy.campaign_stars[0] == 1
+        assert legacy.campaign_stars[11] == 0
+
+        let cl = claim_campaign_stars(mut legacy, 8, 3)?
+        assert cl.0 == 0
+        assert cl.1 == 0
+        assert cl.2 == 3
+        assert legacy.gold == 9_999
+        assert legacy.elixir == 8_888
     }
 }

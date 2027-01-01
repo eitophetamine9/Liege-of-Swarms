@@ -8,6 +8,8 @@ const DEFENSE_KEYS: Record<string, string> = {
   MythicalThorns: "defense.mythical_thorns",
   MysticalElvesWatchtower: "defense.mystical_elves_watchtower",
   WrathfulOrb: "defense.wrathful_orb",
+  BrimstoneBrazier: "defense.brimstone_brazier",
+  FrostObelisk: "defense.frost_obelisk",
 };
 
 const OFFENSE_KEYS: Record<string, string> = {
@@ -16,6 +18,19 @@ const OFFENSE_KEYS: Record<string, string> = {
   TranscendentShrine: "offense.transcendent_shrine",
   TotemForge: "offense.totem_forge",
   AwakeningChamber: "offense.awakening_chamber",
+};
+
+const STORAGE_KEYS: Record<string, string> = {
+  TokenVault: "storage.token_vault",
+  EssenceVessel: "storage.essence_vessel",
+};
+
+export type HeraldMood = "idle" | "talk" | "excited";
+
+export const HERALD_PORTRAIT_KEYS: Record<HeraldMood, string> = {
+  idle: "portrait.herald.idle",
+  talk: "portrait.herald.talk",
+  excited: "portrait.herald.excited",
 };
 
 const TRAP_KEYS: Record<string, string> = {
@@ -61,6 +76,10 @@ export const DISPLAY_LABELS: Record<string, string> = {
   MythicalThorns: "Mythical Thorns",
   MysticalElvesWatchtower: "Mystical Elve's Watchtower",
   WrathfulOrb: "Wrathful Orb",
+  BrimstoneBrazier: "Brimstone Brazier",
+  FrostObelisk: "Frost Obelisk",
+  TokenVault: "Token Vault",
+  EssenceVessel: "Essence Vessel",
   TrainingCenter: "Training Center",
   Hub: "Hub",
   TranscendentShrine: "Transcendent Shrine",
@@ -97,6 +116,8 @@ export function spriteKeyForBuilding(kind: BuildingKindJson, level?: number): st
     base = "building.wall";
   } else if ("Defense" in kind) {
     base = DEFENSE_KEYS[kind.Defense.kind] ?? "defense.ballista";
+  } else if ("Storage" in kind) {
+    base = STORAGE_KEYS[kind.Storage.kind] ?? "storage.token_vault";
   } else {
     base = OFFENSE_KEYS[kind.Offense.kind] ?? "offense.training_center";
   }
@@ -116,7 +137,14 @@ export function buildingKindName(kind: BuildingKindJson): string {
   if ("Defense" in kind) {
     return kind.Defense.kind;
   }
+  if ("Storage" in kind) {
+    return kind.Storage.kind;
+  }
   return kind.Offense.kind;
+}
+
+export function spriteKeyForHeraldPortrait(mood: HeraldMood): string {
+  return HERALD_PORTRAIT_KEYS[mood];
 }
 
 export function spriteKeyForTrap(kind: string): string {

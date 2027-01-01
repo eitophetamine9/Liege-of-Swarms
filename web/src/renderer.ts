@@ -593,6 +593,56 @@ function drawBuildingGlow(
     } else if (dk === "MythicalThorns" || dk === "MysticalElvesWatchtower") {
       ctx.fillStyle = `rgba(123, 230, 237, ${(0.14 + pulse * 0.25).toFixed(2)})`;
       ctx.fillRect(Math.round(cx - 3), Math.round(cy - 3), 6, 6);
+    } else if (dk === "BrimstoneBrazier") {
+      const flicker = 0.5 + 0.5 * Math.sin(animTimeMs * 0.013 + b.id * 2.1);
+      const flameY = cy - spriteW * 0.28;
+      const r = Math.max(4, Math.round(spriteW * (0.14 + flicker * 0.06)));
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.22 + flicker * 0.34).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(cx), Math.round(flameY), r, Math.round(r * 0.85), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(253, 224, 71, ${(0.3 + flicker * 0.42).toFixed(2)})`;
+      const emberSz = Math.max(2, Math.round(3 * zoom));
+      const sparkLift = Math.round(((animTimeMs * 0.02 + b.id * 7) % 10) * zoom * 0.7);
+      const sparkDrift = Math.round(Math.sin(animTimeMs * 0.01 + b.id) * 3 * zoom);
+      ctx.fillRect(Math.round(cx + sparkDrift - emberSz / 2), Math.round(flameY - sparkLift - emberSz / 2), emberSz, emberSz);
+    } else if (dk === "FrostObelisk") {
+      const shimmer = 0.5 + 0.5 * Math.sin(animTimeMs * 0.007 + b.id * 1.9);
+      const apexY = cy - spriteW * 0.34;
+      const r = Math.max(4, Math.round(spriteW * (0.14 + shimmer * 0.05)));
+      ctx.fillStyle = `rgba(103, 232, 249, ${(0.2 + shimmer * 0.32).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(cx), Math.round(apexY), r, Math.round(r * 1.25), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(224, 242, 254, ${(0.35 + shimmer * 0.45).toFixed(2)})`;
+      const glint = Math.max(2, Math.round(3.2 * zoom));
+      ctx.fillRect(Math.round(cx - glint / 2), Math.round(apexY - glint / 2), glint, glint);
+    }
+  } else if (typeof b.kind === "object" && "Storage" in b.kind) {
+    const sk = b.kind.Storage.kind;
+    if (sk === "TokenVault") {
+      const glint = 0.5 + 0.5 * Math.sin(animTimeMs * 0.006 + b.id * 1.7);
+      const vaultY = cy - spriteW * 0.14;
+      const r = Math.max(4, Math.round(spriteW * (0.13 + glint * 0.04)));
+      ctx.fillStyle = `rgba(247, 214, 107, ${(0.14 + glint * 0.24).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(cx), Math.round(vaultY), r, Math.round(r * 0.72), 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (glint > 0.65) {
+        const star = Math.max(2, Math.round(2.8 * zoom));
+        ctx.fillStyle = `rgba(255, 243, 196, ${((glint - 0.65) * 2.4).toFixed(2)})`;
+        ctx.fillRect(Math.round(cx + spriteW * 0.12), Math.round(vaultY - spriteW * 0.08), star, star);
+      }
+    } else if (sk === "EssenceVessel") {
+      const orbY = cy - spriteW * 0.18;
+      const r = Math.max(4, Math.round(spriteW * (0.15 + pulse * 0.05)));
+      ctx.fillStyle = `rgba(217, 123, 247, ${(0.18 + pulse * 0.3).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(cx), Math.round(orbY), r, Math.round(r * 1.05), 0, 0, Math.PI * 2);
+      ctx.fill();
+      const coreSz = Math.max(2, Math.round(3 * zoom));
+      ctx.fillStyle = `rgba(245, 214, 255, ${(0.28 + pulse * 0.4).toFixed(2)})`;
+      ctx.fillRect(Math.round(cx - coreSz / 2), Math.round(orbY - coreSz / 2), coreSz, coreSz);
     }
   }
 }

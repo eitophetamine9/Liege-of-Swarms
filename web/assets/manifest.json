@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "perspective": "2.5d-isometric",
   "baseTilePixels": 16,
   "scaling": "nearest-neighbor",
@@ -210,6 +210,30 @@
       "category": "env",
       "width": 20,
       "height": 20,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "portrait.herald.idle": {
+      "path": "assets/sprites/portrait_herald_idle.png",
+      "category": "portrait",
+      "width": 48,
+      "height": 48,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "portrait.herald.talk": {
+      "path": "assets/sprites/portrait_herald_talk.png",
+      "category": "portrait",
+      "width": 48,
+      "height": 48,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "portrait.herald.excited": {
+      "path": "assets/sprites/portrait_herald_excited.png",
+      "category": "portrait",
+      "width": 48,
+      "height": 48,
       "tilesW": 1,
       "tilesH": 1
     },
@@ -789,6 +813,134 @@
       "tilesW": 2,
       "tilesH": 2
     },
+    "defense.brimstone_brazier": {
+      "path": "assets/sprites/defense_brimstone_brazier.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv1": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv1.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv2": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv2.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv3": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv3.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv4": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv4.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv5": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv5.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv6": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv6.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.brimstone_brazier.lv7": {
+      "path": "assets/sprites/defense_brimstone_brazier_lv7.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk": {
+      "path": "assets/sprites/defense_frost_obelisk.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv1": {
+      "path": "assets/sprites/defense_frost_obelisk_lv1.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv2": {
+      "path": "assets/sprites/defense_frost_obelisk_lv2.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv3": {
+      "path": "assets/sprites/defense_frost_obelisk_lv3.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv4": {
+      "path": "assets/sprites/defense_frost_obelisk_lv4.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv5": {
+      "path": "assets/sprites/defense_frost_obelisk_lv5.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv6": {
+      "path": "assets/sprites/defense_frost_obelisk_lv6.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.frost_obelisk.lv7": {
+      "path": "assets/sprites/defense_frost_obelisk_lv7.png",
+      "category": "defense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
     "offense.training_center": {
       "path": "assets/sprites/offense_training_center.png",
       "category": "offense",
@@ -1108,6 +1260,134 @@
       "height": 72,
       "tilesW": 3,
       "tilesH": 3
+    },
+    "storage.token_vault": {
+      "path": "assets/sprites/storage_token_vault.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv1": {
+      "path": "assets/sprites/storage_token_vault_lv1.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv2": {
+      "path": "assets/sprites/storage_token_vault_lv2.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv3": {
+      "path": "assets/sprites/storage_token_vault_lv3.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv4": {
+      "path": "assets/sprites/storage_token_vault_lv4.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv5": {
+      "path": "assets/sprites/storage_token_vault_lv5.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv6": {
+      "path": "assets/sprites/storage_token_vault_lv6.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.token_vault.lv7": {
+      "path": "assets/sprites/storage_token_vault_lv7.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel": {
+      "path": "assets/sprites/storage_essence_vessel.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv1": {
+      "path": "assets/sprites/storage_essence_vessel_lv1.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv2": {
+      "path": "assets/sprites/storage_essence_vessel_lv2.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv3": {
+      "path": "assets/sprites/storage_essence_vessel_lv3.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv4": {
+      "path": "assets/sprites/storage_essence_vessel_lv4.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv5": {
+      "path": "assets/sprites/storage_essence_vessel_lv5.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv6": {
+      "path": "assets/sprites/storage_essence_vessel_lv6.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "storage.essence_vessel.lv7": {
+      "path": "assets/sprites/storage_essence_vessel_lv7.png",
+      "category": "storage",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
     }
   }
 }
