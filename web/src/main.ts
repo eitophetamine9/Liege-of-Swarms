@@ -35,6 +35,7 @@ import {
   saveVillageLocal,
 } from "./storage.js";
 import {
+  EXPECTED_WASM_ABI,
   LiegeCoreWasm,
   type BuildingKindJson,
   type BuildingRuleSpecPayload,
@@ -163,13 +164,13 @@ function maxCountAtCore(rule: BuildingRuleSpecPayload, coreLevel: number): numbe
 
 function formatBuildCost(gold: number, elixir: number): string {
   if (gold > 0 && elixir > 0) {
-    return `${gold}G + ${elixir}E`;
+    return `${gold} Swarm Tokens + ${elixir} Swarm Essence`;
   }
   if (gold > 0) {
-    return `${gold} Gold`;
+    return `${gold} Swarm Tokens`;
   }
   if (elixir > 0) {
-    return `${elixir} Elixir`;
+    return `${elixir} Swarm Essence`;
   }
   return "Free";
 }
@@ -428,6 +429,7 @@ async function boot(): Promise<void> {
   const btnLayoutSave = document.getElementById("btn-layout-save") as HTMLButtonElement | null;
   const layoutActionBanner = document.getElementById("layout-action-banner");
   const layoutActionBannerText = document.getElementById("layout-action-banner-text");
+  const btnLayoutCancelAction = document.getElementById("btn-layout-cancel-action");
   const layoutSelectionDock = document.getElementById("layout-selection-dock");
   const layoutSelSprite = document.getElementById("layout-sel-sprite") as HTMLImageElement | null;
   const layoutSelTitle = document.getElementById("layout-sel-title");
@@ -513,8 +515,8 @@ async function boot(): Promise<void> {
   let campaigns: CampaignStagePayload[];
   try {
     [core, bundle, sfx] = await Promise.all([
-      LiegeCoreWasm.load("./wasm/liege_core.wasm"),
-      loadAssetBundle("./assets/manifest.json"),
+      LiegeCoreWasm.load(`./wasm/liege_core.wasm?v=${EXPECTED_WASM_ABI}`),
+      loadAssetBundle("./assets/manifest.json?v=5"),
       SoundManager.load("./assets/sfx/manifest.json"),
     ]);
     catalog = core.catalog();
@@ -590,6 +592,8 @@ async function boot(): Promise<void> {
   let layoutSelected: LayoutTarget | null = null;
   let layoutMoving: LayoutTarget | null = null;
   let layoutStashBrush: LayoutStashBrush | null = null;
+  let layoutDragCandidate: LayoutTarget | null = null;
+  let layoutDraggingTarget: LayoutTarget | null = null;
 
   let raidTargetCampaignId: number | null = null;
   let raidTrayCategory: RaidBrush["category"] = "unit";
@@ -670,7 +674,7 @@ async function boot(): Promise<void> {
     if (!canvas) {
       return;
     }
-    if (isDragging && dragMoved) {
+    if ((mode === "layout" && layoutDraggingTarget !== null) || (isDragging && dragMoved)) {
       canvas.style.cursor = "grabbing";
       return;
     }
@@ -682,9 +686,11 @@ async function boot(): Promise<void> {
       canvas.style.cursor = "crosshair";
       return;
     }
-    const isHoveringTarget =
-      (mode === "base" && hoveredBuildingId !== null) ||
-      (mode === "layout" && (hoveredBuildingId !== null || hoveredTrapId !== null));
+    if (mode === "layout" && (hoveredBuildingId !== null || hoveredTrapId !== null)) {
+      canvas.style.cursor = "grab";
+      return;
+    }
+    const isHoveringTarget = mode === "base" && hoveredBuildingId !== null;
     canvas.style.cursor = isHoveringTarget ? "pointer" : "grab";
   }
 
@@ -1080,7 +1086,7 @@ async function boot(): Promise<void> {
       const hasBuilder = isInstant || freeBuilderId(village) !== null;
       const canAfford = village.gold >= preview.gold && village.elixir >= preview.elixir;
       const canUp = b.level < maxForB && hasBuilder && canAfford;
-      const costStr = preview.gold > 0 ? `${preview.gold}G` : `${preview.elixir}E`;
+      const costStr = preview.gold > 0 ? `${preview.gold} Swarm Tokens` : `${preview.elixir} Swarm Essence`;
 
       const upBtn = document.createElement("button");
       upBtn.type = "button";
@@ -1359,7 +1365,8 @@ async function boot(): Promise<void> {
               statusLine.className = "font-num text-[11px] font-bold text-[#bfb4a3]";
               statusLine.textContent = "Max Built at current Core";
             } else if (!canAfford) {
-              statusLine.textContent = village.gold < rule.build_gold ? "Not enough Gold" : "Not enough Elixir";
+              statusLine.textContent =
+                village.gold < rule.build_gold ? "Not enough Swarm Tokens" : "Not enough Swarm Essence";
             } else {
               statusLine.textContent = "No free Builder";
             }
@@ -1442,7 +1449,7 @@ async function boot(): Promise<void> {
         bot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
         const loot = document.createElement("span");
         loot.className = "font-num text-xs font-bold text-[#fff2c2]";
-        loot.textContent = `Loot: ${st.reward_gold} Gold / ${st.reward_elixir} Elixir`;
+        loot.textContent = `Loot: ${st.reward_gold} Swarm Tokens / ${st.reward_elixir} Swarm Essence`;
 
         const attackBtn = document.createElement("button");
         attackBtn.type = "button";
@@ -1519,7 +1526,7 @@ async function boot(): Promise<void> {
               ? village.active_research
                 ? "BUSY"
                 : "UPGRADE LAB"
-              : `${u.awakening_elixir_cost}E / ${formatDuration(u.awakening_secs)}`;
+              : `${u.awakening_elixir_cost} Swarm Essence / ${formatDuration(u.awakening_secs)}`;
         btn.addEventListener("click", () => {
           try {
             village = core.startAwakening(nowSecs, village, u.kind);
@@ -1771,7 +1778,9 @@ async function boot(): Promise<void> {
             lines.push("Max Level Reached");
           } else {
             const preview = core.buildingUpgradeCost(b.kind, b.level);
-            lines.push(`Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`);
+            lines.push(
+              `Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Swarm Tokens` : `${preview.elixir} Swarm Essence`}`
+            );
             lines.push(`Upgrade Duration: ${preview.duration_secs === 0 ? "Instant" : formatDuration(preview.duration_secs)}`);
           }
         }
@@ -2243,7 +2252,7 @@ async function boot(): Promise<void> {
     );
 
     if (isVictory && lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
-      resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Gold | +${lastClaimResult.elixir_awarded} Elixir`;
+      resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Swarm Tokens | +${lastClaimResult.elixir_awarded} Swarm Essence`;
       resultLoot.classList.remove("hidden");
     } else if (st && !isVictory) {
       resultLoot.textContent = "Reach 50% Destruction or shatter the Crystal Core to ignite a Rune and claim loot.";
@@ -2319,11 +2328,15 @@ async function boot(): Promise<void> {
 
     if (layoutActionBanner && layoutActionBannerText) {
       if (layoutMoving !== null) {
+        const isLiveDrag = layoutDraggingTarget !== null;
+        btnLayoutCancelAction?.classList.toggle("hidden", isLiveDrag);
         if (layoutMoving.type === "building") {
           const b = draftBuildings.find((item) => item.id === layoutMoving?.id);
           if (b) {
             const lvText = b.level === 0 ? "(Constructing)" : `Lv ${b.level}`;
-            layoutActionBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))} ${lvText}: Click an open tile to place`;
+            layoutActionBannerText.textContent = isLiveDrag
+              ? `Dragging ${labelFor(buildingKindName(b.kind))} ${lvText}: Release on an open tile to drop`
+              : `Moving ${labelFor(buildingKindName(b.kind))} ${lvText}: Click an open tile to place`;
             layoutActionBanner.classList.remove("hidden");
           } else {
             layoutActionBanner.classList.add("hidden");
@@ -2331,13 +2344,16 @@ async function boot(): Promise<void> {
         } else {
           const tr = draftTraps.find((item) => item.id === layoutMoving?.id);
           if (tr) {
-            layoutActionBannerText.textContent = `Moving ${labelFor(tr.kind)} Lv ${tr.level}: Click an open tile to place`;
+            layoutActionBannerText.textContent = isLiveDrag
+              ? `Dragging ${labelFor(tr.kind)} Lv ${tr.level}: Release on an open tile to drop`
+              : `Moving ${labelFor(tr.kind)} Lv ${tr.level}: Click an open tile to place`;
             layoutActionBanner.classList.remove("hidden");
           } else {
             layoutActionBanner.classList.add("hidden");
           }
         }
       } else if (layoutStashBrush !== null) {
+        btnLayoutCancelAction?.classList.remove("hidden");
         const activeBrush = layoutStashBrush;
         if (activeBrush.type === "building") {
           const remCount = stashedBuildings.filter(
@@ -2390,23 +2406,9 @@ async function boot(): Promise<void> {
 
         if (validSelection) {
           const target = layoutSelected;
-          const moveBtn = document.createElement("button");
-          moveBtn.type = "button";
-          moveBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
-          moveBtn.textContent = "MOVE";
-          moveBtn.addEventListener("click", () => {
-            sfx.play("ui_click", 0.04);
-            layoutMoving = target;
-            layoutStashBrush = null;
-            hoveredBuildingId = null;
-            hoveredTrapId = null;
-            renderLayoutHud();
-            updateCanvasCursor();
-          });
-
           const stashBtn = document.createElement("button");
           stashBtn.type = "button";
-          stashBtn.className = "clash-btn clash-btn-stone px-3 font-num text-xs";
+          stashBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
           stashBtn.textContent = "STASH";
           stashBtn.addEventListener("click", () => {
             stashLayoutTarget(target);
@@ -2422,7 +2424,7 @@ async function boot(): Promise<void> {
             renderLayoutHud();
           });
 
-          layoutSelActions.replaceChildren(moveBtn, stashBtn, deselectBtn);
+          layoutSelActions.replaceChildren(stashBtn, deselectBtn);
           layoutSelectionDock.classList.remove("hidden");
         } else {
           layoutSelected = null;
@@ -2438,7 +2440,7 @@ async function boot(): Promise<void> {
       layoutStashHint.textContent = "All buildings and traps placed. Ready to save!";
       const emptyNote = document.createElement("div");
       emptyNote.className = "font-num text-xs text-[#7be6ed] px-2 py-2";
-      emptyNote.textContent = "Stash empty. Click any building or trap to move or stash it, or click Save Layout.";
+      emptyNote.textContent = "Stash empty. Drag any placed building or trap to move it, click one to stash it, or click Save Layout.";
       layoutStashCards.replaceChildren(emptyNote);
       return;
     }
@@ -2638,6 +2640,8 @@ async function boot(): Promise<void> {
     sfx.play("ui_back", 0.04);
     layoutSelected = null;
     layoutMoving = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
     renderLayoutHud();
@@ -2659,6 +2663,8 @@ async function boot(): Promise<void> {
     layoutSelected = null;
     layoutMoving = null;
     layoutStashBrush = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
 
     mode = "layout";
     villageHud?.classList.add("hidden");
@@ -2675,6 +2681,8 @@ async function boot(): Promise<void> {
     layoutSelected = null;
     layoutMoving = null;
     layoutStashBrush = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
     layoutHud?.classList.add("hidden");
@@ -2959,6 +2967,8 @@ async function boot(): Promise<void> {
     layoutSelected = null;
     layoutMoving = null;
     layoutStashBrush = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
     showToast("Moved all buildings and traps to stash");
@@ -2974,6 +2984,8 @@ async function boot(): Promise<void> {
     layoutSelected = null;
     layoutMoving = null;
     layoutStashBrush = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
     showToast("Reset draft to saved village positions");
@@ -3157,6 +3169,20 @@ async function boot(): Promise<void> {
     dragStartY = ev.clientY;
     camStartX = camera.offsetX;
     camStartY = camera.offsetY;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
+    if (mode === "layout" && layoutMoving === null && layoutStashBrush === null) {
+      const draftMap = activeMapVillage();
+      const hitB = pickBuildingAtScreen(canvas, camera, bundle, draftMap, ev.clientX, ev.clientY);
+      if (hitB) {
+        layoutDragCandidate = { type: "building", id: hitB.id };
+      } else {
+        const hitT = pickTrapAtScreen(canvas, camera, draftMap, ev.clientX, ev.clientY);
+        if (hitT) {
+          layoutDragCandidate = { type: "trap", id: hitT.id };
+        }
+      }
+    }
     canvas.setPointerCapture(ev.pointerId);
   });
 
@@ -3172,7 +3198,17 @@ async function boot(): Promise<void> {
       if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
         dragMoved = true;
       }
-      if (dragMoved) {
+      if (mode === "layout" && layoutDragCandidate !== null) {
+        if (dragMoved && layoutDraggingTarget === null) {
+          layoutDraggingTarget = layoutDragCandidate;
+          layoutSelected = layoutDragCandidate;
+          layoutMoving = layoutDragCandidate;
+          hoveredBuildingId = null;
+          hoveredTrapId = null;
+          sfx.play("building_select", 0.05);
+          renderLayoutHud();
+        }
+      } else if (dragMoved) {
         hoveredBuildingId = null;
         hoveredTrapId = null;
         const rect = canvas.getBoundingClientRect();
@@ -3227,6 +3263,14 @@ async function boot(): Promise<void> {
   canvas.addEventListener("pointercancel", (ev) => {
     isDragging = false;
     dragMoved = false;
+    if (layoutDraggingTarget !== null) {
+      layoutMoving = null;
+      layoutDraggingTarget = null;
+      layoutDragCandidate = null;
+      renderLayoutHud();
+    } else {
+      layoutDragCandidate = null;
+    }
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
     }
@@ -3241,10 +3285,6 @@ async function boot(): Promise<void> {
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
     }
-    if (dragMoved) {
-      updateCanvasCursor();
-      return;
-    }
     const tileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
     const tile = {
       x: Math.floor(tileFloat.x),
@@ -3255,6 +3295,82 @@ async function boot(): Promise<void> {
       tileFloat.y >= -1 &&
       tileFloat.x <= catalog.grid_width + 1 &&
       tileFloat.y <= catalog.grid_height + 1;
+
+    if (mode === "layout" && layoutDraggingTarget !== null) {
+      const dropped = layoutDraggingTarget;
+      layoutDraggingTarget = null;
+      layoutDragCandidate = null;
+      layoutMoving = null;
+      if (!nearGrid) {
+        sfx.play("ui_error", 0.02);
+        showToast("Cannot drop outside the village grid", true);
+        renderLayoutHud();
+        updateCanvasCursor();
+        return;
+      }
+      if (dropped.type === "building") {
+        const targetB = draftBuildings.find((b) => b.id === dropped.id);
+        if (targetB) {
+          const snappedPos = centeredTileForFootprint(
+            tileFloat,
+            targetB.footprint,
+            catalog.grid_width,
+            catalog.grid_height
+          );
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            targetB.footprint,
+            catalog.grid_width,
+            catalog.grid_height,
+            targetB.id,
+            null
+          );
+          if (valid) {
+            targetB.pos = snappedPos;
+            layoutSelected = { type: "building", id: targetB.id };
+            sfx.play("building_move", 0.05);
+          } else {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot drop here (collision or out of bounds)", true);
+          }
+        }
+      } else {
+        const targetT = draftTraps.find((t) => t.id === dropped.id);
+        if (targetT) {
+          const fp: Footprint = { w: 1, h: 1 };
+          const snappedPos = centeredTileForFootprint(tileFloat, fp, catalog.grid_width, catalog.grid_height);
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            fp,
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            targetT.id
+          );
+          if (valid) {
+            targetT.pos = snappedPos;
+            layoutSelected = { type: "trap", id: targetT.id };
+            sfx.play("building_move", 0.05);
+          } else {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot drop trap here (collision or out of bounds)", true);
+          }
+        }
+      }
+      renderLayoutHud();
+      updateCanvasCursor();
+      return;
+    }
+
+    layoutDragCandidate = null;
+    if (dragMoved) {
+      updateCanvasCursor();
+      return;
+    }
 
     if (mode === "base") {
       if (movingBuildingId !== null) {
@@ -3677,10 +3793,16 @@ async function boot(): Promise<void> {
         return;
       }
       if (mode === "layout") {
-        if (layoutMoving !== null || layoutStashBrush !== null) {
+        if (layoutMoving !== null || layoutStashBrush !== null || layoutDraggingTarget !== null) {
           sfx.play("ui_back", 0.03);
+          if (layoutDraggingTarget !== null) {
+            isDragging = false;
+            dragMoved = false;
+          }
           layoutMoving = null;
           layoutStashBrush = null;
+          layoutDragCandidate = null;
+          layoutDraggingTarget = null;
           renderLayoutHud();
           updateCanvasCursor();
           return;
