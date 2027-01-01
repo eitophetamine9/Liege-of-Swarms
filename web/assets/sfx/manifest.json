@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "license": "CC0 1.0 Universal (Kenney.nl Audio Packs)",
+  "sounds": {
+    "ui_click": {
+      "path": "assets/sfx/ui_click.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/click_002.wav"
+    },
+    "ui_confirm": {
+      "path": "assets/sfx/ui_confirm.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/confirmation_002.wav"
+    },
+    "ui_back": {
+      "path": "assets/sfx/ui_back.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/back_002.wav"
+    },
+    "ui_error": {
+      "path": "assets/sfx/ui_error.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/error_006.wav"
+    },
+    "panel_open": {
+      "path": "assets/sfx/panel_open.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/book_open.ogg"
+    },
+    "panel_close": {
+      "path": "assets/sfx/panel_close.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/book_close.ogg"
+    },
+    "building_select": {
+      "path": "assets/sfx/building_select.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_wood_medium_001.ogg"
+    },
+    "building_place": {
+      "path": "assets/sfx/building_place.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_mining_002.ogg"
+    },
+    "building_move": {
+      "path": "assets/sfx/building_move.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/drop_003.wav"
+    },
+    "coins": {
+      "path": "assets/sfx/coins.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/handle_coins.ogg"
+    },
+    "upgrade_start": {
+      "path": "assets/sfx/upgrade_start.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/handle_coins_2.ogg"
+    },
+    "upgrade_done": {
+      "path": "assets/sfx/upgrade_done.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_bell_heavy_001.ogg"
+    },
+    "unit_deploy": {
+      "path": "assets/sfx/unit_deploy.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/draw_knife_1.ogg"
+    },
+    "transcendent_deploy": {
+      "path": "assets/sfx/transcendent_deploy.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_bell_heavy_003.ogg"
+    },
+    "totem_cast": {
+      "path": "assets/sfx/totem_cast.wav",
+      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/glass_004.wav"
+    },
+    "hit_melee": {
+      "path": "assets/sfx/hit_melee.ogg",
+      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/knife_slice.ogg"
+    },
+    "hit_ranged": {
+      "path": "assets/sfx/hit_ranged.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_wood_light_002.ogg"
+    },
+    "hit_splash": {
+      "path": "assets/sfx/hit_splash.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_punch_heavy_001.ogg"
+    },
+    "hit_beam": {
+      "path": "assets/sfx/hit_beam.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_glass_heavy_002.ogg"
+    },
+    "building_destroy": {
+      "path": "assets/sfx/building_destroy.ogg",
+      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_plate_heavy_002.ogg"
+    },
+    "milestone": {
+      "path": "assets/sfx/milestone.ogg",
+      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Pizzicato jingles/jingles_pizzi_2.ogg"
+    },
+    "victory": {
+      "path": "assets/sfx/victory.ogg",
+      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Pizzicato jingles/jingles_pizzi_10.ogg"
+    },
+    "defeat": {
+      "path": "assets/sfx/defeat.ogg",
+      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Hit jingles/jingles_hit_0.ogg"
+    }
+  }
+}

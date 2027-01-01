@@ -502,7 +502,7 @@ pub fn unit_def(kind: UnitKind, level: u8) -> UnitDef {
             dps: 160 + scale * 34,
             move_speed_tenths: 15,
             range_tenths: 10,
-            targets_defenses_first: false,
+            targets_defenses_first: true,
             breaks_walls_while_moving: false,
             mythical_damage_mult_bps: BRUTE_MYTHICAL_MULT_BPS
         }

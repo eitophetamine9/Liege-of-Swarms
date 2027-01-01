@@ -310,3 +310,23 @@ test "singleplayer_campaigns_valid_and_claim_rewards" {
     assert c3.0 == 120
     assert c3.2 == 3
 }
+
+test "move_building_relocates_safely_and_rejects_collisions" {
+    let v = new_starter_village(1000)
+    assert can_move_building(v, 2, GridPos { x: 8, y: 8 })
+    move_building(mut v, 2, GridPos { x: 8, y: 8 })?
+    let .Some(idx) = find_building_index(v, 2) else {
+        assert false
+        return
+    }
+    assert v.buildings[idx].pos == GridPos { x: 8, y: 8 }
+
+    let collide = try move_building(mut v, 2, GridPos { x: 18, y: 18 })
+    assert collide is .Err(.Collision)
+
+    let oob = try move_building(mut v, 2, GridPos { x: 39, y: 39 })
+    assert oob is .Err(.OutOfBounds)
+
+    let trap_hit = try move_building(mut v, 2, GridPos { x: 17, y: 21 })
+    assert trap_hit is .Err(.Collision)
+}

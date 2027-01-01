@@ -116,6 +116,8 @@ pub struct RaidReplay {
     pub destruction_pct: u8
     pub core_destroyed: bool
     pub stars: u8
+    pub milestones: u8
+    pub full_clear: bool
     pub bench_buffs: BenchBuffs
     pub active_transcendent: Option<TranscendentKind>
     pub units_deployed: u32
@@ -179,6 +181,15 @@ priv struct SimActor {
     target_y10: u32
     stun_cd_ticks: u32
     revived_once: bool
+}
+
+@derive(Copy)
+priv struct ActorPathCache {
+    target_id: u32
+    nav_ver: u32
+    wp_x: u32
+    wp_y: u32
+    valid: bool
 }
 
 @derive(Copy)
@@ -277,18 +288,22 @@ priv fn compute_destruction(buildings: [SimBuilding]) -> (u8, bool) {
     (clamped, core_destroyed)
 }
 
-priv fn compute_stars(destruction_pct: u8, core_destroyed: bool) -> u8 {
-    let s: u8 = 0
+pub fn compute_milestones(destruction_pct: u8, core_destroyed: bool) -> u8 {
+    let m: u8 = 0
     if destruction_pct >= 50 {
-        s += 1
+        m += 1
     }
     if core_destroyed {
-        s += 1
+        m += 1
     }
     if destruction_pct >= 100 {
-        s += 1
+        m += 1
     }
-    s
+    m
+}
+
+priv fn compute_stars(destruction_pct: u8, core_destroyed: bool) -> u8 {
+    compute_milestones(destruction_pct, core_destroyed)
 }
 
 priv fn make_frame(
@@ -517,6 +532,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     }
 
     let actors: Vec<SimActor> = []
+    let actor_paths: Vec<ActorPathCache> = []
     let totems: Vec<ActiveTotem> = []
     let frames: Vec<RaidFrame> = []
     let next_actor_id: u32 = 1
@@ -528,6 +544,23 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
         }
     }
     let final_tick: u32 = 0
+    let nav_version: u32 = 1
+
+    let init_alive: Vec<bool> = []
+    let init_placed: Vec<PlacedBuilding> = []
+    for bi in 0..buildings.len() {
+        let b = buildings[bi]
+        init_alive.push(b.hp > 0 && b.revealed)
+        init_placed.push(PlacedBuilding {
+            id: b.id,
+            kind: b.kind,
+            level: b.level,
+            pos: b.pos,
+            footprint: b.footprint,
+            orb_mode: b.orb_mode
+        })
+    }
+    let shared_nav = build_nav_grid(init_placed, init_alive, 0)
 
     for tick in 0..=max_ticks {
         final_tick = tick
@@ -566,6 +599,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                     stun_cd_ticks: 0,
                     revived_once: false
                 })
+                actor_paths.push(ActorPathCache { target_id: 0, nav_ver: 0, wp_x: 0, wp_y: 0, valid: false })
                 next_actor_id += 1
                 if td.kind is .Euphenia && spec.aura_hp_bps > 0 {
                     for ai in 0..actors.len() {
@@ -626,6 +660,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                     stun_cd_ticks: 0,
                     revived_once: false
                 })
+                actor_paths.push(ActorPathCache { target_id: 0, nav_ver: 0, wp_x: 0, wp_y: 0, valid: false })
                 next_actor_id += 1
                 units_deployed += 1
             }
@@ -759,25 +794,11 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 if b.hp > 0 && !b.revealed {
                     b.revealed = true
                     buildings[bi] = b
+                    mark_building_nav(mut shared_nav, b, CELL_SOLID)
+                    nav_version += 1
                 }
             }
         }
-
-        let alive_mask: Vec<bool> = []
-        let placed_list: Vec<PlacedBuilding> = []
-        for bi in 0..buildings.len() {
-            let b = buildings[bi]
-            alive_mask.push(b.hp > 0 && b.revealed)
-            placed_list.push(PlacedBuilding {
-                id: b.id,
-                kind: b.kind,
-                level: b.level,
-                pos: b.pos,
-                footprint: b.footprint,
-                orb_mode: b.orb_mode
-            })
-        }
-        let shared_nav = build_nav_grid(placed_list, alive_mask, 0)
 
         for ai in 0..actors.len() {
             let a = actors[ai]
@@ -848,11 +869,14 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
             let jitter = (SimRng.next_u64() % 3).to_u32()
             let tick_dmg = if raw_tick_dmg == 0 { 1 } else { raw_tick_dmg + jitter }
 
+            let pcache = actor_paths[ai]
             if cur_d_sq <= range_sq {
                 a.attacking = true
+                pcache.valid = false
                 if tick_dmg >= target_b.hp {
                     target_b.hp = 0
                     mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
+                    nav_version += 1
                 } else {
                     target_b.hp -= tick_dmg
                 }
@@ -882,19 +906,40 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 let next_x10 = edge_pt.0
                 let next_y10 = edge_pt.1
                 if !a.is_airborne {
-                    let prev_mark = if target_b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
-                    mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
-                    let pmode = if a.breaks_walls_while_moving { PathMode.WallBreaker } else { PathMode.Ground }
-                    let path = find_path_astar(shared_nav, start_tile, goal_tile, pmode)
-                    mark_building_nav(mut shared_nav, target_b, prev_mark)
-                    if path.len() >= 2 {
-                        let wp = path[1]
-                        if find_wall_at(buildings, wp.x, wp.y) is .Some(w_idx) {
+                    let wp_valid = pcache.valid
+                        && pcache.target_id == target_b.id
+                        && pcache.nav_ver == nav_version
+                        && !(a.x10 == pcache.wp_x * 10 + 5 && a.y10 == pcache.wp_y * 10 + 5)
+                    let wp_x = pcache.wp_x
+                    let wp_y = pcache.wp_y
+                    let has_wp = wp_valid
+                    if !wp_valid {
+                        let prev_mark = if target_b.kind is .Wall { CELL_WALL } else { CELL_SOLID }
+                        mark_building_nav(mut shared_nav, target_b, CELL_OPEN)
+                        let pmode = if a.breaks_walls_while_moving { PathMode.WallBreaker } else { PathMode.Ground }
+                        let path = find_path_astar(shared_nav, start_tile, goal_tile, pmode)
+                        mark_building_nav(mut shared_nav, target_b, prev_mark)
+                        if path.len() >= 2 {
+                            wp_x = path[1].x
+                            wp_y = path[1].y
+                            has_wp = true
+                            pcache.target_id = target_b.id
+                            pcache.nav_ver = nav_version
+                            pcache.wp_x = wp_x
+                            pcache.wp_y = wp_y
+                            pcache.valid = true
+                        } else {
+                            pcache.valid = false
+                        }
+                    }
+                    if has_wp {
+                        if find_wall_at(buildings, wp_x, wp_y) is .Some(w_idx) {
                             let wb = buildings[w_idx]
                             let wall_dmg = if a.breaks_walls_while_moving { tick_dmg * 8 } else { tick_dmg }
                             if wall_dmg >= wb.hp {
                                 wb.hp = 0
                                 mark_building_nav(mut shared_nav, wb, CELL_OPEN)
+                                nav_version += 1
                             } else {
                                 wb.hp -= wall_dmg
                             }
@@ -911,13 +956,15 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                             })
                             if wb.hp > 0 {
                                 actors[ai] = a
+                                actor_paths[ai] = pcache
                                 continue
                             }
-                        } else if find_blocking_building_at(buildings, wp.x, wp.y, target_b.id) is .Some(blk_idx) {
+                        } else if find_blocking_building_at(buildings, wp_x, wp_y, target_b.id) is .Some(blk_idx) {
                             let bb = buildings[blk_idx]
                             if tick_dmg >= bb.hp {
                                 bb.hp = 0
                                 mark_building_nav(mut shared_nav, bb, CELL_OPEN)
+                                nav_version += 1
                             } else {
                                 bb.hp -= tick_dmg
                             }
@@ -934,17 +981,19 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                             })
                             if bb.hp > 0 {
                                 actors[ai] = a
+                                actor_paths[ai] = pcache
                                 continue
                             }
                         }
-                        next_x10 = wp.x * 10 + 5
-                        next_y10 = wp.y * 10 + 5
+                        next_x10 = wp_x * 10 + 5
+                        next_y10 = wp_y * 10 + 5
                     }
                 }
                 a.x10 = step_toward_10(a.x10, next_x10, move_step)
                 a.y10 = step_toward_10(a.y10, next_y10, move_step)
             }
             actors[ai] = a
+            actor_paths[ai] = pcache
         }
 
         for tri in 0..traps.len() {
@@ -1090,8 +1139,10 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 }
 
                 if targets.len() > 0 {
-                    if spec.is_hidden_popup {
+                    if spec.is_hidden_popup && !b.revealed {
                         b.revealed = true
+                        mark_building_nav(mut shared_nav, b, CELL_SOLID)
+                        nav_version += 1
                     }
                     for ti in 0..targets.len() {
                         let t_ai = targets[ti]
@@ -1206,7 +1257,8 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     let final_d = compute_destruction(buildings)
     let destruction_pct = final_d.0
     let core_destroyed = final_d.1
-    let stars = compute_stars(destruction_pct, core_destroyed)
+    let milestones = compute_milestones(destruction_pct, core_destroyed)
+    let full_clear = destruction_pct >= 100
     let units_survived: u32 = 0
     for ai in 0..actors.len() {
         if !actors[ai].is_transcendent && actors[ai].alive {
@@ -1218,7 +1270,9 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
         total_ticks: final_tick,
         destruction_pct,
         core_destroyed,
-        stars,
+        stars: milestones,
+        milestones,
+        full_clear,
         bench_buffs: raid_guard.bench_buffs,
         active_transcendent: raid_guard.active_transcendent,
         units_deployed,
