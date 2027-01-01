@@ -67,6 +67,21 @@ const BASE_GAINS: Partial<Record<SfxKey, number>> = {
   defeat: 0.75,
 };
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+  }
+}
+
 export class SoundManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -78,9 +93,14 @@ export class SoundManager {
   private decodingStarted = false;
 
   private constructor() {
-    this.muted = localStorage.getItem(STORAGE_MUTE_KEY) === "1";
-    const savedVol = Number(localStorage.getItem(STORAGE_VOL_KEY));
-    this.volume = Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1 ? savedVol : 0.75;
+    this.muted = safeStorageGet(STORAGE_MUTE_KEY) === "1";
+    const rawVol = safeStorageGet(STORAGE_VOL_KEY);
+    if (rawVol !== null && rawVol.trim() !== "") {
+      const parsed = Number(rawVol);
+      this.volume = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0.75;
+    } else {
+      this.volume = 0.75;
+    }
   }
 
   static async load(manifestUrl: string): Promise<SoundManager> {
@@ -114,13 +134,17 @@ export class SoundManager {
       if (!AudioCtor) {
         return;
       }
-      this.ctx = new AudioCtor();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volume;
-      this.masterGain.connect(this.ctx.destination);
+      try {
+        this.ctx = new AudioCtor();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.connect(this.ctx.destination);
+      } catch {
+        return;
+      }
     }
     if (this.ctx.state === "suspended") {
-      void this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
     if (!this.decodingStarted) {
       this.decodingStarted = true;
@@ -134,6 +158,7 @@ export class SoundManager {
     }
     const ctx = this.ctx;
     const entries = [...this.rawBuffers.entries()];
+    this.rawBuffers.clear();
     await Promise.all(
       entries.map(async ([key, raw]) => {
         try {
@@ -155,7 +180,7 @@ export class SoundManager {
 
   setMuted(next: boolean): void {
     this.muted = next;
-    localStorage.setItem(STORAGE_MUTE_KEY, next ? "1" : "0");
+    safeStorageSet(STORAGE_MUTE_KEY, next ? "1" : "0");
     if (this.masterGain) {
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
     }
@@ -169,7 +194,7 @@ export class SoundManager {
   setVolume(next: number): void {
     const clamped = Math.max(0, Math.min(1, next));
     this.volume = clamped;
-    localStorage.setItem(STORAGE_VOL_KEY, clamped.toFixed(2));
+    safeStorageSet(STORAGE_VOL_KEY, clamped.toFixed(2));
     if (this.masterGain && !this.muted) {
       this.masterGain.gain.value = clamped;
     }

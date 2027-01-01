@@ -13,6 +13,10 @@
 <body>
   <canvas id="game-canvas" width="1280" height="720" aria-label="2.5D isometric base and raid battlefield canvas" class="pixelated fixed inset-0 w-screen h-screen block cursor-grab touch-none z-0"></canvas>
 
+  <div id="toast-wrap" class="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-30 flex justify-center px-3 max-w-[92vw]">
+    <div id="toast-banner" class="hidden" role="status" aria-live="polite"></div>
+  </div>
+
   <div id="village-hud" class="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
     <div class="flex items-start justify-between gap-3">
       <div class="pointer-events-auto flex flex-col gap-2">
@@ -47,46 +51,46 @@
       </div>
     </div>
 
-    <div id="toast-wrap" class="pointer-events-none flex justify-center">
-      <div id="toast-banner" class="hidden" role="status" aria-live="polite"></div>
-    </div>
-
-    <div class="flex items-end justify-between gap-3">
-      <div class="pointer-events-auto flex items-end gap-2.5">
-        <button id="btn-open-attack" type="button" class="clash-btn clash-btn-crimson px-5 py-3 text-sm sm:text-base font-crest">
-          ATTACK
-        </button>
-        <button id="btn-open-shop" type="button" class="clash-btn clash-btn-emerald px-4 py-3 text-sm font-crest">
-          SHOP
-        </button>
-      </div>
-
-      <div id="placement-banner" class="hidden pointer-events-auto clash-panel px-4 py-2.5 flex flex-wrap items-center gap-3">
-        <span id="placement-banner-text" class="text-xs sm:text-sm font-bold text-[#f7d66b]"></span>
-        <button id="btn-cancel-placement" type="button" class="clash-btn clash-btn-crimson px-3 text-xs">CANCEL</button>
-      </div>
-
-      <div id="context-dock" class="hidden pointer-events-auto clash-panel px-3.5 py-2.5 flex flex-col items-center gap-2 max-w-[92vw] sm:max-w-xl">
-        <div class="flex items-center gap-2.5">
-          <img id="ctx-sprite" src="./assets/sprites/building_core.png" alt="Selected building" class="pixelated w-8 h-8 object-contain" />
-          <div class="text-center sm:text-left">
-            <div id="ctx-title" class="font-crest text-xs sm:text-sm font-bold text-[#f7d66b] leading-tight">Building</div>
-            <div id="ctx-subtitle" class="text-[11px] font-semibold text-[#bfb4a3] leading-tight"></div>
-          </div>
+    <div class="flex flex-col gap-2">
+      <div class="flex justify-center">
+        <div id="placement-banner" class="hidden pointer-events-auto clash-panel px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 max-w-[94vw]">
+          <span id="placement-banner-text" class="text-xs sm:text-sm font-bold text-[#f7d66b]"></span>
+          <button id="btn-cancel-placement" type="button" class="clash-btn clash-btn-crimson px-3 text-xs">CANCEL</button>
         </div>
-        <div id="ctx-actions" class="flex flex-wrap items-center justify-center gap-2"></div>
+
+        <div id="context-dock" class="hidden pointer-events-auto clash-panel px-3.5 py-2.5 flex flex-col items-center gap-2 max-w-[94vw] sm:max-w-xl">
+          <div class="flex items-center gap-2.5">
+            <img id="ctx-sprite" src="./assets/sprites/building_core.png" alt="Selected building" class="pixelated w-8 h-8 object-contain" />
+            <div class="text-center sm:text-left">
+              <div id="ctx-title" class="font-crest text-xs sm:text-sm font-bold text-[#f7d66b] leading-tight">Building</div>
+              <div id="ctx-subtitle" class="text-[11px] font-semibold text-[#bfb4a3] leading-tight"></div>
+            </div>
+          </div>
+          <div id="ctx-actions" class="flex flex-wrap items-center justify-center gap-2"></div>
+        </div>
       </div>
 
-      <div class="pointer-events-auto flex flex-col sm:flex-row items-center gap-1.5">
-        <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="clash-btn clash-btn-stone w-11 text-base">-</button>
-        <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="clash-btn clash-btn-stone w-11 text-base">+</button>
-        <button id="btn-reset-cam" type="button" aria-label="Center camera" class="clash-btn clash-btn-stone px-3 text-xs">CENTER</button>
+      <div class="flex items-end justify-between gap-2">
+        <div class="pointer-events-auto flex items-end gap-2">
+          <button id="btn-open-attack" type="button" class="clash-btn clash-btn-crimson px-5 py-3 text-sm sm:text-base font-crest">
+            ATTACK
+          </button>
+          <button id="btn-open-shop" type="button" class="clash-btn clash-btn-emerald px-4 py-3 text-sm font-crest">
+            SHOP
+          </button>
+        </div>
+
+        <div class="pointer-events-auto flex items-center gap-1.5">
+          <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="clash-btn clash-btn-stone w-11 text-base">-</button>
+          <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="clash-btn clash-btn-stone w-11 text-base">+</button>
+          <button id="btn-reset-cam" type="button" aria-label="Center camera" class="clash-btn clash-btn-stone px-3 text-xs">CENTER</button>
+        </div>
       </div>
     </div>
   </div>
 
   <div id="raid-hud" class="hidden pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
-    <div class="flex items-start justify-between gap-3">
+    <div class="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
       <div class="pointer-events-auto flex flex-col gap-2">
         <div class="clash-pill px-3.5 py-2">
           <div id="raid-stage-title" class="font-crest text-xs sm:text-sm font-extrabold text-[#f7d66b]">BATTLE</div>
@@ -98,8 +102,8 @@
           <button id="btn-clear-raid" type="button" class="clash-btn clash-btn-stone px-3 text-xs">RESET</button>
           <div class="clash-pill px-2.5 py-1 flex items-center gap-1.5">
             <label for="raid-seed" class="text-[11px] font-bold text-[#bfb4a3]">SEED</label>
-            <input id="raid-seed" type="number" value="424242" min="0" class="w-20 bg-[#14110e] border border-[#594b3b] rounded px-1.5 py-0.5 text-xs text-[#f6efe4]" />
-            <button id="btn-random-seed" type="button" class="text-xs font-bold text-[#f7d66b] px-1">ROLL</button>
+            <input id="raid-seed" type="number" value="424242" min="0" class="w-20 min-h-[34px] bg-[#14110e] border border-[#594b3b] rounded px-1.5 py-0.5 text-xs text-[#f6efe4]" />
+            <button id="btn-random-seed" type="button" class="min-h-[34px] min-w-[44px] text-xs font-bold text-[#f7d66b] px-1.5 cursor-pointer">ROLL</button>
           </div>
         </div>
       </div>
@@ -132,10 +136,10 @@
 
       <div class="clash-panel p-2 w-full max-w-5xl">
         <div class="flex items-center justify-between gap-2 px-1 mb-1.5">
-          <div class="flex items-center gap-1.5">
-            <button id="tray-tab-units" type="button" class="clash-btn clash-btn-gold px-3 min-h-[34px] text-xs">UNITS</button>
-            <button id="tray-tab-transcendents" type="button" class="clash-btn clash-btn-stone px-3 min-h-[34px] text-xs">TRANSCENDENTS (1 MAX)</button>
-            <button id="tray-tab-totems" type="button" class="clash-btn clash-btn-stone px-3 min-h-[34px] text-xs">TOTEMS</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="tray-tab-units" type="button" class="clash-btn clash-btn-gold px-3 text-xs">UNITS</button>
+            <button id="tray-tab-transcendents" type="button" class="clash-btn clash-btn-stone px-3 text-xs">TRANSCENDENTS (1 MAX)</button>
+            <button id="tray-tab-totems" type="button" class="clash-btn clash-btn-stone px-3 text-xs">TOTEMS</button>
           </div>
           <div id="raid-bench-pill" class="text-[11px] font-bold text-[#7be6ed] hidden sm:block">Bench +0.0% HP / +0.0% ATK</div>
         </div>

@@ -540,8 +540,9 @@ export function renderGameCanvas(
       ctx.stroke();
       const img = bundle.sprites.get(spriteKeyForTotem(tm.kind))?.image;
       if (img) {
-        const sz = Math.round(18 * camera.zoom);
-        ctx.drawImage(img, Math.round(pt.x - sz / 2), Math.round(pt.y - sz + 4 * camera.zoom), sz, sz);
+        const sw = Math.round(18 * camera.zoom);
+        const sh = img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
+        ctx.drawImage(img, Math.round(pt.x - sw / 2), Math.round(pt.y - sh + 4 * camera.zoom), sw, sh);
       }
     }
   }
@@ -715,12 +716,13 @@ export function renderGameCanvas(
     for (const u of state.raidMarkers.units) {
       const img = bundle.sprites.get(spriteKeyForUnit(u.kind))?.image;
       const pt = gridToIso(u.pos.x + 0.5, u.pos.y + 0.5, camera);
-      const sz = Math.round(20 * camera.zoom);
+      const sw = Math.round(20 * camera.zoom);
+      const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
         depth: u.pos.x + u.pos.y + 0.1,
         draw: () => {
           if (img) {
-            ctx.drawImage(img, Math.round(pt.x - sz / 2), Math.round(pt.y - sz * 0.75 + idleBob), sz, sz);
+            ctx.drawImage(img, Math.round(pt.x - sw / 2), Math.round(pt.y - sh * 0.85 + idleBob), sw, sh);
           }
         },
       });
@@ -728,12 +730,13 @@ export function renderGameCanvas(
     for (const t of state.raidMarkers.transcendents) {
       const img = bundle.sprites.get(spriteKeyForTranscendent(t.kind))?.image;
       const pt = gridToIso(t.pos.x + 0.5, t.pos.y + 0.5, camera);
-      const sz = Math.round(30 * camera.zoom);
+      const sw = Math.round(28 * camera.zoom);
+      const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
         depth: t.pos.x + t.pos.y + 0.2,
         draw: () => {
           if (img) {
-            ctx.drawImage(img, Math.round(pt.x - sz / 2), Math.round(pt.y - sz * 0.78 - idleBob), sz, sz);
+            ctx.drawImage(img, Math.round(pt.x - sw / 2), Math.round(pt.y - sh * 0.85 - idleBob), sw, sh);
           }
         },
       });
@@ -741,12 +744,13 @@ export function renderGameCanvas(
     for (const tm of state.raidMarkers.totems) {
       const img = bundle.sprites.get(spriteKeyForTotem(tm.kind))?.image;
       const pt = gridToIso(tm.pos.x + 0.5, tm.pos.y + 0.5, camera);
-      const sz = Math.round(18 * camera.zoom);
+      const sw = Math.round(18 * camera.zoom);
+      const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
         depth: tm.pos.x + tm.pos.y + 0.05,
         draw: () => {
           if (img) {
-            ctx.drawImage(img, Math.round(pt.x - sz / 2), Math.round(pt.y - sz * 0.75), sz, sz);
+            ctx.drawImage(img, Math.round(pt.x - sw / 2), Math.round(pt.y - sh * 0.85), sw, sh);
           }
         },
       });

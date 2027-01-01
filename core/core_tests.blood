@@ -326,4 +326,7 @@ test "move_building_relocates_safely_and_rejects_collisions" {
 
     let oob = try move_building(mut v, 2, GridPos { x: 39, y: 39 })
     assert oob is .Err(.OutOfBounds)
+
+    let trap_hit = try move_building(mut v, 2, GridPos { x: 17, y: 21 })
+    assert trap_hit is .Err(.Collision)
 }

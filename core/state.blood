@@ -249,6 +249,12 @@ pub fn can_place_building(state: VillageState, pos: GridPos, fp: Footprint) -> b
             return false
         }
     }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if rect_overlaps(pos, fp, tr.pos, Footprint { w: 1, h: 1 }) {
+            return false
+        }
+    }
     true
 }
 
@@ -274,6 +280,12 @@ pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails {
             fail .Collision
         }
     }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if rect_overlaps(building.pos, building.footprint, tr.pos, Footprint { w: 1, h: 1 }) {
+            fail .Collision
+        }
+    }
     state.buildings.push(building)
 }
 
@@ -291,6 +303,12 @@ pub fn can_move_building(state: VillageState, building_id: u32, new_pos: GridPos
             return false
         }
     }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if rect_overlaps(new_pos, b.footprint, tr.pos, Footprint { w: 1, h: 1 }) {
+            return false
+        }
+    }
     true
 }
 
@@ -305,6 +323,12 @@ pub fn move_building(mut state: VillageState, building_id: u32, new_pos: GridPos
     for i in 0..state.buildings.len() {
         let existing = state.buildings[i]
         if existing.id != building_id && rect_overlaps(new_pos, b.footprint, existing.pos, existing.footprint) {
+            fail .Collision
+        }
+    }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if rect_overlaps(new_pos, b.footprint, tr.pos, Footprint { w: 1, h: 1 }) {
             fail .Collision
         }
     }

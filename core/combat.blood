@@ -546,6 +546,22 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     let final_tick: u32 = 0
     let nav_version: u32 = 1
 
+    let init_alive: Vec<bool> = []
+    let init_placed: Vec<PlacedBuilding> = []
+    for bi in 0..buildings.len() {
+        let b = buildings[bi]
+        init_alive.push(b.hp > 0 && b.revealed)
+        init_placed.push(PlacedBuilding {
+            id: b.id,
+            kind: b.kind,
+            level: b.level,
+            pos: b.pos,
+            footprint: b.footprint,
+            orb_mode: b.orb_mode
+        })
+    }
+    let shared_nav = build_nav_grid(init_placed, init_alive, 0)
+
     for tick in 0..=max_ticks {
         final_tick = tick
         let shots: Vec<ShotEvent> = []
@@ -778,26 +794,11 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 if b.hp > 0 && !b.revealed {
                     b.revealed = true
                     buildings[bi] = b
+                    mark_building_nav(mut shared_nav, b, CELL_SOLID)
                     nav_version += 1
                 }
             }
         }
-
-        let alive_mask: Vec<bool> = []
-        let placed_list: Vec<PlacedBuilding> = []
-        for bi in 0..buildings.len() {
-            let b = buildings[bi]
-            alive_mask.push(b.hp > 0 && b.revealed)
-            placed_list.push(PlacedBuilding {
-                id: b.id,
-                kind: b.kind,
-                level: b.level,
-                pos: b.pos,
-                footprint: b.footprint,
-                orb_mode: b.orb_mode
-            })
-        }
-        let shared_nav = build_nav_grid(placed_list, alive_mask, 0)
 
         for ai in 0..actors.len() {
             let a = actors[ai]
@@ -1140,6 +1141,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                 if targets.len() > 0 {
                     if spec.is_hidden_popup && !b.revealed {
                         b.revealed = true
+                        mark_building_nav(mut shared_nav, b, CELL_SOLID)
                         nav_version += 1
                     }
                     for ti in 0..targets.len() {

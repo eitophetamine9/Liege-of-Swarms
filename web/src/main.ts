@@ -160,6 +160,16 @@ function canPlaceLocally(
       return false;
     }
   }
+  for (const tr of village.traps) {
+    const overlap =
+      pos.x < tr.pos.x + 1 &&
+      pos.x + fp.w > tr.pos.x &&
+      pos.y < tr.pos.y + 1 &&
+      pos.y + fp.h > tr.pos.y;
+    if (overlap) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -399,9 +409,20 @@ async function boot(): Promise<void> {
   let replay: RaidReplayPayload | null = null;
   let replayFrameIdx = 0;
   let playing = false;
+  let battleLocked = false;
   let raidClaimed = false;
   let lastClaimResult: CampaignClaimResultPayload | null = null;
+  let endedSnapshot: {
+    pct: number;
+    coreDown: boolean;
+    fullClear: boolean;
+    milestonesEarned: number;
+    unitsDeployed: number;
+    unitsSurvived: number;
+    seed: number;
+  } | null = null;
   let resultShown = false;
+  let lastFocusedEl: HTMLElement | null = null;
   let playbackSpeed = 1;
   let lastAnimTs = 0;
   let frameAccumMs = 0;
@@ -456,6 +477,18 @@ async function boot(): Promise<void> {
     prevMs50 = false;
     prevMsCore = false;
     prevMsFull = false;
+  }
+
+  function syncTrackersToFrame(frame: RaidFramePayload | null): void {
+    if (!frame) {
+      resetMilestoneTrackers();
+      return;
+    }
+    const targetMap = activeMapVillage();
+    prevDestroyedCount = frame.buildings.reduce((acc, b) => acc + (b.destroyed ? 1 : 0), 0);
+    prevMs50 = frame.destruction_pct >= 50;
+    prevMsCore = frameCoreDestroyed(targetMap, frame);
+    prevMsFull = frame.destruction_pct >= 100;
   }
 
   function redraw(animTimeMs: number): void {
@@ -756,6 +789,10 @@ async function boot(): Promise<void> {
     if (playAudio) {
       sfx.play("panel_close", 0.03);
     }
+    if (lastFocusedEl && typeof lastFocusedEl.focus === "function") {
+      lastFocusedEl.focus();
+      lastFocusedEl = null;
+    }
   }
 
   function setModalHeader(title: string, subtitle: string, spriteKey: string | null): void {
@@ -778,9 +815,14 @@ async function boot(): Promise<void> {
   }
 
   function openModal(kind: Exclude<ActiveModal, null>): void {
+    lastFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     activeModal = kind;
     renderActiveModal();
     modalBackdrop?.classList.remove("hidden");
+    const closeBtn = document.getElementById("btn-close-modal");
+    if (closeBtn instanceof HTMLElement) {
+      closeBtn.focus();
+    }
   }
 
   function renderActiveModal(): void {
@@ -871,12 +913,22 @@ async function boot(): Promise<void> {
 
         const msRow = document.createElement("div");
         msRow.className = "flex items-center gap-1";
-        const msLabels = ["50%", "CORE", "FULL CLEAR"];
-        for (let i = 0; i < 3; i += 1) {
-          const pill = document.createElement("span");
-          pill.className = earned > i ? "milestone-badge achieved" : "milestone-badge";
-          pill.textContent = msLabels[i] ?? "";
-          msRow.append(pill);
+        if (earned >= 3) {
+          const fullPill = document.createElement("span");
+          fullPill.className = "milestone-badge achieved";
+          fullPill.textContent = "FULL CLEAR (3/3)";
+          msRow.append(fullPill);
+        } else {
+          for (let i = 0; i < 3; i += 1) {
+            const pill = document.createElement("span");
+            pill.className = earned > i ? "milestone-badge achieved" : "milestone-badge";
+            pill.textContent = `M${i + 1}`;
+            msRow.append(pill);
+          }
+          const cntPill = document.createElement("span");
+          cntPill.className = "text-[11px] font-bold text-[#bfb4a3] ml-1";
+          cntPill.textContent = `${earned}/3`;
+          msRow.append(cntPill);
         }
         top.append(title, msRow);
 
@@ -1161,11 +1213,16 @@ async function boot(): Promise<void> {
         const preview = core.buildingUpgradeCost(b.kind, b.level);
         const card = document.createElement("div");
         card.className = "clash-pill p-4 space-y-2 text-sm text-[#e6dccb]";
+        const maxLvForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
         const lines: string[] = [
-          `Level: ${b.level} / ${b.kind === "Core" ? catalog.max_core_level : village.core_level}`,
-          `Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`,
-          `Upgrade Duration: ${formatDuration(preview.duration_secs)}`,
+          `Level: ${b.level} / ${maxLvForB}`,
         ];
+        if (b.level >= catalog.max_core_level) {
+          lines.push("Max Level Reached");
+        } else {
+          lines.push(`Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`);
+          lines.push(`Upgrade Duration: ${formatDuration(preview.duration_secs)}`);
+        }
         if (typeof b.kind === "object" && "Defense" in b.kind) {
           const dSpec = catalog.defenses.find((d) => d.kind === (b.kind as { Defense: { kind: string } }).Defense.kind);
           if (dSpec) {
@@ -1189,12 +1246,15 @@ async function boot(): Promise<void> {
       const volRow = document.createElement("div");
       volRow.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3";
       const volLabel = document.createElement("label");
+      volLabel.htmlFor = "sfx-volume-slider";
       volLabel.className = "text-sm font-bold text-[#f6efe4]";
       volLabel.textContent = `Sound Volume (${Math.round(sfx.getVolume() * 100)}%)`;
       const volSlider = document.createElement("input");
+      volSlider.id = "sfx-volume-slider";
       volSlider.type = "range";
       volSlider.min = "0";
       volSlider.max = "100";
+      volSlider.setAttribute("aria-label", "Sound effects volume");
       volSlider.value = String(Math.round(sfx.getVolume() * 100));
       volSlider.className = "w-44 accent-[#f7d66b]";
       volSlider.addEventListener("input", () => {
@@ -1283,8 +1343,8 @@ async function boot(): Promise<void> {
       const buffs = unitStatsReport.bench_buffs;
       raidBenchPill.textContent = `Bench +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP / +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK`;
     }
-    const activeTabCls = "clash-btn clash-btn-gold px-3 min-h-[34px] text-xs";
-    const idleTabCls = "clash-btn clash-btn-stone px-3 min-h-[34px] text-xs";
+    const activeTabCls = "clash-btn clash-btn-gold px-3 text-xs";
+    const idleTabCls = "clash-btn clash-btn-stone px-3 text-xs";
     if (trayTabUnits) {
       trayTabUnits.className = raidTrayCategory === "unit" ? activeTabCls : idleTabCls;
     }
@@ -1430,12 +1490,15 @@ async function boot(): Promise<void> {
     if (raidClaimed || raidTargetCampaignId === null || milestonesEarned <= 0) {
       return;
     }
-    raidClaimed = true;
     try {
       const claimed = core.claimCampaign(village, raidTargetCampaignId, milestonesEarned);
       village = claimed.village;
       lastClaimResult = claimed;
+      raidClaimed = true;
       saveVillageLocal(village);
+      if (claimed.gold_awarded > 0 || claimed.elixir_awarded > 0) {
+        sfx.play("coins", 0.03);
+      }
     } catch {
     }
   }
@@ -1449,21 +1512,48 @@ async function boot(): Promise<void> {
     }
     const targetMap = activeMapVillage();
     const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
-    const pct = forcedByEndButton && curFrame ? curFrame.destruction_pct : replay?.destruction_pct ?? 0;
-    const coreDown = forcedByEndButton && curFrame ? frameCoreDestroyed(targetMap, curFrame) : replay?.core_destroyed ?? false;
-    const fullClear = pct >= 100;
-    const milestonesEarned = computeMilestonesLocal(pct, coreDown);
-    const isVictory = milestonesEarned >= 1;
 
-    claimCampaignIfEligible(milestonesEarned);
+    if (!endedSnapshot) {
+      if (forcedByEndButton && replay && curFrame) {
+        replay = {
+          ...replay,
+          total_ticks: curFrame.tick,
+          frames: replay.frames.slice(0, replayFrameIdx + 1),
+        };
+      }
+      const pct = forcedByEndButton && curFrame ? curFrame.destruction_pct : replay?.destruction_pct ?? 0;
+      const coreDown = forcedByEndButton && curFrame ? frameCoreDestroyed(targetMap, curFrame) : replay?.core_destroyed ?? false;
+      const fullClear = pct >= 100;
+      const milestonesEarned = computeMilestonesLocal(pct, coreDown);
+      const deployedSoFar = forcedByEndButton && curFrame
+        ? curFrame.actors.filter((a) => !a.is_transcendent).length
+        : replay?.units_deployed ?? raidMarkers.units.length;
+      const survivedNow = forcedByEndButton && curFrame
+        ? curFrame.actors.filter((a) => !a.is_transcendent && a.alive).length
+        : replay?.units_survived ?? 0;
+      endedSnapshot = {
+        pct,
+        coreDown,
+        fullClear,
+        milestonesEarned,
+        unitsDeployed: deployedSoFar,
+        unitsSurvived: survivedNow,
+        seed: replay?.seed ?? 0,
+      };
+      claimCampaignIfEligible(milestonesEarned);
+    }
+
+    const snap = endedSnapshot;
+    const isVictory = snap.milestonesEarned >= 1;
+    battleLocked = true;
     resultShown = true;
     playing = false;
     updateBattleHudLive();
 
     sfx.play(isVictory ? "victory" : "defeat", 0);
 
-    resultKicker.textContent = fullClear ? "PERFECT RAID" : isVictory ? "RAID COMPLETE" : "RAID FAILED";
-    resultTitle.textContent = fullClear ? "FULL CLEAR!" : isVictory ? "VICTORY!" : "DEFEAT";
+    resultKicker.textContent = snap.fullClear ? "PERFECT RAID" : isVictory ? "RAID COMPLETE" : "RAID FAILED";
+    resultTitle.textContent = snap.fullClear ? "FULL CLEAR!" : isVictory ? "VICTORY!" : "DEFEAT";
     resultTitle.className = isVictory
       ? "font-crest text-3xl sm:text-4xl font-extrabold text-[#f7d66b] mt-1"
       : "font-crest text-3xl sm:text-4xl font-extrabold text-[#f87171] mt-1";
@@ -1482,20 +1572,15 @@ async function boot(): Promise<void> {
       label.className = ok ? "text-[11px] font-extrabold text-[#86efac]" : "text-[11px] font-bold text-[#7d7463]";
     };
 
-    setCard(resMs50, resMs50State, pct >= 50);
-    setCard(resMsCore, resMsCoreState, coreDown);
-    setCard(resMsFull, resMsFullState, fullClear);
-
-    const unitsDeployed = replay?.units_deployed ?? raidMarkers.units.length;
-    const unitsSurvived = forcedByEndButton && curFrame
-      ? curFrame.actors.filter((a) => !a.is_transcendent && a.alive).length
-      : replay?.units_survived ?? 0;
+    setCard(resMs50, resMs50State, snap.pct >= 50);
+    setCard(resMsCore, resMsCoreState, snap.coreDown);
+    setCard(resMsFull, resMsFullState, snap.fullClear);
 
     const statPairs: [string, string][] = [
-      ["Destruction", `${pct}%`],
-      ["Milestones", `${milestonesEarned} / 3`],
-      ["Units Survived", `${unitsSurvived} / ${unitsDeployed}`],
-      ["Replay Seed", `${replay?.seed ?? 0}`],
+      ["Destruction", `${snap.pct}%`],
+      ["Milestones", `${snap.milestonesEarned} / 3`],
+      ["Units Survived", `${snap.unitsSurvived} / ${snap.unitsDeployed}`],
+      ["Replay Seed", `${snap.seed}`],
     ];
     resultStats.replaceChildren(
       ...statPairs.map(([k, v]) => {
@@ -1511,7 +1596,7 @@ async function boot(): Promise<void> {
       })
     );
 
-    if (lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
+    if (isVictory && lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
       resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Gold | +${lastClaimResult.elixir_awarded} Elixir`;
       resultLoot.classList.remove("hidden");
     } else if (st && !isVictory) {
@@ -1574,6 +1659,7 @@ async function boot(): Promise<void> {
 
     resultActions.replaceChildren(...actionBtns);
     resultModal.classList.remove("hidden");
+    returnBtn.focus();
   }
 
   function enterRaidMode(campaignId: number | null): void {
@@ -1589,8 +1675,10 @@ async function boot(): Promise<void> {
     replayFrameIdx = 0;
     frameAccumMs = 0;
     playing = false;
+    battleLocked = false;
     raidClaimed = false;
     lastClaimResult = null;
+    endedSnapshot = null;
     resultShown = false;
     resetMilestoneTrackers();
 
@@ -1633,7 +1721,7 @@ async function boot(): Promise<void> {
     const parsedSeed = Number(seedInput?.value ?? "4242");
     const seed = Number.isFinite(parsedSeed) && parsedSeed >= 0 ? Math.floor(parsedSeed) : 4242;
     const targetMap = activeMapVillage();
-    const prevIdx = preserveFrameTick ? replayFrameIdx : 0;
+    const prevTick = preserveFrameTick && replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx]?.tick ?? 0 : 0;
     const prevAccum = preserveFrameTick ? frameAccumMs : 0;
     try {
       replay = core.simulateRaid({
@@ -1646,12 +1734,25 @@ async function boot(): Promise<void> {
         totems: raidMarkers.totems,
         max_ticks: 600,
       });
-      replayFrameIdx = Math.max(0, Math.min(replay.frames.length - 1, prevIdx));
+      if (preserveFrameTick && replay.frames.length > 0) {
+        let matchedIdx = replay.frames.length - 1;
+        for (let i = 0; i < replay.frames.length; i += 1) {
+          if ((replay.frames[i]?.tick ?? 0) >= prevTick) {
+            matchedIdx = i;
+            break;
+          }
+        }
+        replayFrameIdx = matchedIdx;
+      } else {
+        replayFrameIdx = 0;
+      }
       frameAccumMs = prevAccum;
       playing = true;
       resultShown = false;
       if (!preserveFrameTick) {
         resetMilestoneTrackers();
+      } else {
+        syncTrackersToFrame(replay.frames[replayFrameIdx] ?? null);
       }
       lastAnimTs = performance.now();
       updateBattleHudLive();
@@ -1665,8 +1766,10 @@ async function boot(): Promise<void> {
     sfx.play("transcendent_deploy", 0.03);
     replay = null;
     playing = false;
+    battleLocked = false;
     raidClaimed = false;
     lastClaimResult = null;
+    endedSnapshot = null;
     resultShown = false;
     const lvOf = (k: string): number => unitLevelFromVillage(village.unit_levels, k);
     raidMarkers = {
@@ -1775,8 +1878,10 @@ async function boot(): Promise<void> {
     replayFrameIdx = 0;
     frameAccumMs = 0;
     playing = false;
+    battleLocked = false;
     raidClaimed = false;
     lastClaimResult = null;
+    endedSnapshot = null;
     resultShown = false;
     resetMilestoneTrackers();
     updateBattleHudLive();
@@ -1835,6 +1940,7 @@ async function boot(): Promise<void> {
     playing = false;
     replayFrameIdx = Math.max(0, Math.min(replay.frames.length - 1, Number(replayScrubber.value)));
     frameAccumMs = 0;
+    syncTrackersToFrame(replay.frames[replayFrameIdx] ?? null);
     updateBattleHudLive();
   });
 
@@ -1960,13 +2066,22 @@ async function boot(): Promise<void> {
         renderContextDock();
       }
     } else if (mode === "raid") {
-      if (resultShown) {
+      if (resultShown || battleLocked) {
+        if (battleLocked) {
+          showToast("Watching locked replay. Click Reset or Retry to start a new raid.", true);
+        }
         return;
       }
       const targetMap = activeMapVillage();
-      const currentTick = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx]?.tick ?? 0 : 0;
+      const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
+      const currentTick = curFrame ? curFrame.tick : 0;
       const hadReplay = replay !== null;
-      const nextDropTick = hadReplay ? Math.min(598, currentTick + 2) : 0;
+      if (hadReplay && currentTick >= 598) {
+        sfx.play("ui_error", 0.02);
+        showToast("Battle timer expired. End battle or Retry to deploy again.", true);
+        return;
+      }
+      const nextDropTick = hadReplay ? currentTick + (currentTick % 2 === 0 ? 2 : 1) : 0;
 
       if (raidBrush.category !== "totem" && findBuildingAtTile(targetMap, tile) !== null) {
         sfx.play("ui_error", 0.02);
@@ -2004,6 +2119,12 @@ async function boot(): Promise<void> {
           showToast("Totem deployment cap reached (32 max)", true);
           return;
         }
+        const anyAliveNow = curFrame ? curFrame.actors.some((a) => a.alive) : false;
+        if (hadReplay && !anyAliveNow && raidBrush.kind !== "Redemption") {
+          sfx.play("ui_error", 0.02);
+          showToast("Deploy a Unit or Totem of Redemption first", true);
+          return;
+        }
         raidMarkers.totems.push({
           tick: hadReplay ? nextDropTick : 4,
           kind: raidBrush.kind,
@@ -2034,6 +2155,11 @@ async function boot(): Promise<void> {
 
   window.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
+      if (resultShown) {
+        sfx.play("ui_back", 0.03);
+        returnToVillage();
+        return;
+      }
       if (activeModal !== null) {
         closeModal(true);
         return;
@@ -2060,6 +2186,7 @@ async function boot(): Promise<void> {
     }
     if ((ev.key === "m" || ev.key === "M") && mode === "base" && selectedBuildingId !== null) {
       sfx.play("ui_click", 0.04);
+      selectedPalette = null;
       movingBuildingId = selectedBuildingId;
       renderVillageHud();
       return;
