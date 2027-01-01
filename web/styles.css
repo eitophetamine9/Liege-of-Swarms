@@ -142,6 +142,12 @@ textarea {
   color: #f6efe4;
 }
 
+.clash-btn.is-muted {
+  opacity: 0.72;
+  border-color: #8a5652;
+  color: #d4b9b4;
+}
+
 .clash-slider {
   -webkit-appearance: none;
   appearance: none;

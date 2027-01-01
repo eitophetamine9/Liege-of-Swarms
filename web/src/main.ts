@@ -765,6 +765,23 @@ async function boot(): Promise<void> {
     }
   }
 
+  function positionAudioMixer(): void {
+    if (!audioMixerPopover || !audioMixerOpen) {
+      return;
+    }
+    const trigger = mode === "raid" ? btnRaidAudio : btnOpenAudio;
+    let topPx = 128;
+    if (trigger) {
+      const rect = trigger.getBoundingClientRect();
+      if (rect.height > 0) {
+        topPx = Math.round(rect.bottom + 8);
+      }
+    }
+    const popH = audioMixerPopover.offsetHeight || 190;
+    const maxTop = Math.max(12, window.innerHeight - popH - 12);
+    audioMixerPopover.style.top = `${Math.max(12, Math.min(maxTop, topPx))}px`;
+  }
+
   function setAudioMixerOpen(open: boolean, playAudio = false): void {
     if (audioMixerOpen === open) {
       return;
@@ -775,6 +792,7 @@ async function boot(): Promise<void> {
     btnRaidAudio?.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
       syncAudioButtons();
+      positionAudioMixer();
     }
     if (playAudio) {
       sfx.play(open ? "panel_open" : "panel_close", 0.03);
@@ -1457,7 +1475,13 @@ async function boot(): Promise<void> {
     if (!contextDock || !ctxTitle || !ctxSubtitle || !ctxActions || !ctxSprite) {
       return;
     }
-    if (mode !== "base" || movingBuildingId !== null || selectedBuildRule !== null || selectedBuildingId === null) {
+    if (
+      mode !== "base" ||
+      movingBuildingId !== null ||
+      selectedBuildRule !== null ||
+      wallChainDrag !== null ||
+      selectedBuildingId === null
+    ) {
       contextDock.classList.add("hidden");
       tutorial?.onStateChanged();
       return;
@@ -2320,10 +2344,10 @@ async function boot(): Promise<void> {
       bgmSlider.addEventListener("input", () => {
         const pct = Number(bgmSlider.value);
         unlockAudio();
+        bgm.setVolume(pct / 100);
         if (pct > 0 && bgm.isMuted()) {
           bgm.setMuted(false);
         }
-        bgm.setVolume(pct / 100);
         syncAudioButtons();
       });
       bgmRow.append(bgmLabel, bgmSlider);
@@ -3608,10 +3632,10 @@ async function boot(): Promise<void> {
   mixerBgmSlider?.addEventListener("input", () => {
     const pct = Number(mixerBgmSlider.value);
     unlockAudio();
+    bgm.setVolume(pct / 100);
     if (pct > 0 && bgm.isMuted()) {
       bgm.setMuted(false);
     }
-    bgm.setVolume(pct / 100);
     syncAudioButtons();
   });
 
@@ -3794,7 +3818,10 @@ async function boot(): Promise<void> {
   };
   window.addEventListener("pointerdown", handleGestureUnlock);
   window.addEventListener("keydown", handleGestureUnlock);
-  window.addEventListener("resize", () => resizeCanvas(true));
+  window.addEventListener("resize", () => {
+    resizeCanvas(true);
+    positionAudioMixer();
+  });
 
   canvas.addEventListener("pointerdown", (ev) => {
     unlockAudio();
@@ -3836,6 +3863,7 @@ async function boot(): Promise<void> {
             hoveredBuildingId = null;
             canvas.setPointerCapture(ev.pointerId);
             sfx.play("ui_click", 0.05);
+            renderContextDock();
             renderPlacementBanner();
             updateCanvasCursor();
             return;
@@ -4057,6 +4085,7 @@ async function boot(): Promise<void> {
       wallChainDrag = null;
       hoveredWallArrowIdx = null;
       renderPlacementBanner();
+      renderContextDock();
     }
     if (layoutDraggingTarget !== null) {
       layoutMoving = null;
@@ -4650,7 +4679,10 @@ async function boot(): Promise<void> {
       }
       if (selectedBuildingId !== null && mode === "base") {
         selectedBuildingId = null;
+        hoveredWallArrowIdx = null;
+        hoveredBuildingId = null;
         renderContextDock();
+        updateCanvasCursor();
         return;
       }
     }

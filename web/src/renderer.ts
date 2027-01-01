@@ -316,7 +316,12 @@ export function pickWallArrowAtScreen(
     return null;
   }
   const pt = clientToCanvasPt(canvas, clientX, clientY);
-  const hitRadius = Math.max(20, 16 * camera.zoom);
+  if (pointInIsoDiamond(pt.x, pt.y, handles.anchorPos.x, handles.anchorPos.y, 1, 1, camera)) {
+    return null;
+  }
+  const anchorCenter = gridToIso(handles.anchorPos.x + 0.5, handles.anchorPos.y + 0.5, camera);
+  const anchorDist = Math.hypot(pt.x - anchorCenter.x, pt.y - anchorCenter.y);
+  const hitRadius = Math.max(12, 12.5 * camera.zoom);
   let bestIdx: number | null = null;
   let bestDist = hitRadius;
   for (let i = 0; i < handles.dirs.length; i += 1) {
@@ -326,7 +331,7 @@ export function pickWallArrowAtScreen(
     }
     const center = gridToIso(dir.tile.x + 0.5, dir.tile.y + 0.5, camera);
     const dist = Math.hypot(pt.x - center.x, pt.y - center.y);
-    if (dist <= bestDist) {
+    if (dist <= bestDist && dist < anchorDist) {
       bestDist = dist;
       bestIdx = i;
     }
