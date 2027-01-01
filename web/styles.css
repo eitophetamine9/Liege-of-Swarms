@@ -457,7 +457,8 @@ textarea {
   background: rgba(18, 15, 13, 0.92);
   border: 1px solid #8a6c3a;
   color: #f7d66b;
-  font-family: "Exo 2", system-ui, sans-serif;
+  font-family: "Alegreya", Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
   font-size: 9px;
   font-weight: 800;
   line-height: 1.3;
