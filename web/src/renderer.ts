@@ -215,14 +215,17 @@ export function pickBuildingAtScreen(
   const cy = pt.y;
   const hh = (ISO_TILE_H * camera.zoom) / 2;
 
-  const sorted = [...village.buildings].sort((a, b) => {
-    const depthA = a.pos.x + a.footprint.w / 2 + a.pos.y + a.footprint.h / 2;
-    const depthB = b.pos.x + b.footprint.w / 2 + b.pos.y + b.footprint.h / 2;
-    if (depthB !== depthA) {
-      return depthB - depthA;
-    }
-    return b.id - a.id;
-  });
+  const sorted = village.buildings
+    .map((building, idx) => ({ building, idx }))
+    .sort((a, b) => {
+      const depthA = a.building.pos.x + a.building.footprint.w / 2 + a.building.pos.y + a.building.footprint.h / 2;
+      const depthB = b.building.pos.x + b.building.footprint.w / 2 + b.building.pos.y + b.building.footprint.h / 2;
+      if (depthB !== depthA) {
+        return depthB - depthA;
+      }
+      return b.idx - a.idx;
+    })
+    .map((entry) => entry.building);
 
   for (const b of sorted) {
     if (pointInIsoDiamond(cx, cy, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera)) {

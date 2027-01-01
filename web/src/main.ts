@@ -1088,7 +1088,7 @@ async function boot(): Promise<void> {
       upBtn.className = "clash-btn clash-btn-emerald px-3 font-num text-xs";
       upBtn.textContent =
         b.level >= maxForB
-          ? b.kind === "Core"
+          ? b.level >= catalog.max_core_level
             ? "MAX LV 7"
             : "UPG CORE FIRST"
           : !hasBuilder
@@ -2322,7 +2322,8 @@ async function boot(): Promise<void> {
         if (layoutMoving.type === "building") {
           const b = draftBuildings.find((item) => item.id === layoutMoving?.id);
           if (b) {
-            layoutActionBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))} Lv ${b.level}: Click an open tile to place`;
+            const lvText = b.level === 0 ? "(Constructing)" : `Lv ${b.level}`;
+            layoutActionBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))} ${lvText}: Click an open tile to place`;
             layoutActionBanner.classList.remove("hidden");
           } else {
             layoutActionBanner.classList.add("hidden");
@@ -3788,6 +3789,16 @@ async function boot(): Promise<void> {
             const nextLv = levelById.get(sb.id);
             if (nextLv !== undefined) {
               sb.level = nextLv;
+            }
+          }
+          if (layoutStashBrush !== null && layoutStashBrush.type === "building") {
+            const brush = layoutStashBrush;
+            const stillHas = stashedBuildings.some(
+              (sb) => buildingKindName(sb.kind) === brush.kindName && sb.level === brush.level
+            );
+            if (!stillHas) {
+              layoutStashBrush = null;
+              updateCanvasCursor();
             }
           }
           renderLayoutHud();
