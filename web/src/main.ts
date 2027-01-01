@@ -1537,7 +1537,7 @@ async function boot(): Promise<void> {
       const ta = document.createElement("textarea");
       ta.rows = 5;
       ta.setAttribute("aria-label", "Base64 village save data");
-      ta.className = "w-full bg-[#14110e] border-2 border-[#594b3b] rounded-lg p-2.5 font-mono text-xs text-[#f6efe4]";
+      ta.className = "w-full bg-[#14110e] border-2 border-[#594b3b] rounded-lg p-2.5 text-xs text-[#f6efe4] break-all";
       ta.value = exportVillageBase64(village);
       nodes.push(ta);
 
