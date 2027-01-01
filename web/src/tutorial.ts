@@ -420,7 +420,8 @@ export class TutorialController {
       this.baseMood = "idle";
       this.troopsDeployedInRaid = false;
       this.lines = [
-        "* Watch your Army Cap below! Click open grass to deploy units, or press QUICK SWARM and watch the Runic Stone Tablet ignite!",
+        "* Time to command your swarm yourself! Pick a Unit from your tray below, then click open grass around the enemy outpost to strike!",
+        "* Every placement counts: send frontliners first, then ranged attackers behind them to shatter the Crystal Core and ignite the Runes!",
       ];
       this.setObjective(`STEP ${stepNum}/${total} | DEPLOY YOUR SWARM`);
     } else {
@@ -543,7 +544,7 @@ export class TutorialController {
       }
     } else if (step === "deploy_troops") {
       if (!this.troopsDeployedInRaid && st.mode === "raid") {
-        this.applySpotlight("#btn-quick-swarm");
+        this.applySpotlight("#raid-tray-cards");
       } else {
         this.clearSpotlight();
       }

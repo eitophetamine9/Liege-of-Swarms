@@ -360,7 +360,7 @@ export class BgmManager {
       targetEntry.audio
         .play()
         .then(() => {
-          if (seq !== this.fadeSeq || this.muted || this.volume <= 0 || this.currentTrack !== targetKey) {
+          if (this.muted || this.volume <= 0 || this.currentTrack !== targetKey) {
             targetEntry.audio.volume = 0;
             if (!targetEntry.audio.paused) {
               targetEntry.audio.pause();
