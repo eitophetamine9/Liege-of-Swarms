@@ -42,6 +42,23 @@ export interface RaidMarkers {
   totems: TotemDeployPayload[];
 }
 
+export interface WallExtendDir {
+  dx: number;
+  dy: number;
+  tile: GridPos;
+}
+
+export interface WallExtendHandles {
+  anchorPos: GridPos;
+  dirs: WallExtendDir[];
+  hoveredDirIdx: number | null;
+}
+
+export interface WallChainGhost {
+  tiles: Array<{ pos: GridPos; valid: boolean }>;
+  totalCost: number;
+}
+
 export interface RenderState {
   mode: "base" | "layout" | "campaign" | "raid";
   gridWidth: number;
@@ -58,6 +75,8 @@ export interface RenderState {
   hoveredTrapId?: number | null;
   hoverTile: GridPos | null;
   placementGhost: PlacementGhost | null;
+  wallExtendHandles?: WallExtendHandles | null;
+  wallChainGhost?: WallChainGhost | null;
   raidMarkers: RaidMarkers;
   replayFrame: RaidFramePayload | null;
   nextReplayFrame: RaidFramePayload | null;
@@ -284,6 +303,35 @@ export function pickTrapAtScreen(
     }
   }
   return null;
+}
+
+export function pickWallArrowAtScreen(
+  canvas: HTMLCanvasElement,
+  camera: GridCamera,
+  handles: WallExtendHandles | null,
+  clientX: number,
+  clientY: number
+): number | null {
+  if (!handles || handles.dirs.length === 0) {
+    return null;
+  }
+  const pt = clientToCanvasPt(canvas, clientX, clientY);
+  const hitRadius = Math.max(20, 16 * camera.zoom);
+  let bestIdx: number | null = null;
+  let bestDist = hitRadius;
+  for (let i = 0; i < handles.dirs.length; i += 1) {
+    const dir = handles.dirs[i];
+    if (!dir) {
+      continue;
+    }
+    const center = gridToIso(dir.tile.x + 0.5, dir.tile.y + 0.5, camera);
+    const dist = Math.hypot(pt.x - center.x, pt.y - center.y);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
 }
 
 export function clampCamera(
@@ -1135,7 +1183,51 @@ export function renderGameCanvas(
     item.draw();
   }
 
-  if ((state.mode === "base" || state.mode === "layout") && state.placementGhost) {
+  if (state.mode === "base" && state.wallChainGhost && state.wallChainGhost.tiles.length > 0) {
+    const wallImg = resolveBuildingImage(bundle, "Wall", 1);
+    const sw = Math.round(28 * camera.zoom);
+    const sh = wallImg && wallImg.width > 0 ? Math.round(sw * (wallImg.height / wallImg.width)) : sw;
+    const sortedGhostTiles = [...state.wallChainGhost.tiles].sort(
+      (a, b) => a.pos.x + a.pos.y - (b.pos.x + b.pos.y)
+    );
+    let validCount = 0;
+    for (const tileEntry of sortedGhostTiles) {
+      const fill = tileEntry.valid ? "rgba(52, 211, 153, 0.36)" : "rgba(220, 38, 38, 0.42)";
+      const stroke = tileEntry.valid ? "#34d399" : "#ef4444";
+      drawIsoDiamond(ctx, tileEntry.pos.x, tileEntry.pos.y, 1, 1, camera, fill, stroke, 2);
+      if (tileEntry.valid) {
+        validCount += 1;
+        if (wallImg) {
+          const center = gridToIso(tileEntry.pos.x + 0.5, tileEntry.pos.y + 0.5, camera);
+          ctx.globalAlpha = 0.78;
+          ctx.drawImage(wallImg, Math.round(center.x - sw / 2), Math.round(center.y + hh * 0.48 - sh), sw, sh);
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+    const endTile = state.wallChainGhost.tiles[state.wallChainGhost.tiles.length - 1];
+    if (endTile) {
+      const endCenter = gridToIso(endTile.pos.x + 0.5, endTile.pos.y + 0.5, camera);
+      const badgeLabel = validCount > 0 ? `x${validCount}` : "BLOCKED";
+      const fontSize = Math.max(11, Math.round(11 * camera.zoom));
+      ctx.font = `800 ${fontSize}px Alegreya, Georgia, serif`;
+      const textW = ctx.measureText(badgeLabel).width;
+      const padX = Math.max(7, Math.round(7 * camera.zoom));
+      const boxW = Math.round(textW + padX * 2);
+      const boxH = Math.max(20, Math.round(19 * camera.zoom));
+      const bx = Math.round(endCenter.x - boxW / 2);
+      const by = Math.round(endCenter.y - Math.max(24, Math.round(24 * camera.zoom)) - boxH / 2);
+      ctx.fillStyle = "rgba(20, 17, 14, 0.92)";
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = validCount > 0 ? "#f7d66b" : "#ef4444";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, by, boxW, boxH);
+      ctx.fillStyle = validCount > 0 ? "#fff2c2" : "#fecaca";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badgeLabel, Math.round(bx + boxW / 2), Math.round(by + boxH / 2) + 1);
+    }
+  } else if ((state.mode === "base" || state.mode === "layout") && state.placementGhost) {
     const ghost = state.placementGhost;
     const fill = ghost.valid ? "rgba(110, 196, 78, 0.35)" : "rgba(220, 38, 38, 0.4)";
     const stroke = ghost.valid ? "#6ec44e" : "#dc2626";
@@ -1168,6 +1260,79 @@ export function renderGameCanvas(
       state.hoverTile.y < state.gridHeight
     ) {
       drawIsoDiamond(ctx, state.hoverTile.x, state.hoverTile.y, 1, 1, camera, "rgba(123, 230, 237, 0.25)", "#7be6ed", 2);
+    }
+  }
+
+  if (state.mode === "base" && state.wallExtendHandles && state.wallExtendHandles.dirs.length > 0 && !state.wallChainGhost) {
+    const handles = state.wallExtendHandles;
+    const anchorCenter = gridToIso(handles.anchorPos.x + 0.5, handles.anchorPos.y + 0.5, camera);
+    const pulseWave = state.reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(state.animTimeMs * 0.007);
+    const pulseShift = state.reducedMotion ? 0 : Math.sin(state.animTimeMs * 0.007) * 1.6 * camera.zoom;
+
+    for (let i = 0; i < handles.dirs.length; i += 1) {
+      const dir = handles.dirs[i];
+      if (!dir) {
+        continue;
+      }
+      const hovered = handles.hoveredDirIdx === i;
+      drawIsoDiamond(
+        ctx,
+        dir.tile.x,
+        dir.tile.y,
+        1,
+        1,
+        camera,
+        hovered ? "rgba(123, 230, 237, 0.28)" : "rgba(247, 214, 107, 0.14)",
+        hovered ? "#7be6ed" : "rgba(247, 214, 107, 0.6)",
+        hovered ? 2 : 1.5
+      );
+
+      const tileCenter = gridToIso(dir.tile.x + 0.5, dir.tile.y + 0.5, camera);
+      const vx = tileCenter.x - anchorCenter.x;
+      const vy = tileCenter.y - anchorCenter.y;
+      const vLen = Math.hypot(vx, vy) || 1;
+      const angle = Math.atan2(vy, vx);
+      const nudge = hovered ? 2.2 * camera.zoom : pulseShift * 0.65;
+      const cx = tileCenter.x + (vx / vLen) * nudge;
+      const cy = tileCenter.y + (vy / vLen) * nudge;
+
+      const badgeR = Math.max(10, Math.round((hovered ? 12 : 10.5) * camera.zoom));
+      const glowR = badgeR + Math.max(3, Math.round((hovered ? 6 : 3 + pulseWave * 2.5) * camera.zoom));
+
+      ctx.fillStyle = hovered
+        ? "rgba(123, 230, 237, 0.34)"
+        : `rgba(247, 214, 107, ${(0.22 + pulseWave * 0.16).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(Math.round(cx), Math.round(cy), glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(20, 17, 14, 0.88)";
+      ctx.beginPath();
+      ctx.arc(Math.round(cx), Math.round(cy), badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = hovered ? "#ffffff" : "#f7d66b";
+      ctx.lineWidth = hovered ? 2.2 : 1.8;
+      ctx.stroke();
+
+      const sz = badgeR * 0.68;
+      ctx.save();
+      ctx.translate(Math.round(cx), Math.round(cy));
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(sz, 0);
+      ctx.lineTo(-sz * 0.15, -sz * 0.78);
+      ctx.lineTo(-sz * 0.15, -sz * 0.34);
+      ctx.lineTo(-sz * 0.85, -sz * 0.34);
+      ctx.lineTo(-sz * 0.85, sz * 0.34);
+      ctx.lineTo(-sz * 0.15, sz * 0.34);
+      ctx.lineTo(-sz * 0.15, sz * 0.78);
+      ctx.closePath();
+      ctx.fillStyle = hovered ? "#e0fcff" : "#f7d66b";
+      ctx.fill();
+      ctx.strokeStyle = "#1b1713";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
     }
   }
 

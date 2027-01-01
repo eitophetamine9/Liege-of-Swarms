@@ -7,12 +7,16 @@ import {
   MIN_CAMERA_ZOOM,
   pickBuildingAtScreen,
   pickTrapAtScreen,
+  pickWallArrowAtScreen,
   renderGameCanvas,
   screenToTileFloat,
   zoomCameraAt,
   type GridCamera,
   type PlacementGhost,
   type RaidMarkers,
+  type WallChainGhost,
+  type WallExtendDir,
+  type WallExtendHandles,
 } from "./renderer.js";
 import {
   createCampaignRuneTablet,
@@ -83,6 +87,33 @@ type LayoutTarget =
 type LayoutStashBrush =
   | { type: "building"; kindName: string; level: number }
   | { type: "trap"; kind: string; level: number };
+
+interface WallBuildInfo {
+  rule: BuildingRuleSpecPayload;
+  ownedWalls: number;
+  maxWalls: number;
+  remainingCap: number;
+  unitCostGold: number;
+  unitCostElixir: number;
+  maxAffordable: number;
+  maxBuildable: number;
+}
+
+interface WallChainDragState {
+  source: "arrow" | "shop";
+  anchorPos: GridPos;
+  dirDx: number;
+  dirDy: number;
+  ghost: WallChainGhost;
+  lastValidCount: number;
+}
+
+const WALL_CARDINAL_DIRS: ReadonlyArray<{ dx: number; dy: number }> = [
+  { dx: 1, dy: 0 },
+  { dx: -1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: 0, dy: -1 },
+];
 
 const UNIT_LIST = ["Heretics", "Sharpshooter", "Crusader", "CavalryKnights", "Brutes", "Gryphon", "Wyrm"];
 const TRANSCENDENT_LIST = ["Krypton", "Euphenia", "Midas", "CountRaatid"];
@@ -384,48 +415,6 @@ function computeMilestonesLocal(pct: number, coreDown: boolean): number {
   return count;
 }
 
-function collectOpenPerimeterTiles(targetMap: VillageStatePayload, gridW: number, gridH: number): GridPos[] {
-  const candidates: GridPos[] = [
-    { x: 10, y: 16 },
-    { x: 10, y: 18 },
-    { x: 10, y: 20 },
-    { x: 10, y: 22 },
-    { x: 11, y: 15 },
-    { x: 11, y: 23 },
-    { x: 14, y: 10 },
-    { x: 17, y: 10 },
-    { x: 20, y: 10 },
-    { x: 23, y: 10 },
-    { x: 29, y: 16 },
-    { x: 29, y: 19 },
-    { x: 29, y: 22 },
-    { x: 15, y: 29 },
-    { x: 19, y: 29 },
-    { x: 23, y: 29 },
-    { x: 6, y: 18 },
-    { x: 6, y: 20 },
-    { x: 18, y: 6 },
-    { x: 20, y: 6 },
-    { x: 33, y: 18 },
-    { x: 18, y: 33 },
-  ];
-  const valid: GridPos[] = [];
-  for (const pt of candidates) {
-    if (pt.x >= 0 && pt.y >= 0 && pt.x < gridW && pt.y < gridH && findBuildingAtTile(targetMap, pt) === null) {
-      valid.push(pt);
-    }
-  }
-  if (valid.length === 0) {
-    for (let x = 2; x < gridW - 2; x += 2) {
-      const pt = { x, y: 2 };
-      if (findBuildingAtTile(targetMap, pt) === null) {
-        valid.push(pt);
-      }
-    }
-  }
-  return valid.length > 0 ? valid : [{ x: 1, y: 1 }];
-}
-
 async function boot(): Promise<void> {
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement | null;
   const villageHud = document.getElementById("village-hud");
@@ -444,11 +433,22 @@ async function boot(): Promise<void> {
   const btnToggleSfx = document.getElementById("btn-toggle-sfx") as HTMLButtonElement | null;
   const btnRaidBgm = document.getElementById("btn-raid-bgm") as HTMLButtonElement | null;
   const btnRaidSfx = document.getElementById("btn-raid-sfx") as HTMLButtonElement | null;
+  const btnOpenAudio = document.getElementById("btn-open-audio") as HTMLButtonElement | null;
+  const btnRaidAudio = document.getElementById("btn-raid-audio") as HTMLButtonElement | null;
+  const audioMixerPopover = document.getElementById("audio-mixer-popover");
+  const btnCloseAudioMixer = document.getElementById("btn-close-audio-mixer") as HTMLButtonElement | null;
+  const mixerBgmToggle = document.getElementById("mixer-bgm-toggle") as HTMLButtonElement | null;
+  const mixerBgmSlider = document.getElementById("mixer-bgm-slider") as HTMLInputElement | null;
+  const mixerBgmPct = document.getElementById("mixer-bgm-pct");
+  const mixerSfxToggle = document.getElementById("mixer-sfx-toggle") as HTMLButtonElement | null;
+  const mixerSfxSlider = document.getElementById("mixer-sfx-slider") as HTMLInputElement | null;
+  const mixerSfxPct = document.getElementById("mixer-sfx-pct");
   const tutorialLayer = document.getElementById("tutorial-layer");
   const toastEl = document.getElementById("toast-banner");
 
   const placementBanner = document.getElementById("placement-banner");
   const placementBannerText = document.getElementById("placement-banner-text");
+  const btnCancelPlacement = document.getElementById("btn-cancel-placement") as HTMLButtonElement | null;
   const contextDock = document.getElementById("context-dock");
   const ctxSprite = document.getElementById("ctx-sprite") as HTMLImageElement | null;
   const ctxTitle = document.getElementById("ctx-title");
@@ -615,6 +615,9 @@ async function boot(): Promise<void> {
   let hoverTileFloat: { x: number; y: number } | null = null;
   let hoveredBuildingId: number | null = null;
   let hoveredTrapId: number | null = null;
+  let hoveredWallArrowIdx: number | null = null;
+  let wallChainDrag: WallChainDragState | null = null;
+  let audioMixerOpen = false;
   let activeModal: ActiveModal = null;
 
   let draftBuildings: PlacedBuildingPayload[] = [];
@@ -700,19 +703,303 @@ async function boot(): Promise<void> {
   }
 
   function syncAudioButtons(): void {
-    const sfxLabel = sfx.isMuted() ? "SFX OFF" : "SFX ON";
+    const sfxMuted = sfx.isMuted();
+    const bgmMuted = bgm.isMuted();
+    const sfxPct = Math.round(sfx.getVolume() * 100);
+    const bgmPct = Math.round(bgm.getVolume() * 100);
+    const sfxLabel = sfxMuted ? "SFX OFF" : "SFX ON";
     if (btnToggleSfx) {
       btnToggleSfx.textContent = sfxLabel;
     }
     if (btnRaidSfx) {
       btnRaidSfx.textContent = sfxLabel;
     }
-    const bgmLabel = bgm.isMuted() ? "BGM OFF" : "BGM ON";
+    const bgmLabel = bgmMuted ? "BGM OFF" : "BGM ON";
     if (btnToggleBgm) {
       btnToggleBgm.textContent = bgmLabel;
     }
     if (btnRaidBgm) {
       btnRaidBgm.textContent = bgmLabel;
+    }
+    if (mixerBgmToggle) {
+      mixerBgmToggle.textContent = bgmMuted ? "OFF" : "ON";
+      mixerBgmToggle.setAttribute("aria-pressed", bgmMuted ? "false" : "true");
+      mixerBgmToggle.classList.toggle("is-muted", bgmMuted);
+    }
+    if (mixerBgmSlider) {
+      mixerBgmSlider.value = String(bgmMuted ? 0 : bgmPct);
+    }
+    if (mixerBgmPct) {
+      mixerBgmPct.textContent = `${bgmMuted ? 0 : bgmPct}%`;
+    }
+    if (mixerSfxToggle) {
+      mixerSfxToggle.textContent = sfxMuted ? "OFF" : "ON";
+      mixerSfxToggle.setAttribute("aria-pressed", sfxMuted ? "false" : "true");
+      mixerSfxToggle.classList.toggle("is-muted", sfxMuted);
+    }
+    if (mixerSfxSlider) {
+      mixerSfxSlider.value = String(sfxMuted ? 0 : sfxPct);
+    }
+    if (mixerSfxPct) {
+      mixerSfxPct.textContent = `${sfxMuted ? 0 : sfxPct}%`;
+    }
+    const bothMuted = bgmMuted && sfxMuted;
+    btnOpenAudio?.classList.toggle("is-muted", bothMuted);
+    btnRaidAudio?.classList.toggle("is-muted", bothMuted);
+
+    const settingsBgmSlider = document.getElementById("bgm-volume-slider") as HTMLInputElement | null;
+    const settingsBgmLabel = document.getElementById("settings-bgm-label");
+    if (settingsBgmSlider) {
+      settingsBgmSlider.value = String(bgmMuted ? 0 : bgmPct);
+    }
+    if (settingsBgmLabel) {
+      settingsBgmLabel.textContent = `Music Volume (BGM) (${bgmMuted ? 0 : bgmPct}%)`;
+    }
+    const settingsSfxSlider = document.getElementById("sfx-volume-slider") as HTMLInputElement | null;
+    const settingsSfxLabel = document.getElementById("settings-sfx-label");
+    if (settingsSfxSlider) {
+      settingsSfxSlider.value = String(sfxMuted ? 0 : sfxPct);
+    }
+    if (settingsSfxLabel) {
+      settingsSfxLabel.textContent = `Sound Effects Volume (SFX) (${sfxMuted ? 0 : sfxPct}%)`;
+    }
+  }
+
+  function setAudioMixerOpen(open: boolean, playAudio = false): void {
+    if (audioMixerOpen === open) {
+      return;
+    }
+    audioMixerOpen = open;
+    audioMixerPopover?.classList.toggle("hidden", !open);
+    btnOpenAudio?.setAttribute("aria-expanded", open ? "true" : "false");
+    btnRaidAudio?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      syncAudioButtons();
+    }
+    if (playAudio) {
+      sfx.play(open ? "panel_open" : "panel_close", 0.03);
+    }
+  }
+
+  function getWallBuildInfo(): WallBuildInfo | null {
+    const rule = (catalog.building_rules ?? []).find((r) => r.kind === "Wall");
+    if (!rule) {
+      return null;
+    }
+    const ownedWalls = countOwnedBuildings(village, "Wall");
+    const maxWalls = maxCountAtCore(rule, village.core_level);
+    const remainingCap = Math.max(0, maxWalls - ownedWalls);
+    const unitCostGold = rule.build_gold;
+    const unitCostElixir = rule.build_elixir;
+    const maxByGold = unitCostGold > 0 ? Math.floor(village.gold / unitCostGold) : remainingCap;
+    const maxByElixir = unitCostElixir > 0 ? Math.floor(village.elixir / unitCostElixir) : remainingCap;
+    const maxAffordable = Math.min(maxByGold, maxByElixir);
+    const maxBySlots = Math.max(0, 256 - village.buildings.length);
+    const maxBuildable =
+      village.core_level < rule.unlock_core ? 0 : Math.min(remainingCap, maxAffordable, maxBySlots);
+    return {
+      rule,
+      ownedWalls,
+      maxWalls,
+      remainingCap,
+      unitCostGold,
+      unitCostElixir,
+      maxAffordable,
+      maxBuildable,
+    };
+  }
+
+  function computeWallExtendHandles(): WallExtendHandles | null {
+    if (
+      mode !== "base" ||
+      activeModal !== null ||
+      movingBuildingId !== null ||
+      selectedBuildRule !== null ||
+      selectedBuildingId === null ||
+      wallChainDrag !== null
+    ) {
+      return null;
+    }
+    const b = village.buildings.find((item) => item.id === selectedBuildingId);
+    if (!b || b.kind !== "Wall") {
+      return null;
+    }
+    const info = getWallBuildInfo();
+    if (!info || info.maxBuildable <= 0) {
+      return null;
+    }
+    const dirs: WallExtendDir[] = [];
+    for (const d of WALL_CARDINAL_DIRS) {
+      const pos: GridPos = { x: b.pos.x + d.dx, y: b.pos.y + d.dy };
+      if (canPlaceLocally(village, pos, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height, null)) {
+        dirs.push({ dx: d.dx, dy: d.dy, tile: pos });
+      }
+    }
+    if (dirs.length === 0) {
+      return null;
+    }
+    const clampedHover =
+      hoveredWallArrowIdx !== null && hoveredWallArrowIdx >= 0 && hoveredWallArrowIdx < dirs.length
+        ? hoveredWallArrowIdx
+        : null;
+    return {
+      anchorPos: { x: b.pos.x, y: b.pos.y },
+      dirs,
+      hoveredDirIdx: clampedHover,
+    };
+  }
+
+  function computeWallChainFromAnchor(
+    anchorPos: GridPos,
+    dirDx: number,
+    dirDy: number,
+    targetTileFloat: { x: number; y: number },
+    maxBuildable: number,
+    unitCost: number
+  ): WallChainGhost {
+    const relX = targetTileFloat.x - (anchorPos.x + 0.5);
+    const relY = targetTileFloat.y - (anchorPos.y + 0.5);
+    const proj = relX * dirDx + relY * dirDy;
+    const desiredLen = Math.max(1, Math.round(proj));
+    const tiles: Array<{ pos: GridPos; valid: boolean }> = [];
+    let validCount = 0;
+    let blocked = false;
+    for (let step = 1; step <= desiredLen; step += 1) {
+      const pos: GridPos = { x: anchorPos.x + dirDx * step, y: anchorPos.y + dirDy * step };
+      if (pos.x < 0 || pos.y < 0 || pos.x >= catalog.grid_width || pos.y >= catalog.grid_height) {
+        break;
+      }
+      const canBuildTile =
+        !blocked &&
+        validCount < maxBuildable &&
+        canPlaceLocally(village, pos, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height, null);
+      if (canBuildTile) {
+        tiles.push({ pos, valid: true });
+        validCount += 1;
+      } else {
+        tiles.push({ pos, valid: false });
+        blocked = true;
+      }
+    }
+    return {
+      tiles,
+      totalCost: validCount * unitCost,
+    };
+  }
+
+  function computeShopWallChain(
+    startPos: GridPos,
+    targetTileFloat: { x: number; y: number },
+    maxBuildable: number,
+    unitCost: number
+  ): { dirDx: number; dirDy: number; ghost: WallChainGhost } {
+    const relX = targetTileFloat.x - (startPos.x + 0.5);
+    const relY = targetTileFloat.y - (startPos.y + 0.5);
+    let dirDx = 0;
+    let dirDy = 0;
+    let steps = 0;
+    if (Math.abs(relX) >= 0.5 || Math.abs(relY) >= 0.5) {
+      if (Math.abs(relX) >= Math.abs(relY)) {
+        dirDx = relX >= 0 ? 1 : -1;
+        steps = Math.max(1, Math.round(Math.abs(relX)));
+      } else {
+        dirDy = relY >= 0 ? 1 : -1;
+        steps = Math.max(1, Math.round(Math.abs(relY)));
+      }
+    }
+    const tiles: Array<{ pos: GridPos; valid: boolean }> = [];
+    let validCount = 0;
+    let blocked = false;
+    for (let step = 0; step <= steps; step += 1) {
+      const pos: GridPos = { x: startPos.x + dirDx * step, y: startPos.y + dirDy * step };
+      if (pos.x < 0 || pos.y < 0 || pos.x >= catalog.grid_width || pos.y >= catalog.grid_height) {
+        break;
+      }
+      const canBuildTile =
+        !blocked &&
+        validCount < maxBuildable &&
+        canPlaceLocally(village, pos, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height, null);
+      if (canBuildTile) {
+        tiles.push({ pos, valid: true });
+        validCount += 1;
+      } else {
+        tiles.push({ pos, valid: false });
+        blocked = true;
+      }
+    }
+    return {
+      dirDx,
+      dirDy,
+      ghost: {
+        tiles,
+        totalCost: validCount * unitCost,
+      },
+    };
+  }
+
+  function cancelWallChainDrag(releasePointer = false): void {
+    if (wallChainDrag === null) {
+      return;
+    }
+    wallChainDrag = null;
+    hoveredWallArrowIdx = null;
+    if (releasePointer) {
+      if (activePointerId !== null && canvas && canvas.hasPointerCapture(activePointerId)) {
+        canvas.releasePointerCapture(activePointerId);
+      }
+      activePointerId = null;
+      isDragging = false;
+      dragMoved = false;
+    }
+  }
+
+  function commitWallChainDrag(drag: WallChainDragState): void {
+    const info = getWallBuildInfo();
+    if (!info) {
+      renderVillageHud();
+      updateCanvasCursor();
+      return;
+    }
+    const validTiles = drag.ghost.tiles.filter((t) => t.valid);
+    let builtCount = 0;
+    let lastBuiltId: number | null = null;
+    for (const entry of validTiles) {
+      const candidate: PlacedBuildingPayload = {
+        id: nextBuildingId(village),
+        kind: "Wall",
+        level: 1,
+        pos: { x: entry.pos.x, y: entry.pos.y },
+        footprint: { w: 1, h: 1 },
+        orb_mode: "SingleRamping",
+      };
+      try {
+        village = core.buildBuilding(nowSecs, village, 0, candidate);
+        builtCount += 1;
+        lastBuiltId = candidate.id;
+      } catch {
+        break;
+      }
+    }
+    if (builtCount > 0) {
+      saveVillageLocal(village);
+      selectedBuildingId = lastBuiltId;
+      if (drag.source === "shop") {
+        const afterInfo = getWallBuildInfo();
+        if (!afterInfo || afterInfo.maxBuildable <= 0) {
+          selectedBuildRule = null;
+        }
+      }
+      sfx.play("building_place", 0.04);
+      const costStr = formatBuildCost(builtCount * info.unitCostGold, builtCount * info.unitCostElixir);
+      showToast(`Built ${builtCount} Stone Wall${builtCount === 1 ? "" : "s"} (${costStr})`);
+      renderVillageHud();
+      updateCanvasCursor();
+      tutorial?.onBuildingPlaced();
+    } else {
+      sfx.play("ui_error", 0.02);
+      showToast("Cannot build Stone Wall here", true);
+      renderVillageHud();
+      updateCanvasCursor();
     }
   }
 
@@ -757,6 +1044,10 @@ async function boot(): Promise<void> {
     if (!canvas) {
       return;
     }
+    if (mode === "base" && wallChainDrag !== null) {
+      canvas.style.cursor = "crosshair";
+      return;
+    }
     if ((mode === "layout" && layoutDraggingTarget !== null) || (isDragging && dragMoved)) {
       canvas.style.cursor = "grabbing";
       return;
@@ -769,7 +1060,8 @@ async function boot(): Promise<void> {
       canvas.style.cursor = "crosshair";
       return;
     }
-    const isHoveringTarget = mode === "base" && hoveredBuildingId !== null;
+    const isHoveringTarget =
+      mode === "base" && (hoveredWallArrowIdx !== null || hoveredBuildingId !== null);
     canvas.style.cursor = isHoveringTarget ? "pointer" : "grab";
   }
 
@@ -815,7 +1107,7 @@ async function boot(): Promise<void> {
     }
     const mapVillage = activeMapVillage();
     let ghost: PlacementGhost | null = null;
-    if (mode === "base" && hoverTileFloat) {
+    if (mode === "base" && wallChainDrag === null && hoverTileFloat) {
       const hoverNearGrid = isNearGrid(hoverTileFloat);
       if (movingBuildingId !== null) {
         const moving = village.buildings.find((b) => b.id === movingBuildingId);
@@ -1025,6 +1317,8 @@ async function boot(): Promise<void> {
       hoveredTrapId: mode === "layout" ? hoveredTrapId : null,
       hoverTile,
       placementGhost: ghost,
+      wallExtendHandles: mode === "base" && wallChainDrag === null ? computeWallExtendHandles() : null,
+      wallChainGhost: mode === "base" && wallChainDrag !== null ? wallChainDrag.ghost : null,
       raidMarkers,
       replayFrame: curFrame,
       nextReplayFrame: nextFrame,
@@ -1118,6 +1412,21 @@ async function boot(): Promise<void> {
       tutorial?.onStateChanged();
       return;
     }
+    if (wallChainDrag !== null) {
+      const validCount = wallChainDrag.ghost.tiles.filter((t) => t.valid).length;
+      const wallInfo = getWallBuildInfo();
+      const costText = wallInfo
+        ? formatBuildCost(validCount * wallInfo.unitCostGold, validCount * wallInfo.unitCostElixir)
+        : `${wallChainDrag.ghost.totalCost} Swarm Tokens`;
+      placementBannerText.textContent =
+        validCount > 0
+          ? `Building ${validCount} Stone Wall${validCount === 1 ? "" : "s"} (${costText}) | Release to build`
+          : "Blocked or cap reached | Drag to an open tile";
+      btnCancelPlacement?.classList.add("hidden");
+      placementBanner.classList.remove("hidden");
+      return;
+    }
+    btnCancelPlacement?.classList.remove("hidden");
     if (movingBuildingId !== null) {
       const b = village.buildings.find((x) => x.id === movingBuildingId);
       if (b) {
@@ -1130,8 +1439,12 @@ async function boot(): Promise<void> {
     if (selectedBuildRule) {
       const name = labelFor(buildingKindName(selectedBuildRule.kind));
       const costText = formatBuildCost(selectedBuildRule.build_gold, selectedBuildRule.build_elixir);
-      const timeText = selectedBuildRule.build_secs === 0 ? "Instant" : formatDuration(selectedBuildRule.build_secs);
-      placementBannerText.textContent = `Placing ${name} (${selectedBuildRule.footprint.w}x${selectedBuildRule.footprint.h}) | ${costText} | ${timeText}`;
+      if (selectedBuildRule.kind === "Wall") {
+        placementBannerText.textContent = `Placing ${name} (1x1) | ${costText} | Click or drag straight to build a wall row`;
+      } else {
+        const timeText = selectedBuildRule.build_secs === 0 ? "Instant" : formatDuration(selectedBuildRule.build_secs);
+        placementBannerText.textContent = `Placing ${name} (${selectedBuildRule.footprint.w}x${selectedBuildRule.footprint.h}) | ${costText} | ${timeText}`;
+      }
       placementBanner.classList.remove("hidden");
       tutorial?.onStateChanged();
       return;
@@ -1170,6 +1483,13 @@ async function boot(): Promise<void> {
       ctxSubtitle.textContent = isConstructing
         ? `Constructing Lv 1 (${formatDuration(rem)} left)`
         : `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+    } else if (b.kind === "Wall") {
+      const wallInfo = getWallBuildInfo();
+      if (wallInfo && wallInfo.maxBuildable > 0) {
+        ctxSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Drag golden arrows to extend (${wallInfo.remainingCap} left)`;
+      } else {
+        ctxSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`;
+      }
     } else {
       ctxSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`;
     }
@@ -1194,6 +1514,7 @@ async function boot(): Promise<void> {
       sfx.play("ui_click", 0.04);
       movingBuildingId = b.id;
       hoveredBuildingId = null;
+      hoveredWallArrowIdx = null;
       renderPlacementBanner();
       renderContextDock();
       updateCanvasCursor();
@@ -1370,6 +1691,8 @@ async function boot(): Promise<void> {
   }
 
   function openModal(kind: Exclude<ActiveModal, null>): void {
+    setAudioMixerOpen(false, false);
+    cancelWallChainDrag(true);
     lastFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     activeModal = kind;
     renderActiveModal();
@@ -1981,22 +2304,27 @@ async function boot(): Promise<void> {
       const bgmRow = document.createElement("div");
       bgmRow.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3";
       const bgmLabel = document.createElement("label");
+      bgmLabel.id = "settings-bgm-label";
       bgmLabel.htmlFor = "bgm-volume-slider";
       bgmLabel.className = "font-num text-sm font-bold text-[#f6efe4]";
-      bgmLabel.textContent = `Music Volume (BGM) (${Math.round(bgm.getVolume() * 100)}%)`;
+      const initBgmPct = bgm.isMuted() ? 0 : Math.round(bgm.getVolume() * 100);
+      bgmLabel.textContent = `Music Volume (BGM) (${initBgmPct}%)`;
       const bgmSlider = document.createElement("input");
       bgmSlider.id = "bgm-volume-slider";
       bgmSlider.type = "range";
       bgmSlider.min = "0";
       bgmSlider.max = "100";
       bgmSlider.setAttribute("aria-label", "Background music volume");
-      bgmSlider.value = String(Math.round(bgm.getVolume() * 100));
+      bgmSlider.value = String(initBgmPct);
       bgmSlider.className = "w-44 accent-[#7be6ed]";
       bgmSlider.addEventListener("input", () => {
         const pct = Number(bgmSlider.value);
-        bgm.unlock();
+        unlockAudio();
+        if (pct > 0 && bgm.isMuted()) {
+          bgm.setMuted(false);
+        }
         bgm.setVolume(pct / 100);
-        bgmLabel.textContent = `Music Volume (BGM) (${pct}%)`;
+        syncAudioButtons();
       });
       bgmRow.append(bgmLabel, bgmSlider);
       nodes.push(bgmRow);
@@ -2004,24 +2332,33 @@ async function boot(): Promise<void> {
       const volRow = document.createElement("div");
       volRow.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3";
       const volLabel = document.createElement("label");
+      volLabel.id = "settings-sfx-label";
       volLabel.htmlFor = "sfx-volume-slider";
       volLabel.className = "font-num text-sm font-bold text-[#f6efe4]";
-      volLabel.textContent = `Sound Effects Volume (SFX) (${Math.round(sfx.getVolume() * 100)}%)`;
+      const initSfxPct = sfx.isMuted() ? 0 : Math.round(sfx.getVolume() * 100);
+      volLabel.textContent = `Sound Effects Volume (SFX) (${initSfxPct}%)`;
       const volSlider = document.createElement("input");
       volSlider.id = "sfx-volume-slider";
       volSlider.type = "range";
       volSlider.min = "0";
       volSlider.max = "100";
       volSlider.setAttribute("aria-label", "Sound effects volume");
-      volSlider.value = String(Math.round(sfx.getVolume() * 100));
+      volSlider.value = String(initSfxPct);
       volSlider.className = "w-44 accent-[#f7d66b]";
       volSlider.addEventListener("input", () => {
         const pct = Number(volSlider.value);
+        unlockAudio();
+        if (pct > 0 && sfx.isMuted()) {
+          sfx.setMuted(false);
+        }
         sfx.setVolume(pct / 100);
-        volLabel.textContent = `Sound Effects Volume (SFX) (${pct}%)`;
+        syncAudioButtons();
       });
       volSlider.addEventListener("change", () => {
-        sfx.play("ui_click", 0.03);
+        unlockAudio();
+        if (!sfx.isMuted() && sfx.getVolume() > 0) {
+          sfx.play("ui_click", 0.03);
+        }
       });
       volRow.append(volLabel, volSlider);
       nodes.push(volRow);
@@ -2477,6 +2814,7 @@ async function boot(): Promise<void> {
     if (resultShown) {
       return;
     }
+    setAudioMixerOpen(false, false);
     const targetMap = activeMapVillage();
     const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
 
@@ -2960,12 +3298,15 @@ async function boot(): Promise<void> {
   }
 
   function enterLayoutMode(): void {
+    setAudioMixerOpen(false, false);
+    cancelWallChainDrag(true);
     closeModal(false);
     selectedBuildingId = null;
     movingBuildingId = null;
     selectedBuildRule = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
+    hoveredWallArrowIdx = null;
 
     draftBuildings = village.buildings.map(cloneBuilding);
     draftTraps = village.traps.map(cloneTrap);
@@ -3028,6 +3369,8 @@ async function boot(): Promise<void> {
   }
 
   function enterRaidMode(campaignId: number | null): void {
+    setAudioMixerOpen(false, false);
+    cancelWallChainDrag(true);
     closeModal(false);
     resultModal?.classList.add("hidden");
     mode = "raid";
@@ -3037,6 +3380,7 @@ async function boot(): Promise<void> {
     selectedBuildRule = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
+    hoveredWallArrowIdx = null;
     raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
     replayFrameIdx = 0;
@@ -3066,7 +3410,7 @@ async function boot(): Promise<void> {
     if (raidStageHint) {
       raidStageHint.textContent = st
         ? st.strategy_hint
-        : "Click open grass to deploy unlocked Units within Army Capacity, Totems, or 1 Transcendent (Core 4+).";
+        : "Select a Unit, Totem, or Transcendent below, then click open grass to deploy your assault strategically.";
     }
     camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.18);
     bgm.setTrack("battle");
@@ -3078,6 +3422,8 @@ async function boot(): Promise<void> {
   }
 
   function returnToVillage(): void {
+    setAudioMixerOpen(false, false);
+    cancelWallChainDrag(true);
     resultModal?.classList.add("hidden");
     mode = "base";
     playing = false;
@@ -3144,119 +3490,6 @@ async function boot(): Promise<void> {
       sfx.play("ui_error", 0.02);
       showToast(err instanceof Error ? err.message : "Raid simulation failed", true);
     }
-  }
-
-  function populateQuickSwarm(): void {
-    refreshCoreReports();
-    replay = null;
-    playing = false;
-    battleLocked = false;
-    raidClaimed = false;
-    lastClaimResult = null;
-    lastClaimCapped = false;
-    endedSnapshot = null;
-    resultShown = false;
-
-    const targetMap = activeMapVillage();
-    const openTiles = collectOpenPerimeterTiles(targetMap, catalog.grid_width, catalog.grid_height);
-    const lvOf = (k: string): number => unitLevelFromVillage(village.unit_levels, k);
-
-    const unlockedUnits = villageLimits.unlocked_units.filter((u) => UNIT_LIST.includes(u));
-    const units: RaidMarkers["units"] = [];
-    let remaining = villageLimits.army_capacity;
-    let tileIdx = 0;
-    const nextPos = (): GridPos => {
-      const pt = openTiles[tileIdx % openTiles.length] ?? { x: 10, y: 18 };
-      tileIdx += 1;
-      return pt;
-    };
-
-    const preferredCoreMix: [string, number][] = [
-      ["Crusader", 2],
-      ["Brutes", 2],
-      ["CavalryKnights", 1],
-      ["Gryphon", 2],
-      ["Wyrm", 1],
-      ["Sharpshooter", 4],
-      ["Heretics", 4],
-    ];
-
-    let waveTick = 0;
-    for (const [kind, desired] of preferredCoreMix) {
-      if (!unlockedUnits.includes(kind)) {
-        continue;
-      }
-      const space = unitHousingSpace(kind);
-      for (let i = 0; i < desired; i += 1) {
-        if (space <= remaining && units.length < 200) {
-          units.push({ tick: waveTick, kind, level: lvOf(kind), pos: nextPos() });
-          remaining -= space;
-          waveTick = Math.min(20, waveTick + 2);
-        }
-      }
-    }
-
-    const fillerOrder = ["Sharpshooter", "Heretics", "Crusader", "Gryphon", "Brutes", "CavalryKnights", "Wyrm"].filter(
-      (u) => unlockedUnits.includes(u)
-    );
-    let safety = 0;
-    while (remaining > 0 && units.length < 200 && safety < 200) {
-      safety += 1;
-      let added = false;
-      for (const kind of fillerOrder) {
-        const space = unitHousingSpace(kind);
-        if (space <= remaining && units.length < 200) {
-          units.push({ tick: waveTick, kind, level: lvOf(kind), pos: nextPos() });
-          remaining -= space;
-          waveTick = Math.min(28, waveTick + 1);
-          added = true;
-        }
-      }
-      if (!added) {
-        break;
-      }
-    }
-
-    const transcendents: RaidMarkers["transcendents"] = [];
-    if (villageLimits.unlocked_transcendents.length > 0) {
-      const heroPriority = ["Euphenia", "Midas", "CountRaatid", "Krypton"];
-      const chosenHero =
-        heroPriority.find((h) => villageLimits.unlocked_transcendents.includes(h)) ??
-        villageLimits.unlocked_transcendents[0];
-      if (chosenHero) {
-        transcendents.push({
-          tick: 2,
-          kind: chosenHero,
-          level: village.core_level,
-          pos: openTiles[0] ?? { x: 10, y: 18 },
-        });
-      }
-    }
-
-    const totems: RaidMarkers["totems"] = [];
-    const coreBuilding = targetMap.buildings.find((b) => b.kind === "Core");
-    const totemPos: GridPos = coreBuilding
-      ? { x: Math.max(0, coreBuilding.pos.x - 1), y: Math.max(0, coreBuilding.pos.y) }
-      : { x: 18, y: 18 };
-    const totemPriority = ["Power", "Endurance", "Immortality", "Focus", "Mist", "Redemption"];
-    const unlockedTotems = totemPriority.filter((t) => villageLimits.unlocked_totems.includes(t));
-    for (let i = 0; i < Math.min(villageLimits.totem_capacity, unlockedTotems.length); i += 1) {
-      const tk = unlockedTotems[i];
-      if (tk) {
-        totems.push({
-          tick: 12 + i * 10,
-          kind: tk,
-          level: village.core_level,
-          pos: totemPos,
-        });
-      }
-    }
-
-    raidMarkers = { units, transcendents, totems };
-    sfx.play(transcendents.length > 0 ? "transcendent_deploy" : "unit_deploy", 0.04);
-    renderRaidTray();
-    runRaidSimulation(false);
-    tutorial?.onTroopsDeployed();
   }
 
   document.getElementById("btn-open-attack")?.addEventListener("click", () => {
@@ -3336,6 +3569,9 @@ async function boot(): Promise<void> {
 
   const handleToggleSfx = (): void => {
     unlockAudio();
+    if (sfx.isMuted() && sfx.getVolume() <= 0) {
+      sfx.setVolume(0.75);
+    }
     const muted = sfx.toggleMute();
     syncAudioButtons();
     if (!muted) {
@@ -3344,18 +3580,78 @@ async function boot(): Promise<void> {
   };
   btnToggleSfx?.addEventListener("click", handleToggleSfx);
   btnRaidSfx?.addEventListener("click", handleToggleSfx);
+  mixerSfxToggle?.addEventListener("click", handleToggleSfx);
 
   const handleToggleBgm = (): void => {
-    sfx.unlock();
+    unlockAudio();
+    if (bgm.isMuted() && bgm.getVolume() <= 0) {
+      bgm.setVolume(0.45);
+    }
     const muted = bgm.toggleMute();
     syncAudioButtons();
     sfx.play(muted ? "ui_back" : "ui_confirm", 0.03);
   };
   btnToggleBgm?.addEventListener("click", handleToggleBgm);
   btnRaidBgm?.addEventListener("click", handleToggleBgm);
+  mixerBgmToggle?.addEventListener("click", handleToggleBgm);
 
-  document.getElementById("btn-cancel-placement")?.addEventListener("click", () => {
+  const handleToggleAudioMixer = (): void => {
+    unlockAudio();
+    setAudioMixerOpen(!audioMixerOpen, true);
+  };
+  btnOpenAudio?.addEventListener("click", handleToggleAudioMixer);
+  btnRaidAudio?.addEventListener("click", handleToggleAudioMixer);
+  btnCloseAudioMixer?.addEventListener("click", () => {
+    setAudioMixerOpen(false, true);
+  });
+
+  mixerBgmSlider?.addEventListener("input", () => {
+    const pct = Number(mixerBgmSlider.value);
+    unlockAudio();
+    if (pct > 0 && bgm.isMuted()) {
+      bgm.setMuted(false);
+    }
+    bgm.setVolume(pct / 100);
+    syncAudioButtons();
+  });
+
+  mixerSfxSlider?.addEventListener("input", () => {
+    const pct = Number(mixerSfxSlider.value);
+    unlockAudio();
+    if (pct > 0 && sfx.isMuted()) {
+      sfx.setMuted(false);
+    }
+    sfx.setVolume(pct / 100);
+    syncAudioButtons();
+  });
+  mixerSfxSlider?.addEventListener("change", () => {
+    unlockAudio();
+    if (!sfx.isMuted() && sfx.getVolume() > 0) {
+      sfx.play("ui_click", 0.03);
+    }
+  });
+
+  document.addEventListener("pointerdown", (ev) => {
+    if (!audioMixerOpen) {
+      return;
+    }
+    const target = ev.target as Node | null;
+    if (!target) {
+      return;
+    }
+    if (
+      audioMixerPopover?.contains(target) ||
+      btnOpenAudio?.contains(target) ||
+      btnRaidAudio?.contains(target)
+    ) {
+      return;
+    }
+    setAudioMixerOpen(false, false);
+  });
+
+  btnCancelPlacement?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
+    cancelWallChainDrag(true);
     selectedBuildRule = null;
     movingBuildingId = null;
     renderVillageHud();
@@ -3406,7 +3702,6 @@ async function boot(): Promise<void> {
     }
     showBattleResultModal(true);
   });
-  document.getElementById("btn-quick-swarm")?.addEventListener("click", populateQuickSwarm);
   document.getElementById("btn-clear-raid")?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
     raidMarkers = { units: [], transcendents: [], totems: [] };
@@ -3506,6 +3801,85 @@ async function boot(): Promise<void> {
     if (ev.button !== 0 || activePointerId !== null) {
       return;
     }
+    if (mode === "base") {
+      const handles = computeWallExtendHandles();
+      if (handles) {
+        const hitArrowIdx = pickWallArrowAtScreen(canvas, camera, handles, ev.clientX, ev.clientY);
+        if (hitArrowIdx !== null) {
+          const chosenDir = handles.dirs[hitArrowIdx];
+          const wallInfo = getWallBuildInfo();
+          if (chosenDir && wallInfo && wallInfo.maxBuildable > 0) {
+            const tileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
+            const ghost = computeWallChainFromAnchor(
+              handles.anchorPos,
+              chosenDir.dx,
+              chosenDir.dy,
+              tileFloat,
+              wallInfo.maxBuildable,
+              wallInfo.unitCostGold + wallInfo.unitCostElixir
+            );
+            const validCount = ghost.tiles.filter((t) => t.valid).length;
+            wallChainDrag = {
+              source: "arrow",
+              anchorPos: handles.anchorPos,
+              dirDx: chosenDir.dx,
+              dirDy: chosenDir.dy,
+              ghost,
+              lastValidCount: validCount,
+            };
+            activePointerId = ev.pointerId;
+            isDragging = true;
+            dragMoved = false;
+            dragStartX = ev.clientX;
+            dragStartY = ev.clientY;
+            hoveredWallArrowIdx = hitArrowIdx;
+            hoveredBuildingId = null;
+            canvas.setPointerCapture(ev.pointerId);
+            sfx.play("ui_click", 0.05);
+            renderPlacementBanner();
+            updateCanvasCursor();
+            return;
+          }
+        }
+      } else if (selectedBuildRule?.kind === "Wall") {
+        const tileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
+        const startPos = centeredTileForFootprint(tileFloat, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height);
+        const wallInfo = getWallBuildInfo();
+        if (
+          isNearGrid(tileFloat) &&
+          wallInfo &&
+          wallInfo.maxBuildable > 0 &&
+          canPlaceLocally(village, startPos, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height, null)
+        ) {
+          const computed = computeShopWallChain(
+            startPos,
+            tileFloat,
+            wallInfo.maxBuildable,
+            wallInfo.unitCostGold + wallInfo.unitCostElixir
+          );
+          const validCount = computed.ghost.tiles.filter((t) => t.valid).length;
+          wallChainDrag = {
+            source: "shop",
+            anchorPos: startPos,
+            dirDx: computed.dirDx,
+            dirDy: computed.dirDy,
+            ghost: computed.ghost,
+            lastValidCount: validCount,
+          };
+          activePointerId = ev.pointerId;
+          isDragging = true;
+          dragMoved = false;
+          dragStartX = ev.clientX;
+          dragStartY = ev.clientY;
+          hoveredBuildingId = null;
+          canvas.setPointerCapture(ev.pointerId);
+          sfx.play("ui_click", 0.05);
+          renderPlacementBanner();
+          updateCanvasCursor();
+          return;
+        }
+      }
+    }
     activePointerId = ev.pointerId;
     isDragging = true;
     dragMoved = false;
@@ -3539,6 +3913,59 @@ async function boot(): Promise<void> {
       x: Math.floor(hoverTileFloat.x),
       y: Math.floor(hoverTileFloat.y),
     };
+    if (isDragging && mode === "base" && wallChainDrag !== null) {
+      const wallInfo = getWallBuildInfo();
+      if (wallInfo && wallInfo.maxBuildable > 0) {
+        const unitCost = wallInfo.unitCostGold + wallInfo.unitCostElixir;
+        if (wallChainDrag.source === "arrow") {
+          const relX = hoverTileFloat.x - (wallChainDrag.anchorPos.x + 0.5);
+          const relY = hoverTileFloat.y - (wallChainDrag.anchorPos.y + 0.5);
+          const along = relX * wallChainDrag.dirDx + relY * wallChainDrag.dirDy;
+          const perp = wallChainDrag.dirDx !== 0 ? relY : relX;
+          if (Math.abs(perp) > Math.abs(along) + 0.35 || along < 0.25) {
+            if (Math.abs(relX) >= 0.45 || Math.abs(relY) >= 0.45) {
+              const candDx = Math.abs(relX) >= Math.abs(relY) ? (relX >= 0 ? 1 : -1) : 0;
+              const candDy = Math.abs(relX) >= Math.abs(relY) ? 0 : relY >= 0 ? 1 : -1;
+              if (candDx !== wallChainDrag.dirDx || candDy !== wallChainDrag.dirDy) {
+                const candTile: GridPos = {
+                  x: wallChainDrag.anchorPos.x + candDx,
+                  y: wallChainDrag.anchorPos.y + candDy,
+                };
+                if (canPlaceLocally(village, candTile, { w: 1, h: 1 }, catalog.grid_width, catalog.grid_height, null)) {
+                  wallChainDrag.dirDx = candDx;
+                  wallChainDrag.dirDy = candDy;
+                }
+              }
+            }
+          }
+          wallChainDrag.ghost = computeWallChainFromAnchor(
+            wallChainDrag.anchorPos,
+            wallChainDrag.dirDx,
+            wallChainDrag.dirDy,
+            hoverTileFloat,
+            wallInfo.maxBuildable,
+            unitCost
+          );
+        } else {
+          const computed = computeShopWallChain(
+            wallChainDrag.anchorPos,
+            hoverTileFloat,
+            wallInfo.maxBuildable,
+            unitCost
+          );
+          wallChainDrag.dirDx = computed.dirDx;
+          wallChainDrag.dirDy = computed.dirDy;
+          wallChainDrag.ghost = computed.ghost;
+        }
+        const nextValidCount = wallChainDrag.ghost.tiles.filter((t) => t.valid).length;
+        if (nextValidCount !== wallChainDrag.lastValidCount) {
+          wallChainDrag.lastValidCount = nextValidCount;
+          renderPlacementBanner();
+        }
+      }
+      updateCanvasCursor();
+      return;
+    }
     if (isDragging) {
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
@@ -3558,6 +3985,7 @@ async function boot(): Promise<void> {
       } else if (dragMoved) {
         hoveredBuildingId = null;
         hoveredTrapId = null;
+        hoveredWallArrowIdx = null;
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / Math.max(1, rect.width);
         const scaleY = canvas.height / Math.max(1, rect.height);
@@ -3575,10 +4003,19 @@ async function boot(): Promise<void> {
     }
     if (!(isDragging && dragMoved)) {
       if (mode === "base" && movingBuildingId === null && selectedBuildRule === null) {
-        const hitB = pickBuildingAtScreen(canvas, camera, bundle, village, ev.clientX, ev.clientY);
-        hoveredBuildingId = hitB ? hitB.id : null;
-        hoveredTrapId = null;
+        const handles = computeWallExtendHandles();
+        const hitArrow = handles ? pickWallArrowAtScreen(canvas, camera, handles, ev.clientX, ev.clientY) : null;
+        hoveredWallArrowIdx = hitArrow;
+        if (hitArrow !== null) {
+          hoveredBuildingId = null;
+          hoveredTrapId = null;
+        } else {
+          const hitB = pickBuildingAtScreen(canvas, camera, bundle, village, ev.clientX, ev.clientY);
+          hoveredBuildingId = hitB ? hitB.id : null;
+          hoveredTrapId = null;
+        }
       } else if (mode === "layout" && layoutMoving === null && layoutStashBrush === null) {
+        hoveredWallArrowIdx = null;
         const draftMap = activeMapVillage();
         const hitB = pickBuildingAtScreen(canvas, camera, bundle, draftMap, ev.clientX, ev.clientY);
         if (hitB) {
@@ -3590,6 +4027,7 @@ async function boot(): Promise<void> {
           hoveredTrapId = hitT ? hitT.id : null;
         }
       } else {
+        hoveredWallArrowIdx = null;
         hoveredBuildingId = null;
         hoveredTrapId = null;
       }
@@ -3603,6 +4041,7 @@ async function boot(): Promise<void> {
       hoverTileFloat = null;
       hoveredBuildingId = null;
       hoveredTrapId = null;
+      hoveredWallArrowIdx = null;
       updateCanvasCursor();
     }
   });
@@ -3614,6 +4053,11 @@ async function boot(): Promise<void> {
     activePointerId = null;
     isDragging = false;
     dragMoved = false;
+    if (wallChainDrag !== null) {
+      wallChainDrag = null;
+      hoveredWallArrowIdx = null;
+      renderPlacementBanner();
+    }
     if (layoutDraggingTarget !== null) {
       layoutMoving = null;
       layoutDraggingTarget = null;
@@ -3638,6 +4082,13 @@ async function boot(): Promise<void> {
     dragMoved = false;
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
+    }
+    if (mode === "base" && wallChainDrag !== null) {
+      const finishedDrag = wallChainDrag;
+      wallChainDrag = null;
+      hoveredWallArrowIdx = null;
+      commitWallChainDrag(finishedDrag);
+      return;
     }
     const tileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
     const tile = {
@@ -4139,6 +4590,10 @@ async function boot(): Promise<void> {
       return;
     }
     if (ev.key === "Escape") {
+      if (audioMixerOpen) {
+        setAudioMixerOpen(false, true);
+        return;
+      }
       if (resultShown) {
         sfx.play("ui_back", 0.03);
         returnToVillage();
@@ -4146,6 +4601,13 @@ async function boot(): Promise<void> {
       }
       if (activeModal !== null) {
         closeModal(true);
+        return;
+      }
+      if (wallChainDrag !== null) {
+        sfx.play("ui_back", 0.03);
+        cancelWallChainDrag(true);
+        renderVillageHud();
+        updateCanvasCursor();
         return;
       }
       if (mode === "layout") {
@@ -4201,9 +4663,11 @@ async function boot(): Promise<void> {
     }
     if ((ev.key === "m" || ev.key === "M") && mode === "base" && selectedBuildingId !== null) {
       sfx.play("ui_click", 0.04);
+      cancelWallChainDrag(true);
       selectedBuildRule = null;
       movingBuildingId = selectedBuildingId;
       hoveredBuildingId = null;
+      hoveredWallArrowIdx = null;
       renderVillageHud();
       updateCanvasCursor();
       return;
