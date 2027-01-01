@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "perspective": "2.5d-isometric",
   "baseTilePixels": 16,
   "scaling": "nearest-neighbor",
@@ -21,22 +21,6 @@
       "tilesW": 1,
       "tilesH": 1
     },
-    "building.core": {
-      "path": "assets/sprites/building_core.png",
-      "category": "building",
-      "width": 64,
-      "height": 76,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "building.wall": {
-      "path": "assets/sprites/building_wall.png",
-      "category": "building",
-      "width": 20,
-      "height": 26,
-      "tilesW": 1,
-      "tilesH": 1
-    },
     "fx.rubble": {
       "path": "assets/sprites/fx_rubble.png",
       "category": "fx",
@@ -44,102 +28,6 @@
       "height": 20,
       "tilesW": 1,
       "tilesH": 1
-    },
-    "defense.ballista": {
-      "path": "assets/sprites/defense_ballista.png",
-      "category": "defense",
-      "width": 48,
-      "height": 56,
-      "tilesW": 2,
-      "tilesH": 2
-    },
-    "defense.sharpshooter_tower": {
-      "path": "assets/sprites/defense_sharpshooter_tower.png",
-      "category": "defense",
-      "width": 48,
-      "height": 62,
-      "tilesW": 2,
-      "tilesH": 2
-    },
-    "defense.rocketeers_experiment": {
-      "path": "assets/sprites/defense_rocketeers_experiment.png",
-      "category": "defense",
-      "width": 64,
-      "height": 68,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "defense.anti_air_artillery": {
-      "path": "assets/sprites/defense_anti_air_artillery.png",
-      "category": "defense",
-      "width": 64,
-      "height": 68,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "defense.mythical_thorns": {
-      "path": "assets/sprites/defense_mythical_thorns.png",
-      "category": "defense",
-      "width": 48,
-      "height": 56,
-      "tilesW": 2,
-      "tilesH": 2
-    },
-    "defense.mystical_elves_watchtower": {
-      "path": "assets/sprites/defense_mystical_elves_watchtower.png",
-      "category": "defense",
-      "width": 64,
-      "height": 74,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "defense.wrathful_orb": {
-      "path": "assets/sprites/defense_wrathful_orb.png",
-      "category": "defense",
-      "width": 48,
-      "height": 62,
-      "tilesW": 2,
-      "tilesH": 2
-    },
-    "offense.training_center": {
-      "path": "assets/sprites/offense_training_center.png",
-      "category": "offense",
-      "width": 64,
-      "height": 68,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "offense.hub": {
-      "path": "assets/sprites/offense_hub.png",
-      "category": "offense",
-      "width": 64,
-      "height": 68,
-      "tilesW": 4,
-      "tilesH": 4
-    },
-    "offense.transcendent_shrine": {
-      "path": "assets/sprites/offense_transcendent_shrine.png",
-      "category": "offense",
-      "width": 64,
-      "height": 70,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "offense.totem_forge": {
-      "path": "assets/sprites/offense_totem_forge.png",
-      "category": "offense",
-      "width": 64,
-      "height": 68,
-      "tilesW": 3,
-      "tilesH": 3
-    },
-    "offense.awakening_chamber": {
-      "path": "assets/sprites/offense_awakening_chamber.png",
-      "category": "offense",
-      "width": 64,
-      "height": 72,
-      "tilesW": 3,
-      "tilesH": 3
     },
     "trap.landmines": {
       "path": "assets/sprites/trap_landmines.png",
@@ -324,6 +212,902 @@
       "height": 20,
       "tilesW": 1,
       "tilesH": 1
+    },
+    "building.core": {
+      "path": "assets/sprites/building_core.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv1": {
+      "path": "assets/sprites/building_core_lv1.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv2": {
+      "path": "assets/sprites/building_core_lv2.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv3": {
+      "path": "assets/sprites/building_core_lv3.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv4": {
+      "path": "assets/sprites/building_core_lv4.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv5": {
+      "path": "assets/sprites/building_core_lv5.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv6": {
+      "path": "assets/sprites/building_core_lv6.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.core.lv7": {
+      "path": "assets/sprites/building_core_lv7.png",
+      "category": "building",
+      "width": 64,
+      "height": 76,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "building.wall": {
+      "path": "assets/sprites/building_wall.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv1": {
+      "path": "assets/sprites/building_wall_lv1.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv2": {
+      "path": "assets/sprites/building_wall_lv2.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv3": {
+      "path": "assets/sprites/building_wall_lv3.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv4": {
+      "path": "assets/sprites/building_wall_lv4.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv5": {
+      "path": "assets/sprites/building_wall_lv5.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv6": {
+      "path": "assets/sprites/building_wall_lv6.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "building.wall.lv7": {
+      "path": "assets/sprites/building_wall_lv7.png",
+      "category": "building",
+      "width": 20,
+      "height": 26,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "defense.ballista": {
+      "path": "assets/sprites/defense_ballista.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv1": {
+      "path": "assets/sprites/defense_ballista_lv1.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv2": {
+      "path": "assets/sprites/defense_ballista_lv2.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv3": {
+      "path": "assets/sprites/defense_ballista_lv3.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv4": {
+      "path": "assets/sprites/defense_ballista_lv4.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv5": {
+      "path": "assets/sprites/defense_ballista_lv5.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv6": {
+      "path": "assets/sprites/defense_ballista_lv6.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.ballista.lv7": {
+      "path": "assets/sprites/defense_ballista_lv7.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower": {
+      "path": "assets/sprites/defense_sharpshooter_tower.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv1": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv1.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv2": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv2.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv3": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv3.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv4": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv4.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv5": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv5.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv6": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv6.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.sharpshooter_tower.lv7": {
+      "path": "assets/sprites/defense_sharpshooter_tower_lv7.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.rocketeers_experiment": {
+      "path": "assets/sprites/defense_rocketeers_experiment.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv1": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv1.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv2": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv2.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv3": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv3.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv4": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv4.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv5": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv5.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv6": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv6.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.rocketeers_experiment.lv7": {
+      "path": "assets/sprites/defense_rocketeers_experiment_lv7.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery": {
+      "path": "assets/sprites/defense_anti_air_artillery.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv1": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv1.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv2": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv2.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv3": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv3.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv4": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv4.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv5": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv5.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv6": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv6.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.anti_air_artillery.lv7": {
+      "path": "assets/sprites/defense_anti_air_artillery_lv7.png",
+      "category": "defense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mythical_thorns": {
+      "path": "assets/sprites/defense_mythical_thorns.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv1": {
+      "path": "assets/sprites/defense_mythical_thorns_lv1.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv2": {
+      "path": "assets/sprites/defense_mythical_thorns_lv2.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv3": {
+      "path": "assets/sprites/defense_mythical_thorns_lv3.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv4": {
+      "path": "assets/sprites/defense_mythical_thorns_lv4.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv5": {
+      "path": "assets/sprites/defense_mythical_thorns_lv5.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv6": {
+      "path": "assets/sprites/defense_mythical_thorns_lv6.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mythical_thorns.lv7": {
+      "path": "assets/sprites/defense_mythical_thorns_lv7.png",
+      "category": "defense",
+      "width": 48,
+      "height": 56,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.mystical_elves_watchtower": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv1": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv1.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv2": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv2.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv3": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv3.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv4": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv4.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv5": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv5.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv6": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv6.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.mystical_elves_watchtower.lv7": {
+      "path": "assets/sprites/defense_mystical_elves_watchtower_lv7.png",
+      "category": "defense",
+      "width": 64,
+      "height": 74,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "defense.wrathful_orb": {
+      "path": "assets/sprites/defense_wrathful_orb.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv1": {
+      "path": "assets/sprites/defense_wrathful_orb_lv1.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv2": {
+      "path": "assets/sprites/defense_wrathful_orb_lv2.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv3": {
+      "path": "assets/sprites/defense_wrathful_orb_lv3.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv4": {
+      "path": "assets/sprites/defense_wrathful_orb_lv4.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv5": {
+      "path": "assets/sprites/defense_wrathful_orb_lv5.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv6": {
+      "path": "assets/sprites/defense_wrathful_orb_lv6.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "defense.wrathful_orb.lv7": {
+      "path": "assets/sprites/defense_wrathful_orb_lv7.png",
+      "category": "defense",
+      "width": 48,
+      "height": 62,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.training_center": {
+      "path": "assets/sprites/offense_training_center.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv1": {
+      "path": "assets/sprites/offense_training_center_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv2": {
+      "path": "assets/sprites/offense_training_center_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv3": {
+      "path": "assets/sprites/offense_training_center_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv4": {
+      "path": "assets/sprites/offense_training_center_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv5": {
+      "path": "assets/sprites/offense_training_center_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv6": {
+      "path": "assets/sprites/offense_training_center_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.training_center.lv7": {
+      "path": "assets/sprites/offense_training_center_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.hub": {
+      "path": "assets/sprites/offense_hub.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv1": {
+      "path": "assets/sprites/offense_hub_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv2": {
+      "path": "assets/sprites/offense_hub_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv3": {
+      "path": "assets/sprites/offense_hub_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv4": {
+      "path": "assets/sprites/offense_hub_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv5": {
+      "path": "assets/sprites/offense_hub_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv6": {
+      "path": "assets/sprites/offense_hub_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.hub.lv7": {
+      "path": "assets/sprites/offense_hub_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 4,
+      "tilesH": 4
+    },
+    "offense.transcendent_shrine": {
+      "path": "assets/sprites/offense_transcendent_shrine.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv1": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv2": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv3": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv4": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv5": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv6": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.transcendent_shrine.lv7": {
+      "path": "assets/sprites/offense_transcendent_shrine_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 70,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge": {
+      "path": "assets/sprites/offense_totem_forge.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv1": {
+      "path": "assets/sprites/offense_totem_forge_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv2": {
+      "path": "assets/sprites/offense_totem_forge_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv3": {
+      "path": "assets/sprites/offense_totem_forge_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv4": {
+      "path": "assets/sprites/offense_totem_forge_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv5": {
+      "path": "assets/sprites/offense_totem_forge_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv6": {
+      "path": "assets/sprites/offense_totem_forge_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.totem_forge.lv7": {
+      "path": "assets/sprites/offense_totem_forge_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 68,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber": {
+      "path": "assets/sprites/offense_awakening_chamber.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv1": {
+      "path": "assets/sprites/offense_awakening_chamber_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv2": {
+      "path": "assets/sprites/offense_awakening_chamber_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv3": {
+      "path": "assets/sprites/offense_awakening_chamber_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv4": {
+      "path": "assets/sprites/offense_awakening_chamber_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv5": {
+      "path": "assets/sprites/offense_awakening_chamber_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv6": {
+      "path": "assets/sprites/offense_awakening_chamber_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "offense.awakening_chamber.lv7": {
+      "path": "assets/sprites/offense_awakening_chamber_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 72,
+      "tilesW": 3,
+      "tilesH": 3
     }
   }
 }

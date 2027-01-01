@@ -12,6 +12,7 @@ import type {
   Footprint,
   GridPos,
   PlacedBuildingPayload,
+  PlacedTrapPayload,
   RaidFramePayload,
   TotemDeployPayload,
   TranscendentDeployPayload,
@@ -26,7 +27,10 @@ export interface GridCamera {
 }
 
 export interface PlacementGhost {
-  kind: BuildingKindJson;
+  entityType?: "building" | "trap";
+  kind?: BuildingKindJson;
+  trapKind?: string;
+  level?: number;
   footprint: Footprint;
   pos: GridPos;
   valid: boolean;
@@ -39,7 +43,7 @@ export interface RaidMarkers {
 }
 
 export interface RenderState {
-  mode: "base" | "campaign" | "raid";
+  mode: "base" | "layout" | "campaign" | "raid";
   gridWidth: number;
   gridHeight: number;
   village: VillageStatePayload;
@@ -48,6 +52,10 @@ export interface RenderState {
   reducedMotion: boolean;
   selectedBuildingId: number | null;
   movingBuildingId: number | null;
+  hoveredBuildingId: number | null;
+  selectedTrapId?: number | null;
+  movingTrapId?: number | null;
+  hoveredTrapId?: number | null;
   hoverTile: GridPos | null;
   placementGhost: PlacementGhost | null;
   raidMarkers: RaidMarkers;
@@ -133,22 +141,149 @@ function canvasPtToTileFloat(cx: number, cy: number, camera: GridCamera): Screen
   };
 }
 
+function resolveBuildingImage(
+  bundle: AssetBundle,
+  kind: BuildingKindJson,
+  level?: number
+): HTMLImageElement | undefined {
+  return (
+    bundle.sprites.get(spriteKeyForBuilding(kind, level)) ??
+    bundle.sprites.get(spriteKeyForBuilding(kind))
+  )?.image;
+}
+
+function clientToCanvasPt(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number
+): ScreenPt {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY,
+  };
+}
+
+export function screenToTileFloat(
+  canvas: HTMLCanvasElement,
+  camera: GridCamera,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } {
+  const pt = clientToCanvasPt(canvas, clientX, clientY);
+  return canvasPtToTileFloat(pt.x, pt.y, camera);
+}
+
 export function screenToTile(
   canvas: HTMLCanvasElement,
   camera: GridCamera,
   clientX: number,
   clientY: number
 ): GridPos {
-  const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / Math.max(1, rect.width);
-  const scaleY = canvas.height / Math.max(1, rect.height);
-  const cx = (clientX - rect.left) * scaleX;
-  const cy = (clientY - rect.top) * scaleY;
-  const pt = canvasPtToTileFloat(cx, cy, camera);
+  const pt = screenToTileFloat(canvas, camera, clientX, clientY);
   return {
     x: Math.floor(pt.x),
     y: Math.floor(pt.y),
   };
+}
+
+function pointInIsoDiamond(
+  cx: number,
+  cy: number,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  camera: GridCamera
+): boolean {
+  const tile = canvasPtToTileFloat(cx, cy, camera);
+  return tile.x >= gx && tile.x <= gx + w && tile.y >= gy && tile.y <= gy + h;
+}
+
+export function pickBuildingAtScreen(
+  canvas: HTMLCanvasElement,
+  camera: GridCamera,
+  bundle: AssetBundle,
+  village: VillageStatePayload,
+  clientX: number,
+  clientY: number
+): PlacedBuildingPayload | null {
+  const pt = clientToCanvasPt(canvas, clientX, clientY);
+  const cx = pt.x;
+  const cy = pt.y;
+  const hh = (ISO_TILE_H * camera.zoom) / 2;
+
+  const sorted = village.buildings
+    .map((building, idx) => ({ building, idx }))
+    .sort((a, b) => {
+      const depthA = a.building.pos.x + a.building.footprint.w / 2 + a.building.pos.y + a.building.footprint.h / 2;
+      const depthB = b.building.pos.x + b.building.footprint.w / 2 + b.building.pos.y + b.building.footprint.h / 2;
+      if (depthB !== depthA) {
+        return depthB - depthA;
+      }
+      return b.idx - a.idx;
+    })
+    .map((entry) => entry.building);
+
+  for (const b of sorted) {
+    if (pointInIsoDiamond(cx, cy, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera)) {
+      return b;
+    }
+    const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
+    const span = Math.max(b.footprint.w, b.footprint.h);
+    const sprite = resolveBuildingImage(bundle, b.kind, b.level);
+    const spriteW = Math.round(span * 28 * camera.zoom);
+    const aspect = sprite && sprite.width > 0 ? sprite.height / sprite.width : 1;
+    const spriteH = Math.round(spriteW * aspect);
+    const drawX = Math.round(center.x - spriteW / 2);
+    const drawY = Math.round(center.y + hh * span * 0.48 - spriteH);
+
+    if (
+      cx >= drawX + spriteW * 0.14 &&
+      cx <= drawX + spriteW * 0.86 &&
+      cy >= drawY + spriteH * 0.08 &&
+      cy <= drawY + spriteH * 0.96
+    ) {
+      return b;
+    }
+  }
+  return null;
+}
+
+export function pickTrapAtScreen(
+  canvas: HTMLCanvasElement,
+  camera: GridCamera,
+  village: VillageStatePayload,
+  clientX: number,
+  clientY: number
+): PlacedTrapPayload | null {
+  const pt = clientToCanvasPt(canvas, clientX, clientY);
+  const cx = pt.x;
+  const cy = pt.y;
+  const trapSz = Math.round(16 * camera.zoom);
+
+  const sorted = [...village.traps].sort((a, b) => {
+    const depthA = a.pos.x + a.pos.y;
+    const depthB = b.pos.x + b.pos.y;
+    if (depthB !== depthA) {
+      return depthB - depthA;
+    }
+    return b.id - a.id;
+  });
+
+  for (const trap of sorted) {
+    if (pointInIsoDiamond(cx, cy, trap.pos.x, trap.pos.y, 1, 1, camera)) {
+      return trap;
+    }
+    const center = gridToIso(trap.pos.x + 0.5, trap.pos.y + 0.5, camera);
+    const half = Math.max(8, trapSz * 0.58);
+    if (cx >= center.x - half && cx <= center.x + half && cy >= center.y - half && cy <= center.y + half) {
+      return trap;
+    }
+  }
+  return null;
 }
 
 export function clampCamera(
@@ -610,19 +745,26 @@ export function renderGameCanvas(
 
   if (state.mode !== "raid" || !state.replayFrame) {
     const trapSz = Math.round(16 * camera.zoom);
-    ctx.globalAlpha = state.mode === "base" ? 0.85 : 0.4;
     for (const trap of state.village.traps) {
       const img = bundle.sprites.get(spriteKeyForTrap(trap.kind))?.image;
-      if (!img) {
-        continue;
-      }
       const pt = gridToIso(trap.pos.x + 0.5, trap.pos.y + 0.5, camera);
       if (pt.x + trapSz < 0 || pt.x - trapSz > canvas.width || pt.y + trapSz < 0 || pt.y - trapSz > canvas.height) {
         continue;
       }
-      ctx.drawImage(img, Math.round(pt.x - trapSz / 2), Math.round(pt.y - trapSz / 2), trapSz, trapSz);
+      const isMovingTrap = state.mode === "layout" && state.movingTrapId === trap.id;
+      const isSelectedTrap = state.mode === "layout" && state.selectedTrapId === trap.id && !isMovingTrap;
+      const isHoveredTrap = state.mode === "layout" && state.hoveredTrapId === trap.id && !isMovingTrap && !isSelectedTrap;
+      if (isSelectedTrap) {
+        drawIsoDiamond(ctx, trap.pos.x, trap.pos.y, 1, 1, camera, "rgba(232, 188, 76, 0.28)", "#f7d66b", 2.5);
+      } else if (isHoveredTrap) {
+        drawIsoDiamond(ctx, trap.pos.x, trap.pos.y, 1, 1, camera, "rgba(247, 214, 107, 0.25)", "#f7d66b", 2);
+      }
+      if (img) {
+        ctx.globalAlpha = isMovingTrap ? 0.32 : state.mode === "layout" ? 0.96 : state.mode === "base" ? 0.85 : 0.4;
+        ctx.drawImage(img, Math.round(pt.x - trapSz / 2), Math.round(pt.y - trapSz / 2), trapSz, trapSz);
+        ctx.globalAlpha = 1;
+      }
     }
-    ctx.globalAlpha = 1;
   } else {
     for (const trap of state.replayFrame.traps) {
       if (!trap.triggered) {
@@ -705,7 +847,8 @@ export function renderGameCanvas(
     depthItems.push({
       depth,
       draw: () => {
-        const isMovingSelf = state.mode === "base" && state.movingBuildingId === b.id;
+        const isEditableMode = state.mode === "base" || state.mode === "layout";
+        const isMovingSelf = isEditableMode && state.movingBuildingId === b.id;
         const isUnderConstruction = b.level === 0;
         if (isMovingSelf) {
           ctx.globalAlpha = 0.32;
@@ -718,7 +861,7 @@ export function renderGameCanvas(
           drawExtrudedBase(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, plinthH, topC, leftC, rightC);
         }
 
-        const sprite = bundle.sprites.get(spriteKeyForBuilding(b.kind))?.image;
+        const sprite = resolveBuildingImage(bundle, b.kind, b.level);
         const spriteW = Math.round(span * 28 * camera.zoom);
         const aspect = sprite && sprite.width > 0 ? sprite.height / sprite.width : 1;
         const spriteH = Math.round(spriteW * aspect);
@@ -751,8 +894,10 @@ export function renderGameCanvas(
         if (stunned) {
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 223, 134, 0.25)", "#f7df86", 2);
         }
-        if (state.mode === "base" && state.selectedBuildingId === b.id && !isMovingSelf) {
-          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(232, 188, 76, 0.22)", "#e8bc4c", 2);
+        if (isEditableMode && state.selectedBuildingId === b.id && !isMovingSelf) {
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(232, 188, 76, 0.24)", "#e8bc4c", 2.5);
+        } else if (isEditableMode && state.hoveredBuildingId === b.id && !isMovingSelf) {
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 214, 107, 0.25)", "#f7d66b", 2);
         }
         if (isMovingSelf) {
           ctx.globalAlpha = 1;
@@ -940,20 +1085,30 @@ export function renderGameCanvas(
     item.draw();
   }
 
-  if (state.mode === "base" && state.placementGhost) {
+  if ((state.mode === "base" || state.mode === "layout") && state.placementGhost) {
     const ghost = state.placementGhost;
     const fill = ghost.valid ? "rgba(110, 196, 78, 0.35)" : "rgba(220, 38, 38, 0.4)";
     const stroke = ghost.valid ? "#6ec44e" : "#dc2626";
     drawIsoDiamond(ctx, ghost.pos.x, ghost.pos.y, ghost.footprint.w, ghost.footprint.h, camera, fill, stroke, 2);
     const center = gridToIso(ghost.pos.x + ghost.footprint.w / 2, ghost.pos.y + ghost.footprint.h / 2, camera);
-    const span = Math.max(ghost.footprint.w, ghost.footprint.h);
-    const img = bundle.sprites.get(spriteKeyForBuilding(ghost.kind))?.image;
-    const sw = Math.round(span * 28 * camera.zoom);
-    const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
-    if (img) {
-      ctx.globalAlpha = 0.78;
-      ctx.drawImage(img, Math.round(center.x - sw / 2), Math.round(center.y + hh * span * 0.48 - sh), sw, sh);
-      ctx.globalAlpha = 1;
+    if (ghost.entityType === "trap" && ghost.trapKind) {
+      const img = bundle.sprites.get(spriteKeyForTrap(ghost.trapKind))?.image;
+      const sz = Math.round(16 * camera.zoom);
+      if (img) {
+        ctx.globalAlpha = 0.82;
+        ctx.drawImage(img, Math.round(center.x - sz / 2), Math.round(center.y - sz / 2), sz, sz);
+        ctx.globalAlpha = 1;
+      }
+    } else if (ghost.kind) {
+      const span = Math.max(ghost.footprint.w, ghost.footprint.h);
+      const img = resolveBuildingImage(bundle, ghost.kind, ghost.level);
+      const sw = Math.round(span * 28 * camera.zoom);
+      const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
+      if (img) {
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(img, Math.round(center.x - sw / 2), Math.round(center.y + hh * span * 0.48 - sh), sw, sh);
+        ctx.globalAlpha = 1;
+      }
     }
   } else if (state.mode === "raid" && state.hoverTile) {
     if (

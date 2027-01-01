@@ -27,6 +27,18 @@ pub struct PlacedTrap {
 }
 
 @derive(Copy, Eq, std.Json)
+pub struct BuildingPlacement {
+    pub id: u32
+    pub pos: GridPos
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TrapPlacement {
+    pub id: u32
+    pub pos: GridPos
+}
+
+@derive(Copy, Eq, std.Json)
 pub struct UpgradeOrder {
     pub builder_id: u8
     pub building_id: u32
@@ -100,6 +112,7 @@ pub enum VillageError {
     InvalidCampaignStage
     BuildingLocked
     BuildingCountLimitReached
+    InvalidLayout
 }
 
 @derive(Copy, Eq, Show)
@@ -179,19 +192,10 @@ pub fn building_upgrade_cost(kind: BuildingKind, current_level: u8) -> UpgradeCo
             }
         }
         .Wall => {
-            let wall_secs: u64 = match cur {
-                1 => 30
-                2 => 180
-                3 => 900
-                4 => 3_600
-                5 => 10_800
-                6 => 28_800
-                _ => 43_200
-            }
             UpgradeCost {
                 gold: 80 * mult,
                 elixir: 0,
-                duration_secs: wall_secs
+                duration_secs: 0
             }
         }
     }
@@ -459,6 +463,107 @@ pub fn move_building(mut state: VillageState, building_id: u32, new_pos: GridPos
     }
 }
 
+pub fn apply_layout(mut state: VillageState, buildings_pos: Vec<BuildingPlacement>, traps_pos: Vec<TrapPlacement>) fails { VillageError } {
+    if buildings_pos.len() != state.buildings.len() || traps_pos.len() != state.traps.len() {
+        fail .InvalidLayout
+    }
+    let b_used: Vec<bool> = Vec.filled<bool>(buildings_pos.len(), false)
+    let next_buildings: Vec<PlacedBuilding> = []
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        let match_idx: Option<u64> = .None
+        for pi in 0..buildings_pos.len() {
+            if buildings_pos[pi].id == b.id {
+                if match_idx is .Some(_) || b_used[pi] {
+                    fail .InvalidLayout
+                }
+                match_idx = .Some(pi)
+            }
+        }
+        let .Some(found_pi) = match_idx else {
+            fail .InvalidLayout
+        }
+        b_used[found_pi] = true
+        next_buildings.push(PlacedBuilding {
+            id: b.id,
+            kind: b.kind,
+            level: b.level,
+            pos: buildings_pos[found_pi].pos,
+            footprint: b.footprint,
+            orb_mode: b.orb_mode
+        })
+    }
+
+    let t_used: Vec<bool> = Vec.filled<bool>(traps_pos.len(), false)
+    let next_traps: Vec<PlacedTrap> = []
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        let match_idx: Option<u64> = .None
+        for pi in 0..traps_pos.len() {
+            if traps_pos[pi].id == tr.id {
+                if match_idx is .Some(_) || t_used[pi] {
+                    fail .InvalidLayout
+                }
+                match_idx = .Some(pi)
+            }
+        }
+        let .Some(found_pi) = match_idx else {
+            fail .InvalidLayout
+        }
+        t_used[found_pi] = true
+        next_traps.push(PlacedTrap {
+            id: tr.id,
+            kind: tr.kind,
+            level: tr.level,
+            pos: traps_pos[found_pi].pos
+        })
+    }
+
+    for i in 0..next_buildings.len() {
+        let b = next_buildings[i]
+        if !is_within_grid(b.pos, b.footprint) {
+            fail .OutOfBounds
+        }
+    }
+    for i in 0..next_traps.len() {
+        let tr = next_traps[i]
+        if !is_within_grid(tr.pos, Footprint { w: 1, h: 1 }) {
+            fail .OutOfBounds
+        }
+    }
+
+    for i in 0..next_buildings.len() {
+        let a = next_buildings[i]
+        for j in (i + 1)..next_buildings.len() {
+            let b = next_buildings[j]
+            if rect_overlaps(a.pos, a.footprint, b.pos, b.footprint) {
+                fail .Collision
+            }
+        }
+    }
+    for i in 0..next_traps.len() {
+        let a = next_traps[i]
+        for j in (i + 1)..next_traps.len() {
+            let b = next_traps[j]
+            if a.pos.x == b.pos.x && a.pos.y == b.pos.y {
+                fail .Collision
+            }
+        }
+    }
+    for i in 0..next_buildings.len() {
+        let b = next_buildings[i]
+        for j in 0..next_traps.len() {
+            let tr = next_traps[j]
+            if rect_overlaps(b.pos, b.footprint, tr.pos, Footprint { w: 1, h: 1 }) {
+                fail .Collision
+            }
+        }
+    }
+
+    state.buildings = next_buildings
+    state.traps = next_traps
+}
+
 pub fn toggle_wrathful_orb_mode(mut state: VillageState, building_id: u32) -> WrathfulOrbMode fails { VillageError } {
     let .Some(idx) = find_building_index(state, building_id) else {
         fail .BuildingNotFound
@@ -551,15 +656,6 @@ pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, 
 }
 
 pub fn start_upgrade_with_cost(mut state: VillageState, builder_id: u8, building_id: u32) needs { SimClock } fails { VillageError } {
-    if builder_id >= state.builder_count {
-        fail .InvalidBuilderId
-    }
-    if is_builder_busy(state, builder_id) {
-        fail .BuilderBusy
-    }
-    if is_building_upgrading(state, building_id) {
-        fail .BuildingAlreadyUpgrading
-    }
     let .Some(idx) = find_building_index(state, building_id) else {
         fail .BuildingNotFound
     }
@@ -577,20 +673,42 @@ pub fn start_upgrade_with_cost(mut state: VillageState, builder_id: u8, building
     } else if building.level >= state.core_level {
         fail .MaxCoreLevelReached
     }
+    if is_building_upgrading(state, building_id) {
+        fail .BuildingAlreadyUpgrading
+    }
     let cost = building_upgrade_cost(building.kind, building.level)
     if state.gold < cost.gold || state.elixir < cost.elixir {
         fail .InsufficientResources
     }
-    state.gold -= cost.gold
-    state.elixir -= cost.elixir
-    let now = SimClock.now_secs()
-    state.upgrades.push(UpgradeOrder {
-        builder_id,
-        building_id,
-        target_level: building.level + 1,
-        started_at_secs: now,
-        duration_secs: cost.duration_secs
-    })
+    if cost.duration_secs == 0 {
+        state.gold -= cost.gold
+        state.elixir -= cost.elixir
+        state.buildings[idx] = PlacedBuilding {
+            id: building.id,
+            kind: building.kind,
+            level: building.level + 1,
+            pos: building.pos,
+            footprint: building.footprint,
+            orb_mode: building.orb_mode
+        }
+    } else {
+        if builder_id >= state.builder_count {
+            fail .InvalidBuilderId
+        }
+        if is_builder_busy(state, builder_id) {
+            fail .BuilderBusy
+        }
+        state.gold -= cost.gold
+        state.elixir -= cost.elixir
+        let now = SimClock.now_secs()
+        state.upgrades.push(UpgradeOrder {
+            builder_id,
+            building_id,
+            target_level: building.level + 1,
+            started_at_secs: now,
+            duration_secs: cost.duration_secs
+        })
+    }
 }
 
 pub fn start_unit_awakening(mut state: VillageState, unit: UnitKind) needs { SimClock } fails { VillageError } {

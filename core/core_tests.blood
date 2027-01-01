@@ -432,10 +432,10 @@ test "paid_building_construction_limits_and_completion" {
     }
 }
 
-test "abi_v6_catalog_and_village_limits_report" {
-    assert liege_core_version() == 6
+test "abi_v7_catalog_and_village_limits_report" {
+    assert liege_core_version() == 7
     let cat = build_catalog()
-    assert cat.version == 6
+    assert cat.version == 7
     assert cat.building_rules.len() == 14
     assert cat.unit_unlocks.len() == 7
     assert cat.totem_unlocks.len() == 6
@@ -487,5 +487,195 @@ test "locked_units_cannot_be_awakened_early" {
 
         let locked_res = try start_unit_awakening(mut v, .Brutes)
         assert locked_res is .Err(.AwakeningChamberLevelRequired)
+    }
+}
+
+test "instant_wall_upgrades_bypass_builders_and_respect_caps" {
+    for lv in 1..=7 {
+        let c = building_upgrade_cost(.Wall, lv.to_u8())
+        assert c.duration_secs == 0
+        assert c.gold == 80 * lv
+        assert c.elixir == 0
+    }
+
+    provide { FixedClock(4000) } {
+        let v = new_starter_village(4000)
+        v.core_level = 2
+        v.gold = 5000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 2,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+
+        start_upgrade_with_cost(mut v, 0, 2)?
+        start_upgrade_with_cost(mut v, 1, 3)?
+        assert v.upgrades.len() == 2
+        assert is_builder_busy(v, 0)
+        assert is_builder_busy(v, 1)
+
+        let gold_before = v.gold
+        start_upgrade_with_cost(mut v, 0, 6)?
+        assert v.gold == gold_before - 80
+        assert v.upgrades.len() == 2
+        let .Some(w_idx) = find_building_index(v, 6) else {
+            assert false
+            return
+        }
+        assert v.buildings[w_idx].level == 2
+        assert has_valid_upgrade_invariants(v)
+
+        let capped = try start_upgrade_with_cost(mut v, 0, 6)
+        assert capped is .Err(.MaxCoreLevelReached)
+
+        v.core_level = 7
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 7,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        for expected_next in 3..=7 {
+            let cur = expected_next - 1
+            let g0 = v.gold
+            start_upgrade_with_cost(mut v, 99, 6)?
+            assert v.gold == g0 - 80 * cur
+            assert v.buildings[w_idx].level == expected_next.to_u8()
+            assert v.upgrades.len() == 2
+        }
+
+        let past_max = try start_upgrade_with_cost(mut v, 0, 6)
+        assert past_max is .Err(.MaxCoreLevelReached)
+
+        v.gold = 10
+        let broke = try start_upgrade_with_cost(mut v, 0, 7)
+        assert broke is .Err(.InsufficientResources)
+    }
+}
+
+test "apply_layout_rearranges_village_and_validates_errors" {
+    provide { FixedClock(6000) } {
+        let v = new_starter_village(6000)
+        v.core_level = 6
+        v.gold = 9000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 6,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        place_building(mut v, PlacedBuilding {
+            id: 11,
+            kind: .Defense { kind: .WrathfulOrb },
+            level: 3,
+            pos: GridPos { x: 10, y: 10 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .MultiTarget
+        })?
+        v.traps.push(PlacedTrap { id: 102, kind: .PoisonousVines, level: 2, pos: GridPos { x: 16, y: 21 } })
+        start_upgrade_with_cost(mut v, 0, 2)?
+
+        let saved_upgrades = v.upgrades.clone()
+        let saved_gold = v.gold
+        let saved_elixir = v.elixir
+
+        let valid_b: Vec<BuildingPlacement> = [
+            BuildingPlacement { id: 1, pos: GridPos { x: 20, y: 20 } },
+            BuildingPlacement { id: 2, pos: GridPos { x: 22, y: 18 } },
+            BuildingPlacement { id: 3, pos: GridPos { x: 15, y: 18 } },
+            BuildingPlacement { id: 4, pos: GridPos { x: 2, y: 2 } },
+            BuildingPlacement { id: 5, pos: GridPos { x: 30, y: 30 } },
+            BuildingPlacement { id: 6, pos: GridPos { x: 19, y: 24 } },
+            BuildingPlacement { id: 7, pos: GridPos { x: 20, y: 24 } },
+            BuildingPlacement { id: 8, pos: GridPos { x: 21, y: 24 } },
+            BuildingPlacement { id: 9, pos: GridPos { x: 22, y: 24 } },
+            BuildingPlacement { id: 10, pos: GridPos { x: 23, y: 24 } },
+            BuildingPlacement { id: 11, pos: GridPos { x: 6, y: 6 } }
+        ]
+        let valid_t: Vec<TrapPlacement> = [
+            TrapPlacement { id: 101, pos: GridPos { x: 1, y: 1 } },
+            TrapPlacement { id: 102, pos: GridPos { x: 1, y: 2 } }
+        ]
+
+        let v_before_apply = v.clone()
+        apply_layout(mut v, valid_b, valid_t)?
+        assert has_valid_upgrade_invariants(v)
+        assert v.upgrades == saved_upgrades
+        assert v.gold == saved_gold
+        assert v.elixir == saved_elixir
+        assert v.buildings[0].pos == GridPos { x: 20, y: 20 }
+        assert v.buildings[1].pos == GridPos { x: 22, y: 18 }
+        assert v.buildings[2].pos == GridPos { x: 15, y: 18 }
+        assert v.buildings[10].pos == GridPos { x: 6, y: 6 }
+        assert v.buildings[10].level == 3
+        assert v.buildings[10].orb_mode is .MultiTarget
+        assert v.traps[0].pos == GridPos { x: 1, y: 1 }
+        assert v.traps[1].pos == GridPos { x: 1, y: 2 }
+        assert v.traps[1].level == 2
+
+        let missing_b: Vec<BuildingPlacement> = valid_b.slice(0, valid_b.len() - 1)
+        let res_missing = try apply_layout(mut v, missing_b, valid_t)
+        assert res_missing is .Err(.InvalidLayout)
+
+        let dup_b = valid_b.clone()
+        dup_b[10] = BuildingPlacement { id: 1, pos: GridPos { x: 6, y: 6 } }
+        let res_dup_b = try apply_layout(mut v, dup_b, valid_t)
+        assert res_dup_b is .Err(.InvalidLayout)
+
+        let dup_t: Vec<TrapPlacement> = [
+            TrapPlacement { id: 101, pos: GridPos { x: 1, y: 1 } },
+            TrapPlacement { id: 101, pos: GridPos { x: 1, y: 2 } }
+        ]
+        let res_dup_t = try apply_layout(mut v, valid_b, dup_t)
+        assert res_dup_t is .Err(.InvalidLayout)
+
+        let col_bb = valid_b.clone()
+        col_bb[1] = BuildingPlacement { id: 2, pos: GridPos { x: 21, y: 21 } }
+        let res_col_bb = try apply_layout(mut v, col_bb, valid_t)
+        assert res_col_bb is .Err(.Collision)
+
+        let col_bt = valid_t.clone()
+        col_bt[0] = TrapPlacement { id: 101, pos: GridPos { x: 20, y: 20 } }
+        let res_col_bt = try apply_layout(mut v, valid_b, col_bt)
+        assert res_col_bt is .Err(.Collision)
+
+        let col_tt: Vec<TrapPlacement> = [
+            TrapPlacement { id: 101, pos: GridPos { x: 5, y: 5 } },
+            TrapPlacement { id: 102, pos: GridPos { x: 5, y: 5 } }
+        ]
+        let res_col_tt = try apply_layout(mut v, valid_b, col_tt)
+        assert res_col_tt is .Err(.Collision)
+
+        let oob_b = valid_b.clone()
+        oob_b[0] = BuildingPlacement { id: 1, pos: GridPos { x: 38, y: 38 } }
+        let res_oob_b = try apply_layout(mut v, oob_b, valid_t)
+        assert res_oob_b is .Err(.OutOfBounds)
+
+        let oob_t = valid_t.clone()
+        oob_t[1] = TrapPlacement { id: 102, pos: GridPos { x: 40, y: 0 } }
+        let res_oob_t = try apply_layout(mut v, valid_b, oob_t)
+        assert res_oob_t is .Err(.OutOfBounds)
+
+        let req = ApplyLayoutRequest {
+            village: v_before_apply,
+            buildings: valid_b,
+            traps: valid_t
+        }
+        let req_bytes = std.bytes.of_str(std.json.encode(req))
+        let out_buf: Vec<u8> = Vec.filled<u8>(16384, 0)
+        let n = liege_apply_layout_json(req_bytes, mut out_buf)
+        assert n > 0
+        let decoded_v = std.json.decode_bytes<VillageState>(out_buf.slice(0, n.to_u64()))?
+        assert decoded_v == v
+
+        let bad_json = std.bytes.of_str("{bad")
+        assert liege_apply_layout_json(bad_json, mut out_buf) == -1
     }
 }

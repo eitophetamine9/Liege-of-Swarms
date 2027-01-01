@@ -16,6 +16,7 @@ export interface WasmExports {
   liege_build_building_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_village_limits_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_move_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_apply_layout_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_auto_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_awakening_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
@@ -54,6 +55,16 @@ export interface PlacedTrapPayload {
   id: number;
   kind: string;
   level: number;
+  pos: GridPos;
+}
+
+export interface BuildingPlacementPayload {
+  id: number;
+  pos: GridPos;
+}
+
+export interface TrapPlacementPayload {
+  id: number;
   pos: GridPos;
 }
 
@@ -506,6 +517,17 @@ export class LiegeCoreWasm {
   moveBuilding(village: VillageStatePayload, buildingId: number, newPos: GridPos): VillageStatePayload {
     const raw = this.callJsonInOut({ village, building_id: buildingId, new_pos: newPos }, 65536, (inPtr, inLen, outPtr, cap) =>
       this.exports.liege_move_building_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  applyLayout(
+    village: VillageStatePayload,
+    buildings: BuildingPlacementPayload[],
+    traps: TrapPlacementPayload[]
+  ): VillageStatePayload {
+    const raw = this.callJsonInOut({ village, buildings, traps }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_apply_layout_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
   }
