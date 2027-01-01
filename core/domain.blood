@@ -3,6 +3,8 @@ namespace liege_core
 pub const GRID_WIDTH: u32 = 40
 pub const GRID_HEIGHT: u32 = 40
 pub const MAX_CORE_LEVEL: u8 = 7
+pub const MAX_UPGRADE_SECS: u64 = 172_800
+pub const TRANSCENDENT_UNLOCK_CORE: u8 = 4
 pub const BPS_BASE: u32 = 10_000
 pub const BRUTE_MYTHICAL_MULT_BPS: u32 = 17_500
 
@@ -212,16 +214,212 @@ pub fn clamp_level(level: u8) -> u8 {
     }
 }
 
+priv fn cap_upgrade_secs(secs: u64) -> u64 {
+    if secs > MAX_UPGRADE_SECS {
+        MAX_UPGRADE_SECS
+    } else {
+        secs
+    }
+}
+
+priv fn scaled_upgrade_secs(level: u8, weight_pct: u64) -> u64 {
+    let lv = clamp_level(level)
+    let base: u64 = match lv {
+        1 => 60
+        2 => 480
+        3 => 2_400
+        4 => 10_800
+        5 => 36_000
+        6 => 108_000
+        _ => 144_000
+    }
+    cap_upgrade_secs((base * weight_pct) / 100)
+}
+
+pub fn unit_unlock_core(kind: UnitKind) -> u8 {
+    match kind {
+        .Heretics => 1
+        .Sharpshooter => 1
+        .Crusader => 2
+        .CavalryKnights => 3
+        .Brutes => 4
+        .Gryphon => 5
+        .Wyrm => 6
+    }
+}
+
+pub fn totem_unlock_core(kind: TotemKind) -> u8 {
+    match kind {
+        .Power => 1
+        .Endurance => 2
+        .Focus => 3
+        .Mist => 4
+        .Immortality => 5
+        .Redemption => 6
+    }
+}
+
+pub fn transcendent_unlock_core(kind: TranscendentKind) -> u8 {
+    match kind {
+        .Krypton => 4
+        .Euphenia => 5
+        .Midas => 6
+        .CountRaatid => 7
+    }
+}
+
+pub fn building_unlock_core(kind: BuildingKind) -> u8 {
+    match kind {
+        .Core => 1
+        .Defense { kind: .Ballista } => 1
+        .Defense { kind: .SharpshooterTower } => 1
+        .Offense { kind: .TrainingCenter } => 1
+        .Offense { kind: .Hub } => 1
+        .Wall => 1
+        .Offense { kind: .AwakeningChamber } => 2
+        .Defense { kind: .RocketeersExperiment } => 2
+        .Defense { kind: .AntiAirArtillery } => 3
+        .Offense { kind: .TotemForge } => 3
+        .Offense { kind: .TranscendentShrine } => 4
+        .Defense { kind: .MythicalThorns } => 4
+        .Defense { kind: .MysticalElvesWatchtower } => 5
+        .Defense { kind: .WrathfulOrb } => 6
+    }
+}
+
+pub fn max_building_count(kind: BuildingKind, core_level: u8) -> u32 {
+    if core_level < 1 {
+        return 0
+    }
+    let lv = clamp_level(core_level)
+    match kind {
+        .Core => 1
+        .Defense { kind: .Ballista } => match lv {
+            1 => 2
+            2 => 3
+            3 => 3
+            4 => 3
+            5 => 4
+            6 => 4
+            _ => 4
+        }
+        .Defense { kind: .SharpshooterTower } => match lv {
+            1 => 1
+            2 => 2
+            3 => 3
+            4 => 3
+            5 => 3
+            6 => 3
+            _ => 4
+        }
+        .Offense { kind: .TrainingCenter } => 1
+        .Offense { kind: .Hub } => match lv {
+            1 => 1
+            2 => 2
+            3 => 2
+            4 => 3
+            5 => 3
+            6 => 4
+            _ => 4
+        }
+        .Wall => match lv {
+            1 => 25
+            2 => 45
+            3 => 70
+            4 => 100
+            5 => 130
+            6 => 165
+            _ => 200
+        }
+        .Offense { kind: .AwakeningChamber } => if lv >= 2 { 1 } else { 0 }
+        .Defense { kind: .RocketeersExperiment } => match lv {
+            1 => 0
+            2 => 1
+            3 => 1
+            4 => 2
+            5 => 2
+            6 => 2
+            _ => 3
+        }
+        .Defense { kind: .AntiAirArtillery } => match lv {
+            1 => 0
+            2 => 0
+            3 => 1
+            4 => 2
+            5 => 2
+            6 => 3
+            _ => 3
+        }
+        .Offense { kind: .TotemForge } => if lv >= 3 { 1 } else { 0 }
+        .Offense { kind: .TranscendentShrine } => if lv >= 4 { 1 } else { 0 }
+        .Defense { kind: .MythicalThorns } => match lv {
+            1 => 0
+            2 => 0
+            3 => 0
+            4 => 1
+            5 => 2
+            6 => 2
+            _ => 3
+        }
+        .Defense { kind: .MysticalElvesWatchtower } => match lv {
+            1 => 0
+            2 => 0
+            3 => 0
+            4 => 0
+            5 => 1
+            6 => 2
+            _ => 2
+        }
+        .Defense { kind: .WrathfulOrb } => match lv {
+            1 => 0
+            2 => 0
+            3 => 0
+            4 => 0
+            5 => 0
+            6 => 1
+            _ => 2
+        }
+    }
+}
+
+pub fn building_footprint(kind: BuildingKind) -> Footprint {
+    match kind {
+        .Core => Footprint { w: 3, h: 3 }
+        .Defense { kind: d } => defense_def(d, 1, .SingleRamping).footprint
+        .Offense { kind: o } => offense_building_def(o, 1).footprint
+        .Wall => Footprint { w: 1, h: 1 }
+    }
+}
+
+pub fn building_build_cost(kind: BuildingKind) -> UpgradeCost {
+    match kind {
+        .Core => UpgradeCost { gold: 500, elixir: 0, duration_secs: 60 }
+        .Wall => UpgradeCost { gold: 50, elixir: 0, duration_secs: 0 }
+        .Defense { kind: .Ballista } => UpgradeCost { gold: 250, elixir: 0, duration_secs: 30 }
+        .Defense { kind: .SharpshooterTower } => UpgradeCost { gold: 300, elixir: 0, duration_secs: 45 }
+        .Offense { kind: .TrainingCenter } => UpgradeCost { gold: 0, elixir: 250, duration_secs: 30 }
+        .Offense { kind: .Hub } => UpgradeCost { gold: 0, elixir: 300, duration_secs: 45 }
+        .Offense { kind: .AwakeningChamber } => UpgradeCost { gold: 0, elixir: 600, duration_secs: 300 }
+        .Defense { kind: .RocketeersExperiment } => UpgradeCost { gold: 750, elixir: 0, duration_secs: 420 }
+        .Defense { kind: .AntiAirArtillery } => UpgradeCost { gold: 1_200, elixir: 0, duration_secs: 1_200 }
+        .Offense { kind: .TotemForge } => UpgradeCost { gold: 0, elixir: 1_100, duration_secs: 1_200 }
+        .Offense { kind: .TranscendentShrine } => UpgradeCost { gold: 0, elixir: 2_200, duration_secs: 3_600 }
+        .Defense { kind: .MythicalThorns } => UpgradeCost { gold: 2_000, elixir: 0, duration_secs: 3_600 }
+        .Defense { kind: .MysticalElvesWatchtower } => UpgradeCost { gold: 3_800, elixir: 0, duration_secs: 10_800 }
+        .Defense { kind: .WrathfulOrb } => UpgradeCost { gold: 6_000, elixir: 0, duration_secs: 28_800 }
+    }
+}
+
 pub fn core_tier_spec(level: u8) -> CoreTierSpec {
     let lv = clamp_level(level)
     match lv {
         1 => CoreTierSpec { level: 1, core_hp: 1500, max_builders: 2, max_housing: 30, max_bench_slots: 1, max_totem_capacity: 1, upgrade_secs: 0, gold_per_hour: 600, elixir_per_hour: 600 }
-        2 => CoreTierSpec { level: 2, core_hp: 2100, max_builders: 2, max_housing: 50, max_bench_slots: 1, max_totem_capacity: 2, upgrade_secs: 25, gold_per_hour: 1000, elixir_per_hour: 1000 }
-        3 => CoreTierSpec { level: 3, core_hp: 2900, max_builders: 3, max_housing: 75, max_bench_slots: 2, max_totem_capacity: 3, upgrade_secs: 45, gold_per_hour: 1600, elixir_per_hour: 1600 }
-        4 => CoreTierSpec { level: 4, core_hp: 3800, max_builders: 3, max_housing: 105, max_bench_slots: 2, max_totem_capacity: 4, upgrade_secs: 90, gold_per_hour: 2400, elixir_per_hour: 2400 }
-        5 => CoreTierSpec { level: 5, core_hp: 4900, max_builders: 4, max_housing: 135, max_bench_slots: 3, max_totem_capacity: 5, upgrade_secs: 180, gold_per_hour: 3400, elixir_per_hour: 3400 }
-        6 => CoreTierSpec { level: 6, core_hp: 6200, max_builders: 4, max_housing: 165, max_bench_slots: 3, max_totem_capacity: 6, upgrade_secs: 360, gold_per_hour: 4800, elixir_per_hour: 4800 }
-        _ => CoreTierSpec { level: 7, core_hp: 7800, max_builders: 5, max_housing: 200, max_bench_slots: 4, max_totem_capacity: 8, upgrade_secs: 600, gold_per_hour: 6500, elixir_per_hour: 6500 }
+        2 => CoreTierSpec { level: 2, core_hp: 2100, max_builders: 2, max_housing: 50, max_bench_slots: 1, max_totem_capacity: 2, upgrade_secs: 120, gold_per_hour: 1000, elixir_per_hour: 1000 }
+        3 => CoreTierSpec { level: 3, core_hp: 2900, max_builders: 3, max_housing: 75, max_bench_slots: 2, max_totem_capacity: 3, upgrade_secs: 900, gold_per_hour: 1600, elixir_per_hour: 1600 }
+        4 => CoreTierSpec { level: 4, core_hp: 3800, max_builders: 3, max_housing: 105, max_bench_slots: 2, max_totem_capacity: 4, upgrade_secs: 3_600, gold_per_hour: 2400, elixir_per_hour: 2400 }
+        5 => CoreTierSpec { level: 5, core_hp: 4900, max_builders: 4, max_housing: 135, max_bench_slots: 3, max_totem_capacity: 5, upgrade_secs: 14_400, gold_per_hour: 3400, elixir_per_hour: 3400 }
+        6 => CoreTierSpec { level: 6, core_hp: 6200, max_builders: 4, max_housing: 165, max_bench_slots: 3, max_totem_capacity: 6, upgrade_secs: 57_600, gold_per_hour: 4800, elixir_per_hour: 4800 }
+        _ => CoreTierSpec { level: 7, core_hp: 7800, max_builders: 5, max_housing: 200, max_bench_slots: 4, max_totem_capacity: 8, upgrade_secs: MAX_UPGRADE_SECS, gold_per_hour: 6500, elixir_per_hour: 6500 }
     }
 }
 
@@ -244,7 +442,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: false,
             orb_mode: .SingleRamping,
-            upgrade_secs: 20 + scale.to_u64() * 25
+            upgrade_secs: scaled_upgrade_secs(lv, 100)
         }
         .SharpshooterTower => DefenseDef {
             kind,
@@ -259,7 +457,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: false,
             orb_mode: .SingleRamping,
-            upgrade_secs: 25 + scale.to_u64() * 30
+            upgrade_secs: scaled_upgrade_secs(lv, 110)
         }
         .RocketeersExperiment => DefenseDef {
             kind,
@@ -274,7 +472,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: false,
             orb_mode: .SingleRamping,
-            upgrade_secs: 35 + scale.to_u64() * 40
+            upgrade_secs: scaled_upgrade_secs(lv, 125)
         }
         .AntiAirArtillery => DefenseDef {
             kind,
@@ -289,7 +487,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: false,
             orb_mode: .SingleRamping,
-            upgrade_secs: 40 + scale.to_u64() * 45
+            upgrade_secs: scaled_upgrade_secs(lv, 130)
         }
         .MythicalThorns => DefenseDef {
             kind,
@@ -304,7 +502,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: true,
             is_mythical: true,
             orb_mode: .SingleRamping,
-            upgrade_secs: 45 + scale.to_u64() * 50
+            upgrade_secs: scaled_upgrade_secs(lv, 140)
         }
         .MysticalElvesWatchtower => DefenseDef {
             kind,
@@ -319,7 +517,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: true,
             orb_mode: .SingleRamping,
-            upgrade_secs: 60 + scale.to_u64() * 75
+            upgrade_secs: scaled_upgrade_secs(lv, 150)
         }
         .WrathfulOrb => DefenseDef {
             kind,
@@ -334,7 +532,7 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             is_hidden_popup: false,
             is_mythical: true,
             orb_mode,
-            upgrade_secs: 75 + scale.to_u64() * 90
+            upgrade_secs: scaled_upgrade_secs(lv, 160)
         }
     }
 }
@@ -400,7 +598,7 @@ pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuil
             hp: 360 + scale * 70,
             footprint: Footprint { w: 3, h: 3 },
             capacity_bonus: 0,
-            upgrade_secs: 25 + scale.to_u64() * 30
+            upgrade_secs: scaled_upgrade_secs(lv, 100)
         }
         .Hub => OffenseBuildingDef {
             kind,
@@ -408,7 +606,7 @@ pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuil
             hp: 340 + scale * 60,
             footprint: Footprint { w: 4, h: 4 },
             capacity_bonus: 25 + scale * 15,
-            upgrade_secs: 30 + scale.to_u64() * 35
+            upgrade_secs: scaled_upgrade_secs(lv, 110)
         }
         .TranscendentShrine => OffenseBuildingDef {
             kind,
@@ -416,7 +614,7 @@ pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuil
             hp: 600 + scale * 100,
             footprint: Footprint { w: 3, h: 3 },
             capacity_bonus: 1,
-            upgrade_secs: 45 + scale.to_u64() * 55
+            upgrade_secs: scaled_upgrade_secs(lv, 145)
         }
         .TotemForge => OffenseBuildingDef {
             kind,
@@ -424,7 +622,7 @@ pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuil
             hp: 420 + scale * 75,
             footprint: Footprint { w: 3, h: 3 },
             capacity_bonus: 1 + scale,
-            upgrade_secs: 35 + scale.to_u64() * 45
+            upgrade_secs: scaled_upgrade_secs(lv, 125)
         }
         .AwakeningChamber => OffenseBuildingDef {
             kind,
@@ -432,7 +630,7 @@ pub fn offense_building_def(kind: OffenseBuildingKind, level: u8) -> OffenseBuil
             hp: 520 + scale * 90,
             footprint: Footprint { w: 3, h: 3 },
             capacity_bonus: lv.to_u32(),
-            upgrade_secs: 35 + scale.to_u64() * 45
+            upgrade_secs: scaled_upgrade_secs(lv, 120)
         }
     }
 }
@@ -536,7 +734,8 @@ pub fn unit_def(kind: UnitKind, level: u8) -> UnitDef {
 }
 
 pub fn unit_awakening_cost(kind: UnitKind, current_level: u8) -> UpgradeCost {
-    let lv = clamp_level(current_level).to_u64()
+    let lv_u8 = clamp_level(current_level)
+    let lv = lv_u8.to_u64()
     let base_elixir: u64 = match kind {
         .Heretics => 180
         .Sharpshooter => 200
@@ -546,19 +745,19 @@ pub fn unit_awakening_cost(kind: UnitKind, current_level: u8) -> UpgradeCost {
         .Gryphon => 380
         .Wyrm => 440
     }
-    let base_secs: u64 = match kind {
-        .Heretics => 20
-        .Sharpshooter => 22
-        .Crusader => 28
-        .CavalryKnights => 32
-        .Brutes => 45
-        .Gryphon => 38
-        .Wyrm => 42
+    let weight_pct: u64 = match kind {
+        .Heretics => 90
+        .Sharpshooter => 95
+        .Crusader => 110
+        .CavalryKnights => 120
+        .Brutes => 140
+        .Gryphon => 135
+        .Wyrm => 150
     }
     UpgradeCost {
         gold: 0,
         elixir: base_elixir * lv,
-        duration_secs: base_secs + (lv - 1) * 25
+        duration_secs: scaled_upgrade_secs(lv_u8, weight_pct)
     }
 }
 

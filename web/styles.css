@@ -1,11 +1,16 @@
 :root {
   --bg-forest: #1c2419;
-  --panel-stone: rgba(31, 27, 23, 0.94);
-  --panel-stone-solid: #231e19;
-  --panel-inner: #171411;
-  --border-brass: #b5862e;
+  --panel-stone: rgba(29, 25, 22, 0.95);
+  --panel-stone-solid: #211d19;
+  --panel-inner: #151210;
+  --basalt-dark: #161413;
+  --basalt-mid: #25211e;
+  --basalt-edge: #463e36;
+  --border-brass: #b88933;
   --border-dark: #433a30;
   --gold-bright: #f7d66b;
+  --gold-ember: #f59e0b;
+  --arcane-cyan: #7be6ed;
   --elixir-bright: #d97bf7;
   --crimson-top: #c93b32;
   --crimson-bot: #8a1f1a;
@@ -26,16 +31,21 @@ body {
   overflow: hidden;
   background-color: var(--bg-forest);
   color: var(--text-light);
-  font-family: "Rubik", system-ui, -apple-system, sans-serif;
+  font-family: "Marcellus", Georgia, serif;
   user-select: none;
+}
+
+.font-crest-ornate {
+  font-family: "Cinzel Decorative", "Cinzel", Georgia, serif;
 }
 
 .font-crest {
   font-family: "Cinzel", Georgia, serif;
 }
 
-.font-hud {
-  font-family: "Rubik", system-ui, -apple-system, sans-serif;
+.font-num {
+  font-family: "Exo 2", system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 .pixelated {
@@ -44,16 +54,16 @@ body {
 }
 
 .clash-panel {
-  background: linear-gradient(180deg, rgba(44, 38, 32, 0.95) 0%, rgba(26, 22, 18, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(42, 36, 31, 0.96) 0%, rgba(23, 19, 16, 0.97) 100%);
   border: 2px solid var(--border-brass);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 232, 163, 0.25);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 232, 163, 0.25);
   border-radius: 12px;
 }
 
 .clash-pill {
-  background: linear-gradient(180deg, rgba(36, 31, 26, 0.92) 0%, rgba(20, 17, 14, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(35, 30, 26, 0.94) 0%, rgba(19, 16, 14, 0.95) 100%);
   border: 2px solid #594b3b;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   border-radius: 10px;
 }
 
@@ -65,7 +75,7 @@ body {
   min-height: 44px;
   border-radius: 10px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
   transition: transform 0.08s ease, filter 0.12s ease;
   cursor: pointer;
@@ -80,9 +90,9 @@ body {
 }
 
 .clash-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.46;
   cursor: not-allowed;
-  filter: grayscale(0.4);
+  filter: grayscale(0.45);
 }
 
 .clash-btn-crimson {
@@ -120,39 +130,273 @@ body {
   color: #f6efe4;
 }
 
-.res-bar-track {
-  background: #14110e;
+.capacity-meter-wrap {
+  min-width: 146px;
+  padding: 5px 10px;
+  border-radius: 10px;
   border: 2px solid #594b3b;
-  border-radius: 999px;
-  overflow: hidden;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
+  background: linear-gradient(180deg, #221d18 0%, #14110e 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.milestone-badge {
+.capacity-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: #0e0c0a;
+  border: 1px solid #433a30;
+  overflow: hidden;
+}
+
+.capacity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3ea6b5 0%, #7be6ed 100%);
+  transition: width 0.16s ease, background 0.16s ease;
+}
+
+.capacity-fill.near-full {
+  background: linear-gradient(90deg, #d99f2b 0%, #f7d66b 100%);
+}
+
+.capacity-fill.full {
+  background: linear-gradient(90deg, #c93b32 0%, #f59e0b 100%);
+}
+
+.mini-rune-icon {
+  color: #f7d66b;
+  filter: drop-shadow(0 0 4px rgba(247, 214, 107, 0.45));
+  flex-shrink: 0;
+}
+
+.runic-tablet {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.25rem 0.55rem;
-  border-radius: 999px;
-  border: 2px solid #52473b;
-  background: rgba(24, 20, 17, 0.9);
-  color: #8c8070;
-  font-size: 0.72rem;
-  font-weight: 700;
-  transition: transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  justify-content: center;
+  background: linear-gradient(180deg, #262220 0%, #151312 100%);
+  border: 2px solid #4e453d;
+  border-radius: 10px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.78), inset 0 -1px 0 rgba(255, 240, 200, 0.08), 0 4px 12px rgba(0, 0, 0, 0.5);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
-.milestone-badge.achieved {
-  border-color: #f7d66b;
-  background: linear-gradient(180deg, #544018 0%, #33250b 100%);
-  color: #fff3c4;
-  box-shadow: 0 0 12px rgba(247, 214, 107, 0.4);
-  transform: scale(1.04);
+.runic-tablet-hud {
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.runic-tablet-campaign {
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.runic-tablet-result {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  width: 100%;
+  border-width: 2px;
+  border-color: #6b5a47;
+}
+
+.runic-tablet.ascended {
+  border-color: #7be6ed;
+  box-shadow: inset 0 0 18px rgba(123, 230, 237, 0.2), 0 0 18px rgba(247, 214, 107, 0.35), 0 0 28px rgba(123, 230, 237, 0.25);
+}
+
+.rune-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  position: relative;
+}
+
+.runic-tablet-result .rune-slot {
+  padding: 10px 6px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(22, 19, 17, 0.85) 0%, rgba(13, 11, 10, 0.92) 100%);
+  border: 1px solid #3c342d;
+  gap: 4px;
+}
+
+.runic-tablet-result .rune-slot.lit {
+  border-color: rgba(247, 214, 107, 0.65);
+  background: linear-gradient(180deg, rgba(64, 47, 19, 0.72) 0%, rgba(28, 20, 11, 0.92) 100%);
+  box-shadow: inset 0 0 14px rgba(247, 214, 107, 0.16);
+}
+
+.runic-tablet-result .rune-crystal.lit {
+  border-color: rgba(123, 230, 237, 0.72);
+  background: linear-gradient(180deg, rgba(21, 56, 66, 0.72) 0%, rgba(15, 25, 31, 0.92) 100%);
+  box-shadow: inset 0 0 14px rgba(123, 230, 237, 0.2);
+}
+
+.runic-tablet.ascended .rune-slot.lit {
+  border-color: rgba(123, 230, 237, 0.85);
+  background: linear-gradient(180deg, rgba(44, 62, 54, 0.78) 0%, rgba(23, 29, 31, 0.94) 100%);
+  box-shadow: inset 0 0 18px rgba(123, 230, 237, 0.26), 0 0 12px rgba(247, 214, 107, 0.28);
+}
+
+.rune-svg {
+  display: block;
+  overflow: visible;
+}
+
+.rune-stone-recess {
+  fill: #12100f;
+  stroke: #342e29;
+  stroke-width: 1.4;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+}
+
+.rune-glyph {
+  stroke: #4c453e;
+  stroke-width: 2.3;
+  transition: stroke 0.25s ease, filter 0.25s ease;
+}
+
+.rune-glyph-accent {
+  stroke: #3f3933;
+  stroke-width: 1.8;
+  transition: stroke 0.25s ease, filter 0.25s ease;
+}
+
+.rune-core-fill {
+  fill: #37312c;
+  transition: fill 0.25s ease;
+}
+
+.rune-slot.lit .rune-stone-recess {
+  fill: #241b10;
+  stroke: #c49234;
+}
+
+.rune-slot.lit .rune-glyph {
+  stroke: #ffe58f;
+  filter: drop-shadow(0 0 4px rgba(247, 214, 107, 0.85)) drop-shadow(0 0 9px rgba(245, 158, 11, 0.55));
+}
+
+.rune-slot.lit .rune-glyph-accent {
+  stroke: #f7d66b;
+  filter: drop-shadow(0 0 4px rgba(247, 214, 107, 0.75));
+}
+
+.rune-slot.lit .rune-core-fill {
+  fill: #fff3c4;
+}
+
+.rune-crystal.lit .rune-stone-recess {
+  fill: #10242c;
+  stroke: #56c2cf;
+}
+
+.rune-crystal.lit .rune-glyph {
+  stroke: #9af3fa;
+  filter: drop-shadow(0 0 5px rgba(123, 230, 237, 0.9)) drop-shadow(0 0 10px rgba(247, 214, 107, 0.45));
+}
+
+.rune-crystal.lit .rune-glyph-accent {
+  stroke: #f7d66b;
+  filter: drop-shadow(0 0 4px rgba(247, 214, 107, 0.85));
+}
+
+.rune-crystal.lit .rune-core-fill {
+  fill: #e0fbff;
+}
+
+.runic-tablet.ascended .rune-slot.lit .rune-stone-recess {
+  fill: #14272d;
+  stroke: #7be6ed;
+}
+
+.runic-tablet.ascended .rune-slot.lit .rune-glyph {
+  stroke: #fff3c4;
+  filter: drop-shadow(0 0 5px rgba(123, 230, 237, 0.95)) drop-shadow(0 0 11px rgba(247, 214, 107, 0.8));
+}
+
+.runic-tablet.ascended .rune-slot.lit .rune-glyph-accent {
+  stroke: #7be6ed;
+  filter: drop-shadow(0 0 5px rgba(123, 230, 237, 0.9));
+}
+
+.runic-tablet.ascended .rune-slot.lit .rune-core-fill {
+  fill: #ffffff;
+}
+
+.rune-hud-caption {
+  font-size: 9px;
+  font-weight: 700;
+  color: #7c7266;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.rune-slot.lit .rune-hud-caption {
+  color: #f7d66b;
+}
+
+.rune-crystal.lit .rune-hud-caption,
+.runic-tablet.ascended .rune-slot.lit .rune-hud-caption {
+  color: #7be6ed;
+}
+
+.rune-result-name {
+  color: #8c8070;
+}
+
+.rune-result-req {
+  color: #786e63;
+}
+
+.rune-result-state {
+  color: #6b6258;
+}
+
+.rune-slot.lit .rune-result-name {
+  color: #fff2c2;
+}
+
+.rune-slot.lit .rune-result-req {
+  color: #e6dccb;
+}
+
+.rune-slot.lit .rune-result-state {
+  color: #f7d66b;
+}
+
+.rune-crystal.lit .rune-result-state,
+.runic-tablet.ascended .rune-slot.lit .rune-result-state {
+  color: #7be6ed;
+}
+
+@keyframes runeIgnitePulse {
+  0% {
+    transform: scale(0.92);
+    filter: brightness(1);
+  }
+  45% {
+    transform: scale(1.16);
+    filter: brightness(1.45);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+.rune-slot.igniting .rune-glyph-wrap {
+  animation: runeIgnitePulse 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .raid-card {
-  min-width: 78px;
-  min-height: 82px;
+  min-width: 84px;
+  min-height: 88px;
   border-radius: 10px;
   border: 2px solid #5a4d3f;
   background: linear-gradient(180deg, #322b24 0%, #1c1814 100%);
@@ -161,12 +405,13 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  position: relative;
   cursor: pointer;
-  transition: transform 0.1s ease, border-color 0.12s ease;
+  transition: transform 0.1s ease, border-color 0.12s ease, opacity 0.12s ease;
   flex-shrink: 0;
 }
 
-.raid-card:hover {
+.raid-card:hover:not(:disabled) {
   border-color: #c9a04c;
 }
 
@@ -175,6 +420,50 @@ body {
   background: linear-gradient(180deg, #1f454d 0%, #12292e 100%);
   box-shadow: 0 0 0 2px rgba(123, 230, 237, 0.35), 0 -4px 12px rgba(123, 230, 237, 0.25);
   transform: translateY(-4px);
+}
+
+.raid-card.locked,
+.raid-card.over-cap {
+  opacity: 0.45;
+  filter: grayscale(0.75);
+  border-color: #3d352e;
+  cursor: not-allowed;
+}
+
+.raid-card.selected.over-cap {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+  transform: none;
+}
+
+.lock-pill {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(18, 15, 13, 0.92);
+  border: 1px solid #8a6c3a;
+  color: #f7d66b;
+  font-family: "Exo 2", system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.lock-pill-cap {
+  border-color: #c93b32;
+  color: #fca5a5;
+}
+
+.shop-card {
+  transition: border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.shop-card:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
 }
 
 .modal-scroll::-webkit-scrollbar {

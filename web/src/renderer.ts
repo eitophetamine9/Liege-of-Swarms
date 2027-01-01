@@ -331,6 +331,65 @@ function drawExtrudedBase(
   ctx.stroke();
 }
 
+function drawConstructionScaffold(
+  ctx: CanvasRenderingContext2D,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  camera: GridCamera,
+  heightPx: number
+): void {
+  const top = gridToIso(gx, gy, camera);
+  const right = gridToIso(gx + w, gy, camera);
+  const bottom = gridToIso(gx + w, gy + h, camera);
+  const left = gridToIso(gx, gy + h, camera);
+
+  drawIsoDiamond(ctx, gx, gy, w, h, camera, "rgba(89, 64, 38, 0.45)", "#8f6236", 1.5);
+
+  const corners = [top, right, bottom, left];
+  const postW = Math.max(2, Math.round(2.5 * camera.zoom));
+
+  ctx.strokeStyle = "#54371b";
+  ctx.lineWidth = postW + 1;
+  ctx.beginPath();
+  for (const pt of corners) {
+    ctx.moveTo(Math.round(pt.x), Math.round(pt.y));
+    ctx.lineTo(Math.round(pt.x), Math.round(pt.y - heightPx));
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = "#b07c44";
+  ctx.lineWidth = postW;
+  ctx.beginPath();
+  for (const pt of corners) {
+    ctx.moveTo(Math.round(pt.x), Math.round(pt.y));
+    ctx.lineTo(Math.round(pt.x), Math.round(pt.y - heightPx));
+  }
+  ctx.stroke();
+
+  const railY1 = Math.round(heightPx * 0.45);
+  const railY2 = Math.round(heightPx * 0.9);
+  ctx.strokeStyle = "#c99555";
+  ctx.lineWidth = Math.max(1.5, Math.round(1.8 * camera.zoom));
+  for (const lift of [railY1, railY2]) {
+    ctx.beginPath();
+    ctx.moveTo(Math.round(left.x), Math.round(left.y - lift));
+    ctx.lineTo(Math.round(bottom.x), Math.round(bottom.y - lift));
+    ctx.lineTo(Math.round(right.x), Math.round(right.y - lift));
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = "rgba(214, 184, 124, 0.75)";
+  ctx.lineWidth = Math.max(1, Math.round(1.2 * camera.zoom));
+  ctx.beginPath();
+  ctx.moveTo(Math.round(left.x), Math.round(left.y - railY1));
+  ctx.lineTo(Math.round(bottom.x), Math.round(bottom.y - railY2));
+  ctx.moveTo(Math.round(bottom.x), Math.round(bottom.y - railY1));
+  ctx.lineTo(Math.round(right.x), Math.round(right.y - railY2));
+  ctx.stroke();
+}
+
 function drawHealthBar(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -647,10 +706,11 @@ export function renderGameCanvas(
       depth,
       draw: () => {
         const isMovingSelf = state.mode === "base" && state.movingBuildingId === b.id;
+        const isUnderConstruction = b.level === 0;
         if (isMovingSelf) {
           ctx.globalAlpha = 0.32;
         }
-        if (b.kind !== "Wall" && camera.zoom >= 0.9) {
+        if (b.kind !== "Wall" && camera.zoom >= 0.9 && !isUnderConstruction) {
           const plinthH = Math.max(3, Math.round(5 * camera.zoom));
           const topC = b.kind === "Core" ? "#8c8273" : "#787166";
           const leftC = "#47423c";
@@ -664,17 +724,29 @@ export function renderGameCanvas(
         const spriteH = Math.round(spriteW * aspect);
         const drawX = Math.round(center.x - spriteW / 2);
         const drawY = Math.round(center.y + hh * span * 0.48 - spriteH);
-        if (sprite) {
+
+        if (isUnderConstruction) {
+          const scaffoldH = Math.max(14, Math.round(span * 14 * camera.zoom));
+          if (sprite) {
+            ctx.globalAlpha = isMovingSelf ? 0.22 : 0.45;
+            ctx.drawImage(sprite, drawX, drawY, spriteW, spriteH);
+            ctx.globalAlpha = isMovingSelf ? 0.32 : 1;
+          }
+          drawConstructionScaffold(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, scaffoldH);
+        } else if (sprite) {
           ctx.drawImage(sprite, drawX, drawY, spriteW, spriteH);
         }
 
         const isChamberResearching =
           state.mode === "base" &&
+          !isUnderConstruction &&
           hasResearch &&
           typeof b.kind === "object" &&
           "Offense" in b.kind &&
           b.kind.Offense.kind === "AwakeningChamber";
-        drawBuildingGlow(ctx, b, center.x, drawY + spriteH * 0.5, spriteW, camera.zoom, state.animTimeMs, state.reducedMotion, isChamberResearching);
+        if (!isUnderConstruction) {
+          drawBuildingGlow(ctx, b, center.x, drawY + spriteH * 0.5, spriteW, camera.zoom, state.animTimeMs, state.reducedMotion, isChamberResearching);
+        }
 
         if (stunned) {
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 223, 134, 0.25)", "#f7df86", 2);
@@ -686,7 +758,7 @@ export function renderGameCanvas(
           ctx.globalAlpha = 1;
         }
 
-        const barW = Math.max(22, Math.round(spriteW * 0.72));
+        const barW = Math.max(24, Math.round(spriteW * 0.74));
         if (state.mode === "base") {
           const up = upgradeMap.get(b.id);
           if (up) {

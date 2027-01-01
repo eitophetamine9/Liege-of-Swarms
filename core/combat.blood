@@ -33,6 +33,7 @@ pub struct RaidPlan {
     pub seed: u64
     pub village: VillageState
     pub attacker_core_level: u8
+    pub attacker_army_capacity: u32
     pub attacker_bench: Vec<BenchSlot>
     pub units: Vec<UnitDeploy>
     pub transcendents: Vec<TranscendentDeploy>
@@ -235,6 +236,9 @@ priv fn clamp_u32_mul_bps(base: u32, mult_bps: u32) -> u32 {
 }
 
 priv fn building_max_hp(b: PlacedBuilding) -> u32 {
+    if b.level == 0 {
+        return 150
+    }
     match b.kind {
         .Core => core_tier_spec(b.level).core_hp
         .Defense { kind } => defense_def(kind, b.level, b.orb_mode).hp
@@ -475,8 +479,41 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     let eff_core = if plan.attacker_core_level >= 1 && plan.attacker_core_level <= MAX_CORE_LEVEL {
         plan.attacker_core_level
     } else {
-        plan.village.core_level
+        1
     }
+    let tier = core_tier_spec(eff_core)
+    let eff_cap = if plan.attacker_army_capacity == 0 {
+        tier.max_housing
+    } else {
+        plan.attacker_army_capacity
+    }
+    if plan.transcendents.len() == 1 {
+        let tk = plan.transcendents[0].kind
+        if eff_core < TRANSCENDENT_UNLOCK_CORE || eff_core < transcendent_unlock_core(tk) {
+            fail .TranscendentLocked
+        }
+    }
+    let used_housing: u64 = 0
+    for ui in 0..plan.units.len() {
+        let ud = plan.units[ui]
+        if eff_core < unit_unlock_core(ud.kind) {
+            fail .UnitLocked
+        }
+        used_housing += unit_def(ud.kind, ud.level).housing_space.to_u64()
+        if used_housing > eff_cap.to_u64() {
+            fail .ArmyCapacityExceeded
+        }
+    }
+    if plan.totems.len() > tier.max_totem_capacity.to_u64() {
+        fail .TotemLockedOrExceeded
+    }
+    for tmi in 0..plan.totems.len() {
+        let tm = plan.totems[tmi]
+        if eff_core < totem_unlock_core(tm.kind) {
+            fail .TotemLockedOrExceeded
+        }
+    }
+
     let raid_guard = if plan.attacker_bench.len() > 0 {
         new_raid(plan.seed, eff_core, plan.attacker_bench)
     } else {
@@ -496,7 +533,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     for i in 0..plan.village.buildings.len() {
         let pb = plan.village.buildings[i]
         let mhp = building_max_hp(pb)
-        let hidden = pb.kind is .Defense { kind: .MythicalThorns }
+        let hidden = pb.level > 0 && pb.kind is .Defense { kind: .MythicalThorns }
         let cx10 = pb.pos.x * 10 + pb.footprint.w * 5
         let cy10 = pb.pos.y * 10 + pb.footprint.h * 5
         buildings.push(SimBuilding {
@@ -1055,7 +1092,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
 
         for bi in 0..buildings.len() {
             let b = buildings[bi]
-            if b.hp == 0 {
+            if b.hp == 0 || b.level == 0 {
                 continue
             }
             if b.stun_ticks > 0 {

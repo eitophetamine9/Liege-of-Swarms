@@ -1,6 +1,35 @@
 namespace liege_core
 
 @derive(std.Json)
+pub struct BuildingRuleSpec {
+    pub kind: BuildingKind
+    pub unlock_core: u8
+    pub max_count_by_core: Vec<u32>
+    pub build_gold: u64
+    pub build_elixir: u64
+    pub build_secs: u64
+    pub footprint: Footprint
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct UnitUnlockSpec {
+    pub kind: UnitKind
+    pub unlock_core: u8
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TotemUnlockSpec {
+    pub kind: TotemKind
+    pub unlock_core: u8
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct TranscendentUnlockSpec {
+    pub kind: TranscendentKind
+    pub unlock_core: u8
+}
+
+@derive(std.Json)
 pub struct CoreCatalog {
     pub version: u32
     pub max_core_level: u8
@@ -13,6 +42,10 @@ pub struct CoreCatalog {
     pub units: Vec<UnitDef>
     pub totems: Vec<TotemDef>
     pub transcendents: Vec<TranscendentDef>
+    pub building_rules: Vec<BuildingRuleSpec>
+    pub unit_unlocks: Vec<UnitUnlockSpec>
+    pub totem_unlocks: Vec<TotemUnlockSpec>
+    pub transcendent_unlocks: Vec<TranscendentUnlockSpec>
 }
 
 @derive(std.Json)
@@ -31,6 +64,22 @@ pub struct AdvanceResult {
 pub struct PlaceBuildingRequest {
     pub village: VillageState
     pub building: PlacedBuilding
+}
+
+@derive(std.Json)
+pub struct BuildBuildingRequest {
+    pub village: VillageState
+    pub builder_id: u8
+    pub building: PlacedBuilding
+}
+
+@derive(Eq, std.Json)
+pub struct VillageLimitsReport {
+    pub army_capacity: u32
+    pub totem_capacity: u8
+    pub unlocked_units: Vec<UnitKind>
+    pub unlocked_totems: Vec<TotemKind>
+    pub unlocked_transcendents: Vec<TranscendentKind>
 }
 
 @derive(std.Json)
@@ -139,6 +188,23 @@ priv fn unit_from_code(code: u32) -> Option<UnitKind> {
     }
 }
 
+priv fn make_building_rule(kind: BuildingKind) -> BuildingRuleSpec {
+    let counts: Vec<u32> = []
+    for lv in 1..=MAX_CORE_LEVEL {
+        counts.push(max_building_count(kind, lv))
+    }
+    let cost = building_build_cost(kind)
+    BuildingRuleSpec {
+        kind,
+        unlock_core: building_unlock_core(kind),
+        max_count_by_core: counts,
+        build_gold: cost.gold,
+        build_elixir: cost.elixir,
+        build_secs: cost.duration_secs,
+        footprint: building_footprint(kind)
+    }
+}
+
 pub fn build_catalog() -> CoreCatalog {
     let core_tiers: Vec<CoreTierSpec> = [
         core_tier_spec(1),
@@ -194,8 +260,47 @@ pub fn build_catalog() -> CoreCatalog {
         transcendent_def(.Midas, 1),
         transcendent_def(.CountRaatid, 1)
     ]
+    let building_rules: Vec<BuildingRuleSpec> = [
+        make_building_rule(.Core),
+        make_building_rule(.Defense { kind: .Ballista }),
+        make_building_rule(.Defense { kind: .SharpshooterTower }),
+        make_building_rule(.Defense { kind: .RocketeersExperiment }),
+        make_building_rule(.Defense { kind: .AntiAirArtillery }),
+        make_building_rule(.Defense { kind: .MythicalThorns }),
+        make_building_rule(.Defense { kind: .MysticalElvesWatchtower }),
+        make_building_rule(.Defense { kind: .WrathfulOrb }),
+        make_building_rule(.Offense { kind: .TrainingCenter }),
+        make_building_rule(.Offense { kind: .Hub }),
+        make_building_rule(.Offense { kind: .AwakeningChamber }),
+        make_building_rule(.Offense { kind: .TotemForge }),
+        make_building_rule(.Offense { kind: .TranscendentShrine }),
+        make_building_rule(.Wall)
+    ]
+    let unit_unlocks: Vec<UnitUnlockSpec> = [
+        UnitUnlockSpec { kind: .Heretics, unlock_core: unit_unlock_core(.Heretics) },
+        UnitUnlockSpec { kind: .Sharpshooter, unlock_core: unit_unlock_core(.Sharpshooter) },
+        UnitUnlockSpec { kind: .Crusader, unlock_core: unit_unlock_core(.Crusader) },
+        UnitUnlockSpec { kind: .CavalryKnights, unlock_core: unit_unlock_core(.CavalryKnights) },
+        UnitUnlockSpec { kind: .Brutes, unlock_core: unit_unlock_core(.Brutes) },
+        UnitUnlockSpec { kind: .Gryphon, unlock_core: unit_unlock_core(.Gryphon) },
+        UnitUnlockSpec { kind: .Wyrm, unlock_core: unit_unlock_core(.Wyrm) }
+    ]
+    let totem_unlocks: Vec<TotemUnlockSpec> = [
+        TotemUnlockSpec { kind: .Power, unlock_core: totem_unlock_core(.Power) },
+        TotemUnlockSpec { kind: .Endurance, unlock_core: totem_unlock_core(.Endurance) },
+        TotemUnlockSpec { kind: .Focus, unlock_core: totem_unlock_core(.Focus) },
+        TotemUnlockSpec { kind: .Mist, unlock_core: totem_unlock_core(.Mist) },
+        TotemUnlockSpec { kind: .Immortality, unlock_core: totem_unlock_core(.Immortality) },
+        TotemUnlockSpec { kind: .Redemption, unlock_core: totem_unlock_core(.Redemption) }
+    ]
+    let transcendent_unlocks: Vec<TranscendentUnlockSpec> = [
+        TranscendentUnlockSpec { kind: .Krypton, unlock_core: transcendent_unlock_core(.Krypton) },
+        TranscendentUnlockSpec { kind: .Euphenia, unlock_core: transcendent_unlock_core(.Euphenia) },
+        TranscendentUnlockSpec { kind: .Midas, unlock_core: transcendent_unlock_core(.Midas) },
+        TranscendentUnlockSpec { kind: .CountRaatid, unlock_core: transcendent_unlock_core(.CountRaatid) }
+    ]
     CoreCatalog {
-        version: 5,
+        version: 6,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -205,7 +310,67 @@ pub fn build_catalog() -> CoreCatalog {
         offense_buildings,
         units,
         totems,
-        transcendents
+        transcendents,
+        building_rules,
+        unit_unlocks,
+        totem_unlocks,
+        transcendent_unlocks
+    }
+}
+
+pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport {
+    let lv = clamp_level(village.core_level)
+    let tier = core_tier_spec(lv)
+    let all_units: Vec<UnitKind> = [
+        .Heretics,
+        .Sharpshooter,
+        .Crusader,
+        .CavalryKnights,
+        .Brutes,
+        .Gryphon,
+        .Wyrm
+    ]
+    let unlocked_units: Vec<UnitKind> = []
+    for i in 0..all_units.len() {
+        let u = all_units[i]
+        if lv >= unit_unlock_core(u) {
+            unlocked_units.push(u)
+        }
+    }
+    let all_totems: Vec<TotemKind> = [
+        .Power,
+        .Endurance,
+        .Focus,
+        .Mist,
+        .Immortality,
+        .Redemption
+    ]
+    let unlocked_totems: Vec<TotemKind> = []
+    for i in 0..all_totems.len() {
+        let tm = all_totems[i]
+        if lv >= totem_unlock_core(tm) {
+            unlocked_totems.push(tm)
+        }
+    }
+    let all_trans: Vec<TranscendentKind> = [
+        .Krypton,
+        .Euphenia,
+        .Midas,
+        .CountRaatid
+    ]
+    let unlocked_transcendents: Vec<TranscendentKind> = []
+    for i in 0..all_trans.len() {
+        let tr = all_trans[i]
+        if lv >= TRANSCENDENT_UNLOCK_CORE && lv >= transcendent_unlock_core(tr) {
+            unlocked_transcendents.push(tr)
+        }
+    }
+    VillageLimitsReport {
+        army_capacity: total_army_capacity(village),
+        totem_capacity: tier.max_totem_capacity,
+        unlocked_units,
+        unlocked_totems,
+        unlocked_transcendents
     }
 }
 
@@ -228,7 +393,11 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
         let lv = get_unit_level(village.unit_levels, k)
         let spec = unit_def(k, lv)
         let cost = unit_awakening_cost(k, lv)
-        let can_awaken = chamber_lv > 0 && lv < max_allowed && lv < MAX_CORE_LEVEL && village.active_research is .None
+        let can_awaken = chamber_lv > 0
+            && village.core_level >= unit_unlock_core(k)
+            && lv < max_allowed
+            && lv < MAX_CORE_LEVEL
+            && village.active_research is .None
         rows.push(EffectiveUnitStat {
             kind: k,
             level: lv,
@@ -252,7 +421,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    5
+    6
 }
 
 @export("liege_max_core_level")
@@ -357,6 +526,42 @@ pub fn liege_place_building_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
                 .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
                 .Err(_) => -4
             }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_build_building_json")
+pub fn liege_build_building_json(now_secs: u64, input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<BuildBuildingRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = provide { FixedClock(now_secs) } {
+                try start_build_building(mut v, req.builder_id, req.building)
+            }
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_village_limits_json")
+pub fn liege_village_limits_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<VillageState>(input_json)
+    match decoded {
+        .Ok(village) => {
+            if !has_valid_upgrade_invariants(village) {
+                return -3
+            }
+            let report = build_village_limits_report(village)
+            write_json_out(std.json.encode(report), mut out_buf)
         }
         .Err(_) => -1
     }

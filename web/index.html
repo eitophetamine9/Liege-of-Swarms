@@ -6,7 +6,7 @@
   <title>Liege of Swarms</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Rubik:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;800&family=Exo+2:wght@500;600;700;800&family=Marcellus&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -20,33 +20,33 @@
   <div id="village-hud" class="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
     <div class="flex items-start justify-between gap-3">
       <div class="pointer-events-auto flex flex-col gap-2">
-        <div class="clash-pill px-3 py-2 flex items-center gap-3">
+        <div class="clash-pill px-3.5 py-2 flex items-center gap-3">
           <img src="./assets/sprites/building_core.png" alt="Crystal Core" class="pixelated w-10 h-10 object-contain shrink-0" />
           <div>
-            <div class="font-crest text-sm font-extrabold text-[#f7d66b] tracking-wide leading-tight">LIEGE OF SWARMS</div>
-            <div id="hud-core-meta" class="text-xs font-semibold text-[#e6dccb] mt-0.5">Core Lv 1 | Builders 2/2</div>
+            <div class="font-crest-ornate text-sm sm:text-base font-bold text-[#f7d66b] tracking-wide leading-tight">Liege of Swarms</div>
+            <div id="hud-core-meta" class="font-num text-xs font-semibold text-[#e6dccb] mt-0.5">Core Lv 1 | Builders 2/2</div>
           </div>
         </div>
-        <div id="hud-active-timers" class="hidden clash-pill px-3 py-1.5 text-xs font-semibold text-[#7be6ed] max-w-xs"></div>
+        <div id="hud-active-timers" class="hidden clash-pill px-3 py-1.5 font-num text-xs font-semibold text-[#7be6ed] max-w-sm"></div>
       </div>
 
       <div class="pointer-events-auto flex flex-col items-end gap-2">
         <div class="flex items-center gap-2">
-          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[128px] justify-between">
+          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[132px] justify-between">
             <span class="w-3.5 h-3.5 rounded-full bg-[#f7d66b] border border-[#784d0a] inline-block shrink-0"></span>
-            <span id="hud-gold" class="text-sm font-extrabold text-[#fff2c2] tabular-nums">0</span>
-            <span class="text-[11px] font-bold text-[#c7a95c]">GOLD</span>
+            <span id="hud-gold" class="font-num text-sm font-extrabold text-[#fff2c2]">0</span>
+            <span class="font-num text-[11px] font-bold text-[#c7a95c]">GOLD</span>
           </div>
-          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[128px] justify-between">
+          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[132px] justify-between">
             <span class="w-3.5 h-3.5 rounded-full bg-[#d97bf7] border border-[#5f1d78] inline-block shrink-0"></span>
-            <span id="hud-elixir" class="text-sm font-extrabold text-[#f5d6ff] tabular-nums">0</span>
-            <span class="text-[11px] font-bold text-[#c28ad6]">ELIXIR</span>
+            <span id="hud-elixir" class="font-num text-sm font-extrabold text-[#f5d6ff]">0</span>
+            <span class="font-num text-[11px] font-bold text-[#c28ad6]">ELIXIR</span>
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <div id="hud-milestones-total" class="clash-pill px-2.5 py-1 text-xs font-bold text-[#f7d66b]">Milestones 0/21</div>
-          <button id="btn-toggle-sfx" type="button" aria-label="Toggle sound effects" class="clash-btn clash-btn-stone px-3 text-xs">SFX ON</button>
-          <button id="btn-open-settings" type="button" aria-label="Save and Settings" class="clash-btn clash-btn-stone px-3 text-xs">SAVE</button>
+          <div id="hud-milestones-total" class="clash-pill px-2.5 py-1 flex items-center gap-1.5 font-num text-xs font-bold text-[#f7d66b]"></div>
+          <button id="btn-toggle-sfx" type="button" aria-label="Toggle sound effects" class="clash-btn clash-btn-stone px-3 font-num text-xs">SFX ON</button>
+          <button id="btn-open-settings" type="button" aria-label="Save and Settings" class="clash-btn clash-btn-stone px-3 font-num text-xs">SAVE</button>
         </div>
       </div>
     </div>
@@ -54,16 +54,16 @@
     <div class="flex flex-col gap-2">
       <div class="flex justify-center">
         <div id="placement-banner" class="hidden pointer-events-auto clash-panel px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 max-w-[94vw]">
-          <span id="placement-banner-text" class="text-xs sm:text-sm font-bold text-[#f7d66b]"></span>
-          <button id="btn-cancel-placement" type="button" class="clash-btn clash-btn-crimson px-3 text-xs">CANCEL</button>
+          <span id="placement-banner-text" class="text-xs sm:text-sm font-semibold text-[#f7d66b]"></span>
+          <button id="btn-cancel-placement" type="button" class="clash-btn clash-btn-crimson px-3 font-num text-xs">CANCEL</button>
         </div>
 
-        <div id="context-dock" class="hidden pointer-events-auto clash-panel px-3.5 py-2.5 flex flex-col items-center gap-2 max-w-[94vw] sm:max-w-xl">
+        <div id="context-dock" class="hidden pointer-events-auto clash-panel px-3.5 py-2.5 flex flex-col items-center gap-2 max-w-[94vw] sm:max-w-2xl">
           <div class="flex items-center gap-2.5">
             <img id="ctx-sprite" src="./assets/sprites/building_core.png" alt="Selected building" class="pixelated w-8 h-8 object-contain" />
             <div class="text-center sm:text-left">
               <div id="ctx-title" class="font-crest text-xs sm:text-sm font-bold text-[#f7d66b] leading-tight">Building</div>
-              <div id="ctx-subtitle" class="text-[11px] font-semibold text-[#bfb4a3] leading-tight"></div>
+              <div id="ctx-subtitle" class="font-num text-[11px] font-semibold text-[#bfb4a3] leading-tight"></div>
             </div>
           </div>
           <div id="ctx-actions" class="flex flex-wrap items-center justify-center gap-2"></div>
@@ -81,9 +81,9 @@
         </div>
 
         <div class="pointer-events-auto flex items-center gap-1.5">
-          <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="clash-btn clash-btn-stone w-11 text-base">-</button>
-          <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="clash-btn clash-btn-stone w-11 text-base">+</button>
-          <button id="btn-reset-cam" type="button" aria-label="Center camera" class="clash-btn clash-btn-stone px-3 text-xs">CENTER</button>
+          <button id="btn-zoom-out" type="button" aria-label="Zoom out" class="clash-btn clash-btn-stone w-11 font-num text-base">-</button>
+          <button id="btn-zoom-in" type="button" aria-label="Zoom in" class="clash-btn clash-btn-stone w-11 font-num text-base">+</button>
+          <button id="btn-reset-cam" type="button" aria-label="Center camera" class="clash-btn clash-btn-stone px-3 font-num text-xs">CENTER</button>
         </div>
       </div>
     </div>
@@ -97,102 +97,97 @@
           <div id="raid-stage-hint" class="text-xs text-[#d6ccb9] mt-0.5 max-w-sm"></div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button id="btn-end-battle" type="button" class="clash-btn clash-btn-crimson px-3.5 text-xs">END BATTLE</button>
-          <button id="btn-quick-swarm" type="button" class="clash-btn clash-btn-gold px-3 text-xs">QUICK SWARM</button>
-          <button id="btn-clear-raid" type="button" class="clash-btn clash-btn-stone px-3 text-xs">RESET</button>
+          <button id="btn-end-battle" type="button" class="clash-btn clash-btn-crimson px-3.5 font-num text-xs">END BATTLE</button>
+          <button id="btn-quick-swarm" type="button" class="clash-btn clash-btn-gold px-3 font-num text-xs">QUICK SWARM</button>
+          <button id="btn-clear-raid" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">RESET</button>
           <div class="clash-pill px-2.5 py-1 flex items-center gap-1.5">
-            <label for="raid-seed" class="text-[11px] font-bold text-[#bfb4a3]">SEED</label>
-            <input id="raid-seed" type="number" value="424242" min="0" class="w-20 min-h-[34px] bg-[#14110e] border border-[#594b3b] rounded px-1.5 py-0.5 text-xs text-[#f6efe4]" />
-            <button id="btn-random-seed" type="button" class="min-h-[34px] min-w-[44px] text-xs font-bold text-[#f7d66b] px-1.5 cursor-pointer">ROLL</button>
+            <label for="raid-seed" class="font-num text-[11px] font-bold text-[#bfb4a3]">SEED</label>
+            <input id="raid-seed" type="number" value="424242" min="0" class="font-num w-20 min-h-[34px] bg-[#14110e] border border-[#594b3b] rounded px-1.5 py-0.5 text-xs text-[#f6efe4]" />
+            <button id="btn-random-seed" type="button" class="font-num min-h-[34px] min-w-[44px] text-xs font-bold text-[#f7d66b] px-1.5 cursor-pointer">ROLL</button>
           </div>
         </div>
       </div>
 
       <div class="pointer-events-auto flex flex-col items-end gap-2">
-        <div class="clash-panel px-4 py-2.5 flex flex-col items-end gap-1.5">
-          <div class="flex items-baseline gap-2">
-            <span class="text-[11px] font-bold text-[#bfb4a3] uppercase">Destruction</span>
-            <span id="raid-destruction-pct" class="font-crest text-xl font-extrabold text-[#fff2c2] tabular-nums">0%</span>
+        <div class="clash-panel px-3.5 py-2.5 flex flex-col items-end gap-2">
+          <div class="flex items-baseline gap-2.5">
+            <span class="font-crest text-[11px] font-bold text-[#bfb4a3] tracking-wider">Destruction</span>
+            <span id="raid-destruction-pct" class="font-num text-2xl font-extrabold text-[#fff2c2]">0%</span>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span id="ms-badge-50" class="milestone-badge">50%</span>
-            <span id="ms-badge-core" class="milestone-badge">CORE</span>
-            <span id="ms-badge-full" class="milestone-badge">FULL CLEAR</span>
-          </div>
+          <div id="raid-rune-tablet"></div>
         </div>
         <div class="flex items-center gap-1.5">
-          <button id="btn-play-pause" type="button" class="clash-btn clash-btn-stone px-3 text-xs">PAUSE</button>
-          <button id="btn-speed" type="button" class="clash-btn clash-btn-stone px-3 text-xs">1x</button>
-          <button id="btn-raid-sfx" type="button" aria-label="Toggle battle sound effects" class="clash-btn clash-btn-stone px-3 text-xs">SFX ON</button>
+          <button id="btn-play-pause" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">PAUSE</button>
+          <button id="btn-speed" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">1x</button>
+          <button id="btn-raid-sfx" type="button" aria-label="Toggle battle sound effects" class="clash-btn clash-btn-stone px-3 font-num text-xs">SFX ON</button>
         </div>
       </div>
     </div>
 
     <div class="pointer-events-auto flex flex-col items-center gap-2 w-full">
       <div id="raid-scrubber-bar" class="hidden clash-pill px-3 py-1.5 flex items-center gap-2.5 w-full max-w-2xl">
-        <span id="replay-readout" class="text-xs font-bold text-[#7be6ed] whitespace-nowrap">Tick 0/0</span>
+        <span id="replay-readout" class="font-num text-xs font-bold text-[#7be6ed] whitespace-nowrap">Tick 0/0</span>
         <input id="replay-scrubber" type="range" min="0" max="0" value="0" aria-label="Replay timeline scrubber" class="flex-1 accent-[#f7d66b]" />
       </div>
 
-      <div class="clash-panel p-2 w-full max-w-5xl">
-        <div class="flex items-center justify-between gap-2 px-1 mb-1.5">
+      <div class="clash-panel p-2.5 w-full max-w-5xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1 mb-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="tray-tab-units" type="button" class="clash-btn clash-btn-gold px-3 text-xs">UNITS</button>
-            <button id="tray-tab-transcendents" type="button" class="clash-btn clash-btn-stone px-3 text-xs">TRANSCENDENTS (1 MAX)</button>
-            <button id="tray-tab-totems" type="button" class="clash-btn clash-btn-stone px-3 text-xs">TOTEMS</button>
+            <button id="tray-tab-units" type="button" class="clash-btn clash-btn-gold px-3 font-num text-xs">UNITS</button>
+            <button id="tray-tab-transcendents" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">TRANSCENDENTS (1 MAX)</button>
+            <button id="tray-tab-totems" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">TOTEMS</button>
           </div>
-          <div id="raid-bench-pill" class="text-[11px] font-bold text-[#7be6ed] hidden sm:block">Bench +0.0% HP / +0.0% ATK</div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="capacity-meter-wrap" aria-label="Army Capacity Used">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-num text-[10px] font-bold uppercase tracking-wider text-[#bfb4a3]">Army Cap</span>
+                <span id="raid-capacity-text" class="font-num text-xs font-extrabold text-[#fff2c2]">0 / 30</span>
+              </div>
+              <div class="capacity-track">
+                <div id="raid-capacity-fill" class="capacity-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div id="raid-totem-cap-pill" class="clash-pill px-2.5 py-1 font-num text-xs font-bold text-[#d9b4fa]">
+              Totems 0 / 1
+            </div>
+            <div id="raid-bench-pill" class="font-num text-[11px] font-bold text-[#7be6ed] hidden lg:block">Bench +0.0% HP / +0.0% ATK</div>
+          </div>
         </div>
+        <div id="raid-tray-banner" class="hidden mb-2 px-3 py-1.5 rounded-lg border border-[#b5862e]/70 bg-[#2a2013] text-xs font-num font-bold text-[#f7d66b] text-center"></div>
         <div id="raid-tray-cards" class="flex items-center gap-2 overflow-x-auto pb-1 modal-scroll"></div>
       </div>
     </div>
   </div>
 
-  <div id="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 z-40">
+  <div id="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-black/72 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 z-40">
     <div class="clash-panel w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden">
       <div class="px-5 py-3.5 border-b-2 border-[#433a30] flex items-center justify-between gap-3 bg-[#1b1713]">
         <div class="flex items-center gap-3 min-w-0">
           <img id="modal-icon" src="./assets/sprites/building_core.png" alt="" class="hidden pixelated w-9 h-9 object-contain shrink-0" />
           <div class="min-w-0">
-            <h2 id="modal-title" class="font-crest text-base sm:text-lg font-extrabold text-[#f7d66b] truncate">TITLE</h2>
+            <h2 id="modal-title" class="font-crest-ornate text-base sm:text-lg font-bold text-[#f7d66b] truncate">Title</h2>
             <p id="modal-subtitle" class="text-xs text-[#bfb4a3] truncate"></p>
           </div>
         </div>
-        <button id="btn-close-modal" type="button" aria-label="Close dialog" class="clash-btn clash-btn-crimson w-11 text-sm shrink-0">X</button>
+        <button id="btn-close-modal" type="button" aria-label="Close dialog" class="clash-btn clash-btn-crimson w-11 font-num text-sm shrink-0">X</button>
       </div>
       <div id="modal-body" class="p-4 sm:p-5 overflow-y-auto modal-scroll space-y-3"></div>
     </div>
   </div>
 
-  <div id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" class="hidden fixed inset-0 bg-black/78 backdrop-blur-[3px] flex items-center justify-center p-4 z-50">
+  <div id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title" class="hidden fixed inset-0 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-4 z-50">
     <div class="clash-panel w-full max-w-lg p-6 text-center space-y-5">
       <div>
-        <div id="result-kicker" class="text-xs font-extrabold tracking-widest uppercase text-[#bfb4a3]">RAID COMPLETE</div>
-        <h2 id="result-title" class="font-crest text-3xl sm:text-4xl font-extrabold text-[#f7d66b] mt-1">VICTORY</h2>
-        <div id="result-stage-name" class="text-sm font-semibold text-[#e6dccb] mt-1"></div>
+        <div id="result-kicker" class="font-num text-xs font-bold tracking-widest uppercase text-[#bfb4a3]">Raid Complete</div>
+        <h2 id="result-title" class="font-crest-ornate text-3xl sm:text-4xl font-black text-[#f7d66b] mt-1">Victory</h2>
+        <div id="result-stage-name" class="text-sm text-[#e6dccb] mt-1"></div>
       </div>
 
-      <div class="grid grid-cols-3 gap-2.5">
-        <div id="res-ms-50" class="clash-pill p-3 flex flex-col items-center gap-1">
-          <span class="text-xs font-extrabold uppercase tracking-wide">Milestone 1</span>
-          <span class="text-sm font-bold">50% Damage</span>
-          <span id="res-ms-50-state" class="text-[11px] font-bold">MISSED</span>
-        </div>
-        <div id="res-ms-core" class="clash-pill p-3 flex flex-col items-center gap-1">
-          <span class="text-xs font-extrabold uppercase tracking-wide">Milestone 2</span>
-          <span class="text-sm font-bold">Core Down</span>
-          <span id="res-ms-core-state" class="text-[11px] font-bold">MISSED</span>
-        </div>
-        <div id="res-ms-full" class="clash-pill p-3 flex flex-col items-center gap-1">
-          <span class="text-xs font-extrabold uppercase tracking-wide">Milestone 3</span>
-          <span class="text-sm font-bold">Full Clear</span>
-          <span id="res-ms-full-state" class="text-[11px] font-bold">MISSED</span>
-        </div>
-      </div>
+      <div id="result-rune-tablet"></div>
 
       <div id="result-stats" class="clash-pill p-3.5 grid grid-cols-2 gap-3 text-left text-sm"></div>
 
-      <div id="result-loot" class="hidden clash-pill p-3 text-sm font-bold text-[#f7d66b]"></div>
+      <div id="result-loot" class="hidden clash-pill p-3 font-num text-sm font-bold text-[#f7d66b]"></div>
 
       <div id="result-actions" class="flex flex-wrap items-center justify-center gap-2.5"></div>
     </div>

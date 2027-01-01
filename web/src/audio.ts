@@ -19,6 +19,7 @@ export type SfxKey =
   | "hit_splash"
   | "hit_beam"
   | "building_destroy"
+  | "battle_start"
   | "milestone"
   | "victory"
   | "defeat";
@@ -33,38 +34,41 @@ const STORAGE_MUTE_KEY = "liege_sfx_muted_v1";
 const STORAGE_VOL_KEY = "liege_sfx_volume_v1";
 
 const COOLDOWNS_MS: Partial<Record<SfxKey, number>> = {
-  hit_melee: 90,
-  hit_ranged: 95,
-  hit_splash: 140,
-  hit_beam: 160,
-  building_destroy: 150,
+  hit_melee: 95,
+  hit_ranged: 100,
+  hit_splash: 150,
+  hit_beam: 165,
+  building_destroy: 155,
   unit_deploy: 45,
+  battle_start: 400,
+  milestone: 220,
 };
 
 const BASE_GAINS: Partial<Record<SfxKey, number>> = {
-  ui_click: 0.45,
-  ui_confirm: 0.55,
-  ui_back: 0.45,
-  ui_error: 0.55,
-  panel_open: 0.5,
-  panel_close: 0.45,
-  building_select: 0.5,
-  building_place: 0.7,
-  building_move: 0.65,
-  coins: 0.65,
-  upgrade_start: 0.7,
-  upgrade_done: 0.8,
-  unit_deploy: 0.45,
-  transcendent_deploy: 0.85,
-  totem_cast: 0.65,
-  hit_melee: 0.24,
-  hit_ranged: 0.22,
-  hit_splash: 0.42,
-  hit_beam: 0.22,
-  building_destroy: 0.58,
-  milestone: 0.78,
-  victory: 0.82,
-  defeat: 0.75,
+  ui_click: 0.42,
+  ui_confirm: 0.52,
+  ui_back: 0.42,
+  ui_error: 0.52,
+  panel_open: 0.48,
+  panel_close: 0.42,
+  building_select: 0.48,
+  building_place: 0.68,
+  building_move: 0.62,
+  coins: 0.64,
+  upgrade_start: 0.68,
+  upgrade_done: 0.78,
+  unit_deploy: 0.46,
+  transcendent_deploy: 0.84,
+  totem_cast: 0.66,
+  hit_melee: 0.28,
+  hit_ranged: 0.24,
+  hit_splash: 0.44,
+  hit_beam: 0.24,
+  building_destroy: 0.62,
+  battle_start: 0.8,
+  milestone: 0.82,
+  victory: 0.86,
+  defeat: 0.8,
 };
 
 function safeStorageGet(key: string): string | null {

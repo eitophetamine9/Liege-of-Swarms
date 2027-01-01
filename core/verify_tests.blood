@@ -126,7 +126,8 @@ test "verify_raid_replay_invariants_across_all_transcendents" {
         let plan = RaidPlan {
             seed: 100 + t_idx,
             village: v.clone(),
-            attacker_core_level: 1,
+            attacker_core_level: 7,
+            attacker_army_capacity: 200,
             attacker_bench: [],
             units: [
                 UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 18 } },
@@ -198,5 +199,178 @@ test "verify_unit_balance_across_all_levels" {
                 assert cur.dps > prev.dps
             }
         }
+    }
+}
+
+@tag("verify")
+test "verify_all_timers_never_exceed_two_day_cap" {
+    assert MAX_UPGRADE_SECS == 172_800
+    assert core_tier_spec(1).upgrade_secs == 0
+    assert core_tier_spec(2).upgrade_secs == 120
+    assert core_tier_spec(3).upgrade_secs == 900
+    assert core_tier_spec(4).upgrade_secs == 3_600
+    assert core_tier_spec(5).upgrade_secs == 14_400
+    assert core_tier_spec(6).upgrade_secs == 57_600
+    assert core_tier_spec(7).upgrade_secs == 172_800
+
+    let all_buildings: Vec<BuildingKind> = [
+        .Core,
+        .Defense { kind: .Ballista },
+        .Defense { kind: .SharpshooterTower },
+        .Defense { kind: .RocketeersExperiment },
+        .Defense { kind: .AntiAirArtillery },
+        .Defense { kind: .MythicalThorns },
+        .Defense { kind: .MysticalElvesWatchtower },
+        .Defense { kind: .WrathfulOrb },
+        .Offense { kind: .TrainingCenter },
+        .Offense { kind: .Hub },
+        .Offense { kind: .AwakeningChamber },
+        .Offense { kind: .TotemForge },
+        .Offense { kind: .TranscendentShrine },
+        .Wall
+    ]
+
+    for bi in 0..all_buildings.len() {
+        let bk = all_buildings[bi]
+        let bcost = building_build_cost(bk)
+        assert bcost.duration_secs <= MAX_UPGRADE_SECS
+        if bk is .Wall {
+            assert bcost.duration_secs == 0
+            assert bcost.gold > 0
+        } else {
+            assert bcost.duration_secs > 0
+            assert bcost.gold > 0 || bcost.elixir > 0
+        }
+        for lv in 1..=7 {
+            let ucost = building_upgrade_cost(bk, lv.to_u8())
+            assert ucost.duration_secs <= MAX_UPGRADE_SECS
+        }
+    }
+
+    for lv in 1..=7 {
+        let l = lv.to_u8()
+        assert core_tier_spec(l).upgrade_secs <= MAX_UPGRADE_SECS
+        for u_idx in 0..7 {
+            let uk = unit_from_idx(u_idx)
+            let ac = unit_awakening_cost(uk, l)
+            assert ac.duration_secs > 0
+            assert ac.duration_secs <= MAX_UPGRADE_SECS
+        }
+    }
+}
+
+@tag("verify")
+test "verify_transcendent_core4_gate_and_single_deployment" {
+    let v = new_starter_village(0)
+    for core_lv in 1..=7 {
+        let cl = core_lv.to_u8()
+        for t_idx in 0..4 {
+            let tk = transcendent_from_idx(t_idx)
+            let single_plan = RaidPlan {
+                seed: 500 + core_lv * 10 + t_idx,
+                village: v.clone(),
+                attacker_core_level: cl,
+                attacker_army_capacity: core_tier_spec(cl).max_housing,
+                attacker_bench: [],
+                units: [],
+                transcendents: [TranscendentDeploy { tick: 0, kind: tk, level: 1, pos: GridPos { x: 10, y: 10 } }],
+                totems: [],
+                max_ticks: 10
+            }
+            let single_res = provide { SeededRng(500) } { try simulate_raid(single_plan) }
+            if cl < TRANSCENDENT_UNLOCK_CORE || cl < transcendent_unlock_core(tk) {
+                assert single_res is .Err(.TranscendentLocked)
+            } else {
+                assert single_res is .Ok(_)
+                let double_plan = RaidPlan {
+                    seed: 600 + core_lv * 10 + t_idx,
+                    village: v.clone(),
+                    attacker_core_level: cl,
+                    attacker_army_capacity: core_tier_spec(cl).max_housing,
+                    attacker_bench: [],
+                    units: [],
+                    transcendents: [
+                        TranscendentDeploy { tick: 0, kind: tk, level: 1, pos: GridPos { x: 10, y: 10 } },
+                        TranscendentDeploy { tick: 1, kind: tk, level: 1, pos: GridPos { x: 11, y: 10 } }
+                    ],
+                    totems: [],
+                    max_ticks: 10
+                }
+                let double_res = provide { SeededRng(600) } { try simulate_raid(double_plan) }
+                assert double_res is .Err(.TranscendentAlreadyDeployed)
+            }
+        }
+    }
+}
+
+@tag("verify")
+test "verify_army_capacity_strict_enforcement" {
+    let v = new_starter_village(0)
+    for core_lv in 1..=7 {
+        let cl = core_lv.to_u8()
+        let cap: u32 = 10
+        let ok_units: Vec<UnitDeploy> = []
+        for i in 0..cap {
+            ok_units.push(UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 5 + (i % 10), y: 5 } })
+        }
+        let ok_plan = RaidPlan {
+            seed: 700 + core_lv,
+            village: v.clone(),
+            attacker_core_level: cl,
+            attacker_army_capacity: cap,
+            attacker_bench: [],
+            units: ok_units.clone(),
+            transcendents: [],
+            totems: [],
+            max_ticks: 10
+        }
+        let ok_res = provide { SeededRng(700) } { try simulate_raid(ok_plan) }
+        assert ok_res is .Ok(_)
+
+        ok_units.push(UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 5, y: 6 } })
+        let over_plan = RaidPlan {
+            seed: 800 + core_lv,
+            village: v.clone(),
+            attacker_core_level: cl,
+            attacker_army_capacity: cap,
+            attacker_bench: [],
+            units: ok_units,
+            transcendents: [],
+            totems: [],
+            max_ticks: 10
+        }
+        let over_res = provide { SeededRng(800) } { try simulate_raid(over_plan) }
+        assert over_res is .Err(.ArmyCapacityExceeded)
+    }
+}
+
+@tag("verify")
+test "verify_paid_construction_lifecycle_invariants" {
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        let start_gold = v.gold
+        let cost = building_build_cost(.Defense { kind: .Ballista })
+        start_build_building(mut v, 0, PlacedBuilding {
+            id: 77,
+            kind: .Defense { kind: .Ballista },
+            level: 0,
+            pos: GridPos { x: 5, y: 5 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        assert v.gold == start_gold - cost.gold
+        assert has_valid_upgrade_invariants(v)
+        let .Some(idx) = find_building_index(v, 77) else {
+            assert false
+            return
+        }
+        assert v.buildings[idx].level == 0
+        assert v.upgrades.len() == 1
+
+        MockClockControl.advance_secs(cost.duration_secs)
+        let _ = advance_offline_progression(mut v)
+        assert v.buildings[idx].level == 1
+        assert v.upgrades.len() == 0
+        assert has_valid_upgrade_invariants(v)
     }
 }
