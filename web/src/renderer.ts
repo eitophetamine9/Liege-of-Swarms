@@ -71,6 +71,48 @@ interface DepthItem {
   draw: () => void;
 }
 
+interface BorderProp {
+  x: number;
+  y: number;
+  kind: "pine" | "rock";
+  depth: number;
+}
+
+let cachedPropsKey = "";
+let cachedBorderProps: BorderProp[] = [];
+
+function getBorderProps(gridWidth: number, gridHeight: number): BorderProp[] {
+  const key = `${gridWidth}x${gridHeight}`;
+  if (cachedPropsKey === key) {
+    return cachedBorderProps;
+  }
+  const props: BorderProp[] = [];
+  const ring = 5;
+  for (let y = -ring; y < gridHeight + ring; y += 1) {
+    for (let x = -ring; x < gridWidth + ring; x += 1) {
+      if (x >= 0 && y >= 0 && x < gridWidth && y < gridHeight) {
+        continue;
+      }
+      const distOut = Math.max(
+        x < 0 ? -x : x >= gridWidth ? x - gridWidth + 1 : 0,
+        y < 0 ? -y : y >= gridHeight ? y - gridHeight + 1 : 0
+      );
+      if (distOut < 2 || distOut > ring) {
+        continue;
+      }
+      const h = hashCoord(x, y);
+      if (h < 10) {
+        props.push({ x, y, kind: "pine", depth: x + y + 0.5 });
+      } else if (h >= 10 && h < 13) {
+        props.push({ x, y, kind: "rock", depth: x + y + 0.4 });
+      }
+    }
+  }
+  cachedPropsKey = key;
+  cachedBorderProps = props;
+  return props;
+}
+
 export function gridToIso(gx: number, gy: number, camera: GridCamera): ScreenPt {
   const hw = (ISO_TILE_W * camera.zoom) / 2;
   const hh = (ISO_TILE_H * camera.zoom) / 2;
@@ -191,8 +233,8 @@ function appendIsoDiamondPath(
 ): void {
   const rx = Math.round(sx);
   const ry = Math.round(sy);
-  const rhw = Math.ceil(hw) + 1;
-  const rhh = Math.ceil(hh) + 1;
+  const rhw = Math.round(hw);
+  const rhh = Math.round(hh);
   ctx.moveTo(rx, ry);
   ctx.lineTo(rx + rhw, ry + rhh);
   ctx.lineTo(rx, ry + rhh * 2);
@@ -317,6 +359,7 @@ function drawBuildingGlow(
   cx: number,
   cy: number,
   spriteW: number,
+  zoom: number,
   animTimeMs: number,
   reducedMotion: boolean,
   isResearching: boolean
@@ -326,9 +369,21 @@ function drawBuildingGlow(
   }
   const pulse = 0.5 + 0.5 * Math.sin(animTimeMs * 0.005 + b.id * 1.3);
   if (b.kind === "Core") {
-    ctx.fillStyle = `rgba(123, 230, 237, ${(0.2 + pulse * 0.3).toFixed(2)})`;
-    const r = Math.max(4, Math.round(spriteW * (0.11 + pulse * 0.04)));
-    ctx.fillRect(Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
+    const coreY = cy - spriteW * 0.25;
+    const glowR = Math.max(6, Math.round(spriteW * (0.2 + pulse * 0.06)));
+    ctx.fillStyle = `rgba(134, 242, 252, ${(0.18 + pulse * 0.24).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(cx), Math.round(coreY), glowR, Math.round(glowR * 1.15), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(254, 236, 156, ${(0.28 + pulse * 0.35).toFixed(2)})`;
+    const coreDot = Math.max(3, Math.round(spriteW * 0.06));
+    ctx.fillRect(Math.round(cx - coreDot / 2), Math.round(coreY - coreDot / 2), coreDot, coreDot);
+    const orbitAngle = animTimeMs * 0.003;
+    const ox = Math.round(Math.cos(orbitAngle) * spriteW * 0.26);
+    const oy = Math.round(Math.sin(orbitAngle) * spriteW * 0.11);
+    const wisp = Math.max(2, Math.round(3.5 * zoom));
+    ctx.fillStyle = "#86f2fc";
+    ctx.fillRect(Math.round(cx + ox - wisp / 2), Math.round(coreY + oy - wisp / 2), wisp, wisp);
   } else if (typeof b.kind === "object" && "Offense" in b.kind && b.kind.Offense.kind === "AwakeningChamber") {
     const intensity = isResearching ? 0.35 + pulse * 0.45 : 0.14 + pulse * 0.22;
     ctx.fillStyle = `rgba(192, 132, 252, ${intensity.toFixed(2)})`;
@@ -340,7 +395,7 @@ function drawBuildingGlow(
       const rgb = b.orb_mode === "MultiTarget" ? "192, 132, 252" : "249, 115, 22";
       ctx.fillStyle = `rgba(${rgb}, ${(0.24 + pulse * 0.35).toFixed(2)})`;
       const r = Math.max(3, Math.round(spriteW * (0.14 + pulse * 0.05)));
-      ctx.fillRect(Math.round(cx - r), Math.round(cy - spriteW * 0.2 - r), r * 2, r * 2);
+      ctx.fillRect(Math.round(cx - r), Math.round(cy - spriteW * 0.35 - r), r * 2, r * 2);
     } else if (dk === "MythicalThorns" || dk === "MysticalElvesWatchtower") {
       ctx.fillStyle = `rgba(123, 230, 237, ${(0.14 + pulse * 0.25).toFixed(2)})`;
       ctx.fillRect(Math.round(cx - 3), Math.round(cy - 3), 6, 6);
@@ -359,101 +414,105 @@ export function renderGameCanvas(
     return;
   }
   ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = "#354d27";
+  ctx.fillStyle = "#2d4421";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const hw = (ISO_TILE_W * camera.zoom) / 2;
   const hh = (ISO_TILE_H * camera.zoom) / 2;
   const isoH = ISO_TILE_H * camera.zoom;
 
+  drawIsoDiamond(ctx, -6, -6, state.gridWidth + 12, state.gridHeight + 12, camera, "#385229", null);
+  drawIsoDiamond(ctx, 0, 0, state.gridWidth, state.gridHeight, camera, "#577840", null);
+  drawIsoDiamond(ctx, 14, 14, 12, 12, camera, "#7c756a", null);
+
   const c0 = canvasPtToTileFloat(0, 0, camera);
   const c1 = canvasPtToTileFloat(canvas.width, 0, camera);
   const c2 = canvasPtToTileFloat(0, canvas.height, camera);
   const c3 = canvasPtToTileFloat(canvas.width, canvas.height, camera);
-  const minGx = Math.floor(Math.min(c0.x, c1.x, c2.x, c3.x)) - 2;
-  const maxGx = Math.ceil(Math.max(c0.x, c1.x, c2.x, c3.x)) + 2;
-  const minGy = Math.floor(Math.min(c0.y, c1.y, c2.y, c3.y)) - 2;
-  const maxGy = Math.ceil(Math.max(c0.y, c1.y, c2.y, c3.y)) + 2;
+  const minGx = Math.max(0, Math.floor(Math.min(c0.x, c1.x, c2.x, c3.x)) - 1);
+  const maxGx = Math.min(state.gridWidth - 1, Math.ceil(Math.max(c0.x, c1.x, c2.x, c3.x)) + 1);
+  const minGy = Math.max(0, Math.floor(Math.min(c0.y, c1.y, c2.y, c3.y)) - 1);
+  const maxGy = Math.min(state.gridHeight - 1, Math.ceil(Math.max(c0.y, c1.y, c2.y, c3.y)) + 1);
+
+  const checkerAlpha = Math.max(0, Math.min(1, (camera.zoom - 0.85) / 0.2));
+  if (checkerAlpha > 0.02 && minGx <= maxGx && minGy <= maxGy) {
+    ctx.globalAlpha = checkerAlpha;
+    ctx.fillStyle = "#4f6e39";
+    ctx.beginPath();
+    for (let y = minGy; y <= maxGy; y += 1) {
+      for (let x = minGx; x <= maxGx; x += 1) {
+        if (((x + y) & 1) === 0 || (x >= 14 && x <= 25 && y >= 14 && y <= 25)) {
+          continue;
+        }
+        const sx = camera.offsetX + (x - y) * hw;
+        const sy = camera.offsetY + (x + y) * hh;
+        if (sx + hw < -8 || sx - hw > canvas.width + 8 || sy + isoH < -8 || sy > canvas.height + 8) {
+          continue;
+        }
+        appendIsoDiamondPath(ctx, sx, sy, hw, hh);
+      }
+    }
+    ctx.fill();
+
+    ctx.fillStyle = "#716b61";
+    ctx.beginPath();
+    const sMinX = Math.max(14, minGx);
+    const sMaxX = Math.min(25, maxGx);
+    const sMinY = Math.max(14, minGy);
+    const sMaxY = Math.min(25, maxGy);
+    for (let y = sMinY; y <= sMaxY; y += 1) {
+      for (let x = sMinX; x <= sMaxX; x += 1) {
+        if (((x + y) & 1) === 0) {
+          continue;
+        }
+        const sx = camera.offsetX + (x - y) * hw;
+        const sy = camera.offsetY + (x + y) * hh;
+        if (sx + hw < -8 || sx - hw > canvas.width + 8 || sy + isoH < -8 || sy > canvas.height + 8) {
+          continue;
+        }
+        appendIsoDiamondPath(ctx, sx, sy, hw, hh);
+      }
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 
   const pineImg = bundle.sprites.get("env.pine_tree")?.image;
   const rockImg = bundle.sprites.get("env.meadow_rock")?.image;
   const depthItems: DepthItem[] = [];
+  const props = getBorderProps(state.gridWidth, state.gridHeight);
+  const pineW = Math.round(28 * camera.zoom);
+  const pineH = pineImg && pineImg.width > 0 ? Math.round(pineW * (pineImg.height / pineImg.width)) : Math.round(36 * camera.zoom);
+  const rockW = Math.round(16 * camera.zoom);
+  const rockH = rockImg && rockImg.width > 0 ? Math.round(rockW * (rockImg.height / rockImg.width)) : rockW;
+  const propPadX = Math.max(pineW, rockW) + 8;
+  const propPadBot = Math.max(pineH, rockH) + 12;
 
-  const buckets: Record<string, Array<{ sx: number; sy: number }>> = {
-    "#385229": [],
-    "#324a24": [],
-    "#577840": [],
-    "#4f6e39": [],
-    "#7c756a": [],
-    "#716b61": [],
-  };
-
-  for (let y = minGy; y <= maxGy; y += 1) {
-    for (let x = minGx; x <= maxGx; x += 1) {
-      const sx = camera.offsetX + (x - y) * hw;
-      const sy = camera.offsetY + (x + y) * hh;
-      if (sx + hw < -32 || sx - hw > canvas.width + 32 || sy + isoH < -48 || sy > canvas.height + 48) {
-        continue;
-      }
-      const inside = x >= 0 && y >= 0 && x < state.gridWidth && y < state.gridHeight;
-      const isCourtyard = inside && x >= 14 && x <= 25 && y >= 14 && y <= 25;
-      const checker = (x + y) & 1;
-      const color = !inside
-        ? checker === 0
-          ? "#385229"
-          : "#324a24"
-        : isCourtyard
-          ? checker === 0
-            ? "#7c756a"
-            : "#716b61"
-          : checker === 0
-            ? "#577840"
-            : "#4f6e39";
-      buckets[color]?.push({ sx, sy });
-
-      if (!inside) {
-        const distOut = Math.max(
-          x < 0 ? -x : x >= state.gridWidth ? x - state.gridWidth + 1 : 0,
-          y < 0 ? -y : y >= state.gridHeight ? y - state.gridHeight + 1 : 0
-        );
-        const h = hashCoord(x, y);
-        if (distOut >= 2 && h < 18 && pineImg) {
-          const px = sx;
-          const py = sy + hh;
-          const sw = Math.round(24 * camera.zoom);
-          const sh = Math.round(32 * camera.zoom);
-          depthItems.push({
-            depth: x + y + 0.5,
-            draw: () => {
-              ctx.drawImage(pineImg, Math.round(px - sw / 2), Math.round(py - sh + 5 * camera.zoom), sw, sh);
-            },
-          });
-        } else if (distOut >= 2 && h >= 18 && h < 23 && rockImg) {
-          const px = sx;
-          const py = sy + hh;
-          const sw = Math.round(14 * camera.zoom);
-          const sh = Math.round(14 * camera.zoom);
-          depthItems.push({
-            depth: x + y + 0.4,
-            draw: () => {
-              ctx.drawImage(rockImg, Math.round(px - sw / 2), Math.round(py - sh + 4 * camera.zoom), sw, sh);
-            },
-          });
-        }
-      }
-    }
-  }
-
-  for (const [color, tiles] of Object.entries(buckets)) {
-    if (tiles.length === 0) {
+  for (let i = 0; i < props.length; i += 1) {
+    const p = props[i];
+    if (!p) {
       continue;
     }
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    for (const t of tiles) {
-      appendIsoDiamondPath(ctx, t.sx, t.sy, hw, hh);
+    const sx = camera.offsetX + (p.x - p.y) * hw;
+    const sy = camera.offsetY + (p.x + p.y) * hh + hh;
+    if (sx < -propPadX || sx > canvas.width + propPadX || sy < -32 || sy > canvas.height + propPadBot) {
+      continue;
     }
-    ctx.fill();
+    if (p.kind === "pine" && pineImg) {
+      depthItems.push({
+        depth: p.depth,
+        draw: () => {
+          ctx.drawImage(pineImg, Math.round(sx - pineW / 2), Math.round(sy - pineH + 6 * camera.zoom), pineW, pineH);
+        },
+      });
+    } else if (p.kind === "rock" && rockImg) {
+      depthItems.push({
+        depth: p.depth,
+        draw: () => {
+          ctx.drawImage(rockImg, Math.round(sx - rockW / 2), Math.round(sy - rockH + 4 * camera.zoom), rockW, rockH);
+        },
+      });
+    }
   }
 
   drawIsoDiamond(ctx, 0, 0, state.gridWidth, state.gridHeight, camera, null, "rgba(232, 188, 76, 0.55)", 2);
@@ -477,9 +536,13 @@ export function renderGameCanvas(
   for (const b of state.village.buildings) {
     const snap = buildingSnapMap.get(b.id);
     if (snap && snap.destroyed) {
+      const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
+      const pad = Math.round(Math.max(b.footprint.w, b.footprint.h) * 24 * camera.zoom) + 24;
+      if (center.x + pad < 0 || center.x - pad > canvas.width || center.y + pad < 0 || center.y - pad > canvas.height) {
+        continue;
+      }
       drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(45, 40, 35, 0.72)", "#292521", 1);
       if (rubbleImg) {
-        const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
         const rsz = Math.round(18 * camera.zoom);
         ctx.drawImage(rubbleImg, Math.round(center.x - rsz / 2), Math.round(center.y - rsz / 2), rsz, rsz);
       }
@@ -487,16 +550,20 @@ export function renderGameCanvas(
   }
 
   if (state.mode !== "raid" || !state.replayFrame) {
+    const trapSz = Math.round(16 * camera.zoom);
+    ctx.globalAlpha = state.mode === "base" ? 0.85 : 0.4;
     for (const trap of state.village.traps) {
       const img = bundle.sprites.get(spriteKeyForTrap(trap.kind))?.image;
-      if (img) {
-        const pt = gridToIso(trap.pos.x + 0.5, trap.pos.y + 0.5, camera);
-        const sz = Math.round(16 * camera.zoom);
-        ctx.globalAlpha = state.mode === "base" ? 0.85 : 0.4;
-        ctx.drawImage(img, Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
-        ctx.globalAlpha = 1;
+      if (!img) {
+        continue;
       }
+      const pt = gridToIso(trap.pos.x + 0.5, trap.pos.y + 0.5, camera);
+      if (pt.x + trapSz < 0 || pt.x - trapSz > canvas.width || pt.y + trapSz < 0 || pt.y - trapSz > canvas.height) {
+        continue;
+      }
+      ctx.drawImage(img, Math.round(pt.x - trapSz / 2), Math.round(pt.y - trapSz / 2), trapSz, trapSz);
     }
+    ctx.globalAlpha = 1;
   } else {
     for (const trap of state.replayFrame.traps) {
       if (!trap.triggered) {
@@ -505,6 +572,11 @@ export function renderGameCanvas(
       const gx = trap.x10 / 10;
       const gy = trap.y10 / 10;
       const pt = gridToIso(gx, gy, camera);
+      const cullRx = 3.2 * hw + 24;
+      const cullRy = 3.2 * hh + 24;
+      if (pt.x + cullRx < 0 || pt.x - cullRx > canvas.width || pt.y + cullRy < 0 || pt.y - cullRy > canvas.height) {
+        continue;
+      }
       if (trap.puddle_ticks > 0) {
         const bubble = state.reducedMotion ? 0 : Math.sin(state.animTimeMs * 0.008 + trap.id) * 2;
         const rx = 3.0 * hw + bubble;
@@ -531,6 +603,9 @@ export function renderGameCanvas(
       const radTiles = tm.radius_tenths / 10;
       const rx = radTiles * hw * 1.1 + pulse;
       const ry = radTiles * hh * 1.1 + pulse * 0.5;
+      if (pt.x + rx + 24 < 0 || pt.x - rx - 24 > canvas.width || pt.y + ry + 32 < 0 || pt.y - ry - 32 > canvas.height) {
+        continue;
+      }
       ctx.strokeStyle = "#e8bc4c";
       ctx.fillStyle = "rgba(232, 188, 76, 0.16)";
       ctx.lineWidth = 2;
@@ -554,23 +629,34 @@ export function renderGameCanvas(
     if (snap && (!snap.revealed || snap.destroyed)) {
       continue;
     }
+    const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
+    const span = Math.max(b.footprint.w, b.footprint.h);
+    const cullPad = Math.round(span * 36 * camera.zoom) + 32;
+    if (
+      center.x + cullPad < 0 ||
+      center.x - cullPad > canvas.width ||
+      center.y + cullPad < 0 ||
+      center.y - cullPad > canvas.height
+    ) {
+      continue;
+    }
     const stunned = snap?.stunned ?? false;
     const depth = b.pos.x + b.footprint.w / 2 + b.pos.y + b.footprint.h / 2;
 
     depthItems.push({
       depth,
       draw: () => {
-        const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
-        const span = Math.max(b.footprint.w, b.footprint.h);
         const isMovingSelf = state.mode === "base" && state.movingBuildingId === b.id;
         if (isMovingSelf) {
           ctx.globalAlpha = 0.32;
         }
-        const plinthH = Math.max(3, Math.round((b.kind === "Wall" ? 3 : 5) * camera.zoom));
-        const topC = b.kind === "Core" ? "#8c8273" : b.kind === "Wall" ? "#91897c" : "#787166";
-        const leftC = "#47423c";
-        const rightC = "#5e574f";
-        drawExtrudedBase(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, plinthH, topC, leftC, rightC);
+        if (b.kind !== "Wall" && camera.zoom >= 0.9) {
+          const plinthH = Math.max(3, Math.round(5 * camera.zoom));
+          const topC = b.kind === "Core" ? "#8c8273" : "#787166";
+          const leftC = "#47423c";
+          const rightC = "#5e574f";
+          drawExtrudedBase(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, plinthH, topC, leftC, rightC);
+        }
 
         const sprite = bundle.sprites.get(spriteKeyForBuilding(b.kind))?.image;
         const spriteW = Math.round(span * 28 * camera.zoom);
@@ -588,7 +674,7 @@ export function renderGameCanvas(
           typeof b.kind === "object" &&
           "Offense" in b.kind &&
           b.kind.Offense.kind === "AwakeningChamber";
-        drawBuildingGlow(ctx, b, center.x, drawY + spriteH * 0.5, spriteW, state.animTimeMs, state.reducedMotion, isChamberResearching);
+        drawBuildingGlow(ctx, b, center.x, drawY + spriteH * 0.5, spriteW, camera.zoom, state.animTimeMs, state.reducedMotion, isChamberResearching);
 
         if (stunned) {
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 223, 134, 0.25)", "#f7df86", 2);
@@ -643,12 +729,22 @@ export function renderGameCanvas(
       const interpY10 = nextA && nextA.alive ? actor.y10 + (nextA.y10 - actor.y10) * alpha : actor.y10;
       const gx = interpX10 / 10;
       const gy = interpY10 / 10;
+      const groundPt = gridToIso(gx, gy, camera);
+      const sidePad = Math.round(36 * camera.zoom) + 20;
+      const botPad = Math.round((actor.is_airborne ? 68 : 46) * camera.zoom) + 28;
+      if (
+        groundPt.x < -sidePad ||
+        groundPt.x > canvas.width + sidePad ||
+        groundPt.y < -sidePad ||
+        groundPt.y > canvas.height + botPad
+      ) {
+        continue;
+      }
       const depth = actor.is_airborne ? gx + gy + 60 : gx + gy + 0.1;
 
       depthItems.push({
         depth,
         draw: () => {
-          const groundPt = gridToIso(gx, gy, camera);
           let lungeX = 0;
           let lungeY = 0;
           if (!state.reducedMotion && actor.attacking) {
@@ -713,9 +809,13 @@ export function renderGameCanvas(
     }
   } else if (state.mode === "raid" && !state.replayFrame) {
     const idleBob = state.reducedMotion ? 0 : Math.round(Math.sin(state.animTimeMs * 0.008) * 2);
+    const markerPad = Math.round(40 * camera.zoom) + 24;
     for (const u of state.raidMarkers.units) {
       const img = bundle.sprites.get(spriteKeyForUnit(u.kind))?.image;
       const pt = gridToIso(u.pos.x + 0.5, u.pos.y + 0.5, camera);
+      if (pt.x < -markerPad || pt.x > canvas.width + markerPad || pt.y < -markerPad || pt.y > canvas.height + markerPad) {
+        continue;
+      }
       const sw = Math.round(20 * camera.zoom);
       const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
@@ -730,6 +830,9 @@ export function renderGameCanvas(
     for (const t of state.raidMarkers.transcendents) {
       const img = bundle.sprites.get(spriteKeyForTranscendent(t.kind))?.image;
       const pt = gridToIso(t.pos.x + 0.5, t.pos.y + 0.5, camera);
+      if (pt.x < -markerPad || pt.x > canvas.width + markerPad || pt.y < -markerPad || pt.y > canvas.height + markerPad) {
+        continue;
+      }
       const sw = Math.round(28 * camera.zoom);
       const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
@@ -744,6 +847,9 @@ export function renderGameCanvas(
     for (const tm of state.raidMarkers.totems) {
       const img = bundle.sprites.get(spriteKeyForTotem(tm.kind))?.image;
       const pt = gridToIso(tm.pos.x + 0.5, tm.pos.y + 0.5, camera);
+      if (pt.x < -markerPad || pt.x > canvas.width + markerPad || pt.y < -markerPad || pt.y > canvas.height + markerPad) {
+        continue;
+      }
       const sw = Math.round(18 * camera.zoom);
       const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
       depthItems.push({
@@ -798,6 +904,15 @@ export function renderGameCanvas(
       const fy = fromPt.y - liftFrom;
       const tx = toPt.x;
       const ty = toPt.y - 8 * camera.zoom;
+      const arcPad = shot.style === 2 ? 48 * camera.zoom : 16 * camera.zoom;
+      if (
+        Math.max(fx, tx) + 20 < 0 ||
+        Math.min(fx, tx) - 20 > canvas.width ||
+        Math.max(fy, ty) + 20 < 0 ||
+        Math.min(fy, ty) - arcPad > canvas.height
+      ) {
+        continue;
+      }
 
       if (shot.style === 4) {
         if (!state.reducedMotion) {

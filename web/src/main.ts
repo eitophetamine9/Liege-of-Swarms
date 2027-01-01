@@ -1191,7 +1191,7 @@ async function boot(): Promise<void> {
         nodes.push(card);
       }
     } else if (activeModal === "core_tiers") {
-      setModalHeader("CITADEL CORE PROGRESSION", "Core Levels 1 through 7 unlock Builders, Capacity, Bench Slots, and Totem Capacity", "building.core");
+      setModalHeader("CRYSTAL CORE PROGRESSION", "Core Levels 1 through 7 unlock Builders, Capacity, Bench Slots, and Totem Capacity", "building.core");
       for (const t of catalog.core_tiers) {
         const row = document.createElement("div");
         row.className =
