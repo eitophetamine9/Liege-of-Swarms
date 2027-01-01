@@ -1,98 +1,126 @@
 {
-  "version": 1,
-  "license": "CC0 1.0 Universal (Kenney.nl Audio Packs)",
+  "version": 2,
+  "license": "CC0 1.0 Universal (Public Domain)",
   "sounds": {
     "ui_click": {
-      "path": "assets/sfx/ui_click.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/click_002.wav"
+      "path": "assets/sfx/ui_click.ogg",
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (wood_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "ui_confirm": {
-      "path": "assets/sfx/ui_confirm.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/confirmation_002.wav"
+      "path": "assets/sfx/ui_confirm.ogg",
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (lock_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "ui_back": {
-      "path": "assets/sfx/ui_back.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/back_002.wav"
+      "path": "assets/sfx/ui_back.ogg",
+      "source": "OpenGameArt.org/content/100-cc0-metal-and-wood-sfx (wood_close_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "ui_error": {
-      "path": "assets/sfx/ui_error.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/error_006.wav"
+      "path": "assets/sfx/ui_error.ogg",
+      "source": "OpenGameArt.org/content/100-cc0-metal-and-wood-sfx (metal_slam_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "panel_open": {
       "path": "assets/sfx/panel_open.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/book_open.ogg"
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (book_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "panel_close": {
       "path": "assets/sfx/panel_close.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/book_close.ogg"
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (book_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "building_select": {
       "path": "assets/sfx/building_select.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_wood_medium_001.ogg"
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (item_stone_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "building_place": {
       "path": "assets/sfx/building_place.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_mining_002.ogg"
+      "source": "OpenGameArt.org/content/100-cc0-metal-and-wood-sfx (wood_slam_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "building_move": {
-      "path": "assets/sfx/building_move.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/drop_003.wav"
+      "path": "assets/sfx/building_move.ogg",
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (stones_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "coins": {
       "path": "assets/sfx/coins.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/handle_coins.ogg"
+      "source": "OpenGameArt.org/content/80-cc0-rpg-sfx (item_coins_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "upgrade_start": {
       "path": "assets/sfx/upgrade_start.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/handle_coins_2.ogg"
+      "source": "OpenGameArt.org/content/hammer-on-anvil (forger_0.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "upgrade_done": {
       "path": "assets/sfx/upgrade_done.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_bell_heavy_001.ogg"
+      "source": "OpenGameArt.org/content/100-cc0-sfx (bell_01.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "unit_deploy": {
-      "path": "assets/sfx/unit_deploy.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/draw_knife_1.ogg"
+      "path": "assets/sfx/unit_deploy.wav",
+      "source": "OpenGameArt.org/content/rpg-sound-pack (inventory/armor-light.wav)",
+      "license": "CC0 1.0 Universal"
     },
     "transcendent_deploy": {
       "path": "assets/sfx/transcendent_deploy.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_bell_heavy_003.ogg"
+      "source": "OpenGameArt.org/content/trumpet-fanfare (castlefanfare_0.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "totem_cast": {
-      "path": "assets/sfx/totem_cast.wav",
-      "source": "Calinou/kenney-interface-sounds/addons/kenney_interface_sounds/glass_004.wav"
+      "path": "assets/sfx/totem_cast.ogg",
+      "source": "OpenGameArt.org/content/magic-spell-sfx (magical_3.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "hit_melee": {
       "path": "assets/sfx/hit_melee.ogg",
-      "source": "Boyquotes/kenney-rpg-audio-for-godot/addons/kenney rpg audio/knife_slice.ogg"
+      "source": "OpenGameArt.org/content/20-sword-sound-effects-attacks-and-clashes (sword_clash.6.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "hit_ranged": {
-      "path": "assets/sfx/hit_ranged.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_wood_light_002.ogg"
+      "path": "assets/sfx/hit_ranged.wav",
+      "source": "OpenGameArt.org/content/battle-sound-effects (Bow.wav)",
+      "license": "CC0 1.0 Universal"
     },
     "hit_splash": {
       "path": "assets/sfx/hit_splash.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_punch_heavy_001.ogg"
+      "source": "OpenGameArt.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "hit_beam": {
-      "path": "assets/sfx/hit_beam.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_glass_heavy_002.ogg"
+      "path": "assets/sfx/hit_beam.wav",
+      "source": "OpenGameArt.org/content/electricity-sound-effects-0 (spark.wav)",
+      "license": "CC0 1.0 Universal"
     },
     "building_destroy": {
       "path": "assets/sfx/building_destroy.ogg",
-      "source": "Boyquotes/kenney-impact-sounds-for-godot/addons/kenney impact sounds/impact_plate_heavy_002.ogg"
+      "source": "OpenGameArt.org/content/battle-at-sea (cannon_hit_wall_no_splash.ogg)",
+      "license": "CC0 1.0 Universal"
+    },
+    "battle_start": {
+      "path": "assets/sfx/battle_start.ogg",
+      "source": "OpenGameArt.org/content/their-coming-generic-horn-sound (theircoming3_0.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "milestone": {
       "path": "assets/sfx/milestone.ogg",
-      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Pizzicato jingles/jingles_pizzi_2.ogg"
+      "source": "OpenGameArt.org/content/100-cc0-sfx (gong_02.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "victory": {
       "path": "assets/sfx/victory.ogg",
-      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Pizzicato jingles/jingles_pizzi_10.ogg"
+      "source": "OpenGameArt.org/content/just-a-random-fanfare (fanfare_0.ogg)",
+      "license": "CC0 1.0 Universal"
     },
     "defeat": {
       "path": "assets/sfx/defeat.ogg",
-      "source": "Boyquotes/kenney-music-jingles-for-godot/addons/kenney music jingles/Hit jingles/jingles_hit_0.ogg"
+      "source": "OpenGameArt.org/content/game-over-dark-short-music-clips (gameoverdark.ogg)",
+      "license": "CC0 1.0 Universal"
     }
   }
 }

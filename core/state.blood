@@ -98,11 +98,17 @@ pub enum VillageError {
     AwakeningChamberLevelRequired
     ResearchBusy
     InvalidCampaignStage
+    BuildingLocked
+    BuildingCountLimitReached
 }
 
 @derive(Copy, Eq, Show)
 pub enum RaidError {
     TranscendentAlreadyDeployed
+    TranscendentLocked
+    UnitLocked
+    ArmyCapacityExceeded
+    TotemLockedOrExceeded
 }
 
 pub fn default_unit_levels() -> UnitLevels {
@@ -172,12 +178,44 @@ pub fn building_upgrade_cost(kind: BuildingKind, current_level: u8) -> UpgradeCo
                 duration_secs: off.upgrade_secs
             }
         }
-        .Wall => UpgradeCost {
-            gold: 80 * mult,
-            elixir: 0,
-            duration_secs: 15 + (mult - 1) * 10
+        .Wall => {
+            let wall_secs: u64 = match cur {
+                1 => 30
+                2 => 180
+                3 => 900
+                4 => 3_600
+                5 => 10_800
+                6 => 28_800
+                _ => 43_200
+            }
+            UpgradeCost {
+                gold: 80 * mult,
+                elixir: 0,
+                duration_secs: wall_secs
+            }
         }
     }
+}
+
+pub fn total_army_capacity(state: VillageState) -> u32 {
+    let cap = core_tier_spec(state.core_level).max_housing
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .Hub } && b.level >= 1 {
+            cap += offense_building_def(.Hub, b.level).capacity_bonus
+        }
+    }
+    cap
+}
+
+pub fn count_buildings_of_kind(state: VillageState, kind: BuildingKind) -> u32 {
+    let total: u32 = 0
+    for i in 0..state.buildings.len() {
+        if state.buildings[i].kind == kind {
+            total += 1
+        }
+    }
+    total
 }
 
 pub fn max_awakening_chamber_level(state: VillageState) -> u8 {
@@ -287,6 +325,82 @@ pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails {
         }
     }
     state.buildings.push(building)
+}
+
+pub fn start_build_building(mut state: VillageState, builder_id: u8, building: PlacedBuilding) needs { SimClock } fails { VillageError } {
+    if state.buildings.len() >= 256 {
+        fail .BuildingLimitReached
+    }
+    if state.core_level < building_unlock_core(building.kind) {
+        fail .BuildingLocked
+    }
+    let max_cnt = max_building_count(building.kind, state.core_level)
+    if count_buildings_of_kind(state, building.kind) >= max_cnt {
+        fail .BuildingCountLimitReached
+    }
+    let fp = building_footprint(building.kind)
+    if !is_within_grid(building.pos, fp) {
+        fail .OutOfBounds
+    }
+    for i in 0..state.buildings.len() {
+        let existing = state.buildings[i]
+        if existing.id == building.id {
+            fail .DuplicateBuildingId
+        }
+        if building.kind is .Core && existing.kind is .Core {
+            fail .DuplicateCore
+        }
+        if rect_overlaps(building.pos, fp, existing.pos, existing.footprint) {
+            fail .Collision
+        }
+    }
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        if rect_overlaps(building.pos, fp, tr.pos, Footprint { w: 1, h: 1 }) {
+            fail .Collision
+        }
+    }
+    let cost = building_build_cost(building.kind)
+    if state.gold < cost.gold || state.elixir < cost.elixir {
+        fail .InsufficientResources
+    }
+    if cost.duration_secs == 0 {
+        state.gold -= cost.gold
+        state.elixir -= cost.elixir
+        state.buildings.push(PlacedBuilding {
+            id: building.id,
+            kind: building.kind,
+            level: 1,
+            pos: building.pos,
+            footprint: fp,
+            orb_mode: building.orb_mode
+        })
+    } else {
+        if builder_id >= state.builder_count {
+            fail .InvalidBuilderId
+        }
+        if is_builder_busy(state, builder_id) {
+            fail .BuilderBusy
+        }
+        state.gold -= cost.gold
+        state.elixir -= cost.elixir
+        let now = SimClock.now_secs()
+        state.buildings.push(PlacedBuilding {
+            id: building.id,
+            kind: building.kind,
+            level: 0,
+            pos: building.pos,
+            footprint: fp,
+            orb_mode: building.orb_mode
+        })
+        state.upgrades.push(UpgradeOrder {
+            builder_id,
+            building_id: building.id,
+            target_level: 1,
+            started_at_secs: now,
+            duration_secs: cost.duration_secs
+        })
+    }
 }
 
 pub fn can_move_building(state: VillageState, building_id: u32, new_pos: GridPos) -> bool {
@@ -408,6 +522,9 @@ pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, 
         fail .BuildingNotFound
     }
     let building = state.buildings[idx]
+    if building.level < 1 {
+        fail .InvalidBuildingLevel
+    }
     if building.level >= MAX_CORE_LEVEL {
         fail .MaxCoreLevelReached
     }
@@ -443,6 +560,9 @@ pub fn start_upgrade_with_cost(mut state: VillageState, builder_id: u8, building
         fail .BuildingNotFound
     }
     let building = state.buildings[idx]
+    if building.level < 1 {
+        fail .InvalidBuildingLevel
+    }
     if building.level >= MAX_CORE_LEVEL {
         fail .MaxCoreLevelReached
     }
@@ -598,22 +718,6 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         },
         PlacedBuilding {
             id: 4,
-            kind: .Defense { kind: .MythicalThorns },
-            level: 1,
-            pos: GridPos { x: 19, y: 15 },
-            footprint: Footprint { w: 2, h: 2 },
-            orb_mode: .SingleRamping
-        },
-        PlacedBuilding {
-            id: 5,
-            kind: .Defense { kind: .WrathfulOrb },
-            level: 1,
-            pos: GridPos { x: 19, y: 22 },
-            footprint: Footprint { w: 2, h: 2 },
-            orb_mode: .SingleRamping
-        },
-        PlacedBuilding {
-            id: 6,
             kind: .Offense { kind: .TrainingCenter },
             level: 1,
             pos: GridPos { x: 12, y: 22 },
@@ -621,7 +725,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 7,
+            id: 5,
             kind: .Offense { kind: .Hub },
             level: 1,
             pos: GridPos { x: 24, y: 22 },
@@ -629,15 +733,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 8,
-            kind: .Offense { kind: .AwakeningChamber },
-            level: 1,
-            pos: GridPos { x: 12, y: 14 },
-            footprint: Footprint { w: 3, h: 3 },
-            orb_mode: .SingleRamping
-        },
-        PlacedBuilding {
-            id: 9,
+            id: 6,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 17, y: 17 },
@@ -645,7 +741,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 10,
+            id: 7,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 18, y: 17 },
@@ -653,7 +749,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 11,
+            id: 8,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 19, y: 17 },
@@ -661,7 +757,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 12,
+            id: 9,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 20, y: 17 },
@@ -669,7 +765,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
             orb_mode: .SingleRamping
         },
         PlacedBuilding {
-            id: 13,
+            id: 10,
             kind: .Wall,
             level: 1,
             pos: GridPos { x: 21, y: 17 },
@@ -678,9 +774,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         }
     ]
     let traps: Vec<PlacedTrap> = [
-        PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 17, y: 21 } },
-        PlacedTrap { id: 102, kind: .PoisonousVines, level: 1, pos: GridPos { x: 22, y: 21 } },
-        PlacedTrap { id: 103, kind: .Cloud, level: 1, pos: GridPos { x: 17, y: 15 } }
+        PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 17, y: 21 } }
     ]
     VillageState {
         core_level: 1,
@@ -743,8 +837,24 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     }
     for i in 0..state.buildings.len() {
         let b = state.buildings[i]
-        if b.level < 1 || b.level > MAX_CORE_LEVEL || !is_within_grid(b.pos, b.footprint) {
+        if b.level > MAX_CORE_LEVEL || !is_within_grid(b.pos, b.footprint) {
             return false
+        }
+        if b.level == 0 {
+            if b.kind is .Core {
+                return false
+            }
+            let has_build_order = for ui in 0..state.upgrades.len() {
+                let ord = state.upgrades[ui]
+                if ord.building_id == b.id && ord.target_level == 1 {
+                    break true
+                }
+            } else {
+                false
+            }
+            if !has_build_order {
+                return false
+            }
         }
     }
     for i in 0..state.traps.len() {

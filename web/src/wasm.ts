@@ -13,6 +13,8 @@ export interface WasmExports {
   liege_unit_stats_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_advance_village_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_place_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_build_building_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_village_limits_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_move_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_auto_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
@@ -130,6 +132,29 @@ export interface CoreTierPayload {
   elixir_per_hour: number;
 }
 
+export interface BuildingRuleSpecPayload {
+  kind: BuildingKindJson;
+  unlock_core: number;
+  max_count_by_core: number[];
+  build_gold: number;
+  build_elixir: number;
+  build_secs: number;
+  footprint: Footprint;
+}
+
+export interface UnlockSpecPayload {
+  kind: string;
+  unlock_core: number;
+}
+
+export interface VillageLimitsReportPayload {
+  army_capacity: number;
+  totem_capacity: number;
+  unlocked_units: string[];
+  unlocked_totems: string[];
+  unlocked_transcendents: string[];
+}
+
 export interface CoreCatalogPayload {
   version: number;
   max_core_level: number;
@@ -142,6 +167,10 @@ export interface CoreCatalogPayload {
   units: Array<Record<string, unknown>>;
   totems: Array<Record<string, unknown>>;
   transcendents: Array<Record<string, unknown>>;
+  building_rules: BuildingRuleSpecPayload[];
+  unit_unlocks: UnlockSpecPayload[];
+  totem_unlocks: UnlockSpecPayload[];
+  transcendent_unlocks: UnlockSpecPayload[];
 }
 
 export interface VillageStatePayload {
@@ -233,6 +262,7 @@ export interface RaidPlanPayload {
   seed: number;
   village: VillageStatePayload;
   attacker_core_level: number;
+  attacker_army_capacity: number;
   attacker_bench: BenchSlotInput[];
   units: UnitDeployPayload[];
   transcendents: TranscendentDeployPayload[];
@@ -449,6 +479,28 @@ export class LiegeCoreWasm {
       this.exports.liege_place_building_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  buildBuilding(
+    nowSecs: number,
+    village: VillageStatePayload,
+    builderId: number,
+    building: PlacedBuildingPayload
+  ): VillageStatePayload {
+    const raw = this.callJsonInOut(
+      { village, builder_id: builderId, building },
+      65536,
+      (inPtr, inLen, outPtr, cap) =>
+        this.exports.liege_build_building_json(LiegeCoreWasm.toU64BigInt(nowSecs), inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  villageLimits(village: VillageStatePayload): VillageLimitsReportPayload {
+    const raw = this.callJsonInOut(village, 8192, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_village_limits_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageLimitsReportPayload;
   }
 
   moveBuilding(village: VillageStatePayload, buildingId: number, newPos: GridPos): VillageStatePayload {

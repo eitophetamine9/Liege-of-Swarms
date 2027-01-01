@@ -13,6 +13,11 @@ import {
   type RaidMarkers,
 } from "./renderer.js";
 import {
+  createCampaignRuneTablet,
+  createMiniRuneIcon,
+  createRunicTablet,
+} from "./runes.js";
+import {
   buildingKindName,
   labelFor,
   spriteKeyForBuilding,
@@ -29,6 +34,7 @@ import {
 import {
   LiegeCoreWasm,
   type BuildingKindJson,
+  type BuildingRuleSpecPayload,
   type CampaignClaimResultPayload,
   type CampaignStagePayload,
   type CoreCatalogPayload,
@@ -39,17 +45,11 @@ import {
   type RaidReplayPayload,
   type UnitLevelsPayload,
   type UnitStatsReportPayload,
+  type VillageLimitsReportPayload,
   type VillageStatePayload,
 } from "./wasm.js";
 
-interface BuildPaletteItem {
-  id: string;
-  label: string;
-  category: "Defenses" | "Offense" | "Walls";
-  kind: BuildingKindJson;
-  footprint: Footprint;
-  spriteKey: string;
-}
+type ShopCategory = "Defenses" | "Offense" | "Walls";
 
 type RaidBrush =
   | { category: "unit"; kind: string }
@@ -68,25 +68,9 @@ type ActiveModal =
   | "building_info"
   | "settings";
 
-const BUILD_PALETTE: BuildPaletteItem[] = [
-  { id: "ballista", label: "Ballista", category: "Defenses", kind: { Defense: { kind: "Ballista" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.ballista" },
-  { id: "sharpshooter_tower", label: "Sharpshooter Tower", category: "Defenses", kind: { Defense: { kind: "SharpshooterTower" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.sharpshooter_tower" },
-  { id: "rocketeer", label: "Rocketeer's Exp.", category: "Defenses", kind: { Defense: { kind: "RocketeersExperiment" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.rocketeers_experiment" },
-  { id: "anti_air", label: "Anti-Air Artillery", category: "Defenses", kind: { Defense: { kind: "AntiAirArtillery" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.anti_air_artillery" },
-  { id: "mythical_thorns", label: "Mythical Thorns", category: "Defenses", kind: { Defense: { kind: "MythicalThorns" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.mythical_thorns" },
-  { id: "watchtower", label: "Elve's Watchtower", category: "Defenses", kind: { Defense: { kind: "MysticalElvesWatchtower" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.mystical_elves_watchtower" },
-  { id: "wrathful_orb", label: "Wrathful Orb", category: "Defenses", kind: { Defense: { kind: "WrathfulOrb" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.wrathful_orb" },
-  { id: "awakening", label: "Awakening Chamber", category: "Offense", kind: { Offense: { kind: "AwakeningChamber" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.awakening_chamber" },
-  { id: "training", label: "Training Center", category: "Offense", kind: { Offense: { kind: "TrainingCenter" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.training_center" },
-  { id: "hub", label: "Hub", category: "Offense", kind: { Offense: { kind: "Hub" } }, footprint: { w: 4, h: 4 }, spriteKey: "offense.hub" },
-  { id: "shrine", label: "Transcendent Shrine", category: "Offense", kind: { Offense: { kind: "TranscendentShrine" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.transcendent_shrine" },
-  { id: "forge", label: "Totem Forge", category: "Offense", kind: { Offense: { kind: "TotemForge" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.totem_forge" },
-  { id: "wall", label: "Stone Wall", category: "Walls", kind: "Wall", footprint: { w: 1, h: 1 }, spriteKey: "building.wall" },
-];
-
 const UNIT_LIST = ["Heretics", "Sharpshooter", "Crusader", "CavalryKnights", "Brutes", "Gryphon", "Wyrm"];
 const TRANSCENDENT_LIST = ["Krypton", "Euphenia", "Midas", "CountRaatid"];
-const TOTEM_LIST = ["Power", "Endurance", "Immortality", "Focus", "Redemption", "Mist"];
+const TOTEM_LIST = ["Power", "Endurance", "Focus", "Mist", "Immortality", "Redemption"];
 
 const UNIT_AI_LABEL: Record<string, string> = {
   Heretics: "Any Building",
@@ -131,6 +115,51 @@ function unitLevelFromVillage(levels: UnitLevelsPayload, kind: string): number {
     default:
       return levels.wyrm;
   }
+}
+
+function categoryForBuildingKind(kind: BuildingKindJson): ShopCategory | "Core" {
+  if (kind === "Core") {
+    return "Core";
+  }
+  if (kind === "Wall") {
+    return "Walls";
+  }
+  if ("Defense" in kind) {
+    return "Defenses";
+  }
+  return "Offense";
+}
+
+function countOwnedBuildings(village: VillageStatePayload, kind: BuildingKindJson): number {
+  const target = buildingKindName(kind);
+  let count = 0;
+  for (const b of village.buildings) {
+    if (buildingKindName(b.kind) === target) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function maxCountAtCore(rule: BuildingRuleSpecPayload, coreLevel: number): number {
+  if (rule.max_count_by_core.length === 0) {
+    return 0;
+  }
+  const idx = Math.max(0, Math.min(rule.max_count_by_core.length - 1, coreLevel - 1));
+  return rule.max_count_by_core[idx] ?? 0;
+}
+
+function formatBuildCost(gold: number, elixir: number): string {
+  if (gold > 0 && elixir > 0) {
+    return `${gold}G + ${elixir}E`;
+  }
+  if (gold > 0) {
+    return `${gold} Gold`;
+  }
+  if (elixir > 0) {
+    return `${elixir} Elixir`;
+  }
+  return "Free";
 }
 
 function canPlaceLocally(
@@ -208,12 +237,21 @@ function freeBuilderId(village: VillageStatePayload): number | null {
 }
 
 function formatDuration(secs: number): string {
-  if (secs < 60) {
-    return `${secs}s`;
+  const total = Math.max(0, Math.floor(secs));
+  if (total < 60) {
+    return `${total}s`;
   }
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return s === 0 ? `${m}m` : `${m}m ${s}s`;
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const remSecs = total % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
 }
 
 function loadAndAdvanceVillage(core: LiegeCoreWasm, nowSecs: number): VillageStatePayload {
@@ -254,6 +292,48 @@ function computeMilestonesLocal(pct: number, coreDown: boolean): number {
   return count;
 }
 
+function collectOpenPerimeterTiles(targetMap: VillageStatePayload, gridW: number, gridH: number): GridPos[] {
+  const candidates: GridPos[] = [
+    { x: 10, y: 16 },
+    { x: 10, y: 18 },
+    { x: 10, y: 20 },
+    { x: 10, y: 22 },
+    { x: 11, y: 15 },
+    { x: 11, y: 23 },
+    { x: 14, y: 10 },
+    { x: 17, y: 10 },
+    { x: 20, y: 10 },
+    { x: 23, y: 10 },
+    { x: 29, y: 16 },
+    { x: 29, y: 19 },
+    { x: 29, y: 22 },
+    { x: 15, y: 29 },
+    { x: 19, y: 29 },
+    { x: 23, y: 29 },
+    { x: 6, y: 18 },
+    { x: 6, y: 20 },
+    { x: 18, y: 6 },
+    { x: 20, y: 6 },
+    { x: 33, y: 18 },
+    { x: 18, y: 33 },
+  ];
+  const valid: GridPos[] = [];
+  for (const pt of candidates) {
+    if (pt.x >= 0 && pt.y >= 0 && pt.x < gridW && pt.y < gridH && findBuildingAtTile(targetMap, pt) === null) {
+      valid.push(pt);
+    }
+  }
+  if (valid.length === 0) {
+    for (let x = 2; x < gridW - 2; x += 2) {
+      const pt = { x, y: 2 };
+      if (findBuildingAtTile(targetMap, pt) === null) {
+        valid.push(pt);
+      }
+    }
+  }
+  return valid.length > 0 ? valid : [{ x: 1, y: 1 }];
+}
+
 async function boot(): Promise<void> {
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement | null;
   const villageHud = document.getElementById("village-hud");
@@ -278,15 +358,17 @@ async function boot(): Promise<void> {
   const raidStageTitle = document.getElementById("raid-stage-title");
   const raidStageHint = document.getElementById("raid-stage-hint");
   const raidDestructionPct = document.getElementById("raid-destruction-pct");
-  const msBadge50 = document.getElementById("ms-badge-50");
-  const msBadgeCore = document.getElementById("ms-badge-core");
-  const msBadgeFull = document.getElementById("ms-badge-full");
+  const raidRuneTabletHost = document.getElementById("raid-rune-tablet");
   const btnPlayPause = document.getElementById("btn-play-pause") as HTMLButtonElement | null;
   const btnSpeed = document.getElementById("btn-speed") as HTMLButtonElement | null;
   const raidScrubberBar = document.getElementById("raid-scrubber-bar");
   const replayScrubber = document.getElementById("replay-scrubber") as HTMLInputElement | null;
   const replayReadout = document.getElementById("replay-readout");
   const raidTrayCards = document.getElementById("raid-tray-cards");
+  const raidTrayBanner = document.getElementById("raid-tray-banner");
+  const raidCapacityText = document.getElementById("raid-capacity-text");
+  const raidCapacityFill = document.getElementById("raid-capacity-fill");
+  const raidTotemCapPill = document.getElementById("raid-totem-cap-pill");
   const raidBenchPill = document.getElementById("raid-bench-pill");
   const trayTabUnits = document.getElementById("tray-tab-units") as HTMLButtonElement | null;
   const trayTabTranscendents = document.getElementById("tray-tab-transcendents") as HTMLButtonElement | null;
@@ -303,12 +385,7 @@ async function boot(): Promise<void> {
   const resultKicker = document.getElementById("result-kicker");
   const resultTitle = document.getElementById("result-title");
   const resultStageName = document.getElementById("result-stage-name");
-  const resMs50 = document.getElementById("res-ms-50");
-  const resMsCore = document.getElementById("res-ms-core");
-  const resMsFull = document.getElementById("res-ms-full");
-  const resMs50State = document.getElementById("res-ms-50-state");
-  const resMsCoreState = document.getElementById("res-ms-core-state");
-  const resMsFullState = document.getElementById("res-ms-full-state");
+  const resultRuneTabletHost = document.getElementById("result-rune-tablet");
   const resultStats = document.getElementById("result-stats");
   const resultLoot = document.getElementById("result-loot");
   const resultActions = document.getElementById("result-actions");
@@ -316,6 +393,12 @@ async function boot(): Promise<void> {
   if (!canvas) {
     return;
   }
+
+  const raidRuneTablet = createRunicTablet("hud");
+  raidRuneTabletHost?.replaceChildren(raidRuneTablet.root);
+
+  const resultRuneTablet = createRunicTablet("result");
+  resultRuneTabletHost?.replaceChildren(resultRuneTablet.root);
 
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   let reducedMotion = reducedMotionQuery.matches;
@@ -330,8 +413,8 @@ async function boot(): Promise<void> {
     }
     toastEl.textContent = msg;
     toastEl.className = isError
-      ? "clash-pill px-4 py-2 text-xs sm:text-sm font-bold border-[#ef4444] text-[#fecaca]"
-      : "clash-pill px-4 py-2 text-xs sm:text-sm font-bold border-[#f7d66b] text-[#fff2c2]";
+      ? "clash-pill px-4 py-2 font-num text-xs sm:text-sm font-bold border-[#ef4444] text-[#fecaca]"
+      : "clash-pill px-4 py-2 font-num text-xs sm:text-sm font-bold border-[#f7d66b] text-[#fff2c2]";
     if (toastTimer !== null) {
       window.clearTimeout(toastTimer);
     }
@@ -357,6 +440,18 @@ async function boot(): Promise<void> {
   } catch (err) {
     showToast(err instanceof Error ? err.message : "Failed to initialize simulation", true);
     return;
+  }
+
+  function unlockCoreForUnit(kind: string): number {
+    return catalog.unit_unlocks?.find((u) => u.kind === kind)?.unlock_core ?? 1;
+  }
+
+  function unlockCoreForTotem(kind: string): number {
+    return catalog.totem_unlocks?.find((t) => t.kind === kind)?.unlock_core ?? 1;
+  }
+
+  function unlockCoreForTranscendent(kind: string): number {
+    return catalog.transcendent_unlocks?.find((t) => t.kind === kind)?.unlock_core ?? 4;
   }
 
   function resizeCanvas(preserveView = true): void {
@@ -393,10 +488,11 @@ async function boot(): Promise<void> {
   let village = loadAndAdvanceVillage(core, nowSecs);
   saveVillageLocal(village);
   let unitStatsReport: UnitStatsReportPayload = core.unitStats(village);
+  let villageLimits: VillageLimitsReportPayload = core.villageLimits(village);
 
   let mode: "base" | "raid" = "base";
   let camera: GridCamera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
-  let selectedPalette: BuildPaletteItem | null = null;
+  let selectedBuildRule: BuildingRuleSpecPayload | null = null;
   let selectedBuildingId: number | null = null;
   let movingBuildingId: number | null = null;
   let hoverTile: GridPos | null = null;
@@ -404,7 +500,7 @@ async function boot(): Promise<void> {
 
   let raidTargetCampaignId: number | null = null;
   let raidTrayCategory: RaidBrush["category"] = "unit";
-  let raidBrush: RaidBrush = { category: "unit", kind: "Heretics" };
+  let raidBrush: RaidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? "Heretics" };
   let raidMarkers: RaidMarkers = { units: [], transcendents: [], totems: [] };
   let replay: RaidReplayPayload | null = null;
   let replayFrameIdx = 0;
@@ -441,6 +537,31 @@ async function boot(): Promise<void> {
   let camStartX = 0;
   let camStartY = 0;
 
+  function refreshCoreReports(): void {
+    unitStatsReport = core.unitStats(village);
+    villageLimits = core.villageLimits(village);
+  }
+
+  function unitHousingSpace(kind: string): number {
+    const stat = unitStatsReport.units.find((u) => u.kind === kind);
+    if (stat) {
+      return stat.housing_space;
+    }
+    const catUnit = catalog.units.find((u) => u.kind === kind);
+    if (catUnit && typeof catUnit.housing_space === "number") {
+      return catUnit.housing_space;
+    }
+    return 1;
+  }
+
+  function usedArmyCapacity(): number {
+    let total = 0;
+    for (const u of raidMarkers.units) {
+      total += unitHousingSpace(u.kind);
+    }
+    return total;
+  }
+
   function syncSfxButtons(): void {
     const label = sfx.isMuted() ? "SFX OFF" : "SFX ON";
     if (btnToggleSfx) {
@@ -459,17 +580,6 @@ async function boot(): Promise<void> {
       }
     }
     return village;
-  }
-
-  function totalArmyCapacity(v: VillageStatePayload): number {
-    const tier = catalog.core_tiers.find((t) => t.level === v.core_level);
-    let total = tier?.max_housing ?? 30;
-    for (const b of v.buildings) {
-      if (typeof b.kind === "object" && "Offense" in b.kind && b.kind.Offense.kind === "Hub") {
-        total += 25 + Math.max(0, b.level - 1) * 15;
-      }
-    }
-    return total;
   }
 
   function resetMilestoneTrackers(): void {
@@ -508,12 +618,19 @@ async function boot(): Promise<void> {
             valid: canPlaceLocally(village, hoverTile, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
           };
         }
-      } else if (selectedPalette) {
+      } else if (selectedBuildRule) {
         ghost = {
-          kind: selectedPalette.kind,
-          footprint: selectedPalette.footprint,
+          kind: selectedBuildRule.kind,
+          footprint: selectedBuildRule.footprint,
           pos: hoverTile,
-          valid: canPlaceLocally(village, hoverTile, selectedPalette.footprint, catalog.grid_width, catalog.grid_height, null),
+          valid: canPlaceLocally(
+            village,
+            hoverTile,
+            selectedBuildRule.footprint,
+            catalog.grid_width,
+            catalog.grid_height,
+            null
+          ),
         };
       }
     }
@@ -542,13 +659,34 @@ async function boot(): Promise<void> {
     });
   }
 
+  function formatActiveTimersLine(): string {
+    const parts: string[] = [];
+    for (const up of village.upgrades) {
+      const b = village.buildings.find((x) => x.id === up.building_id);
+      const rem = Math.max(0, up.started_at_secs + up.duration_secs - nowSecs);
+      if (b) {
+        const name = labelFor(buildingKindName(b.kind));
+        if (b.level === 0) {
+          parts.push(`Building ${name}: ${formatDuration(rem)}`);
+        } else {
+          parts.push(`${name} Lv${up.target_level}: ${formatDuration(rem)}`);
+        }
+      }
+    }
+    if (village.active_research) {
+      const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+      parts.push(`Awakening ${labelFor(village.active_research.unit)} Lv${village.active_research.target_level}: ${formatDuration(rem)}`);
+    }
+    return parts.join(" | ");
+  }
+
   function renderVillageHud(): void {
-    unitStatsReport = core.unitStats(village);
+    refreshCoreReports();
     const freeBuilders = Math.max(0, village.builder_count - village.upgrades.length);
     const totalMilestones = village.campaign_stars.reduce((acc, s) => acc + s, 0);
 
     if (hudCoreMeta) {
-      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Builders ${freeBuilders}/${village.builder_count} | Capacity ${totalArmyCapacity(village)}`;
+      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Builders ${freeBuilders}/${village.builder_count} | Army Cap ${villageLimits.army_capacity}`;
     }
     if (hudGold) {
       hudGold.textContent = String(village.gold);
@@ -557,24 +695,15 @@ async function boot(): Promise<void> {
       hudElixir.textContent = String(village.elixir);
     }
     if (hudMilestonesTotal) {
-      hudMilestonesTotal.textContent = `Milestones ${totalMilestones}/21`;
+      const span = document.createElement("span");
+      span.textContent = `Runes ${totalMilestones}/21`;
+      hudMilestonesTotal.replaceChildren(createMiniRuneIcon(totalMilestones > 0), span);
     }
 
     if (hudActiveTimers) {
-      const parts: string[] = [];
-      for (const up of village.upgrades) {
-        const b = village.buildings.find((x) => x.id === up.building_id);
-        const rem = Math.max(0, up.started_at_secs + up.duration_secs - nowSecs);
-        if (b) {
-          parts.push(`${labelFor(buildingKindName(b.kind))} Lv${up.target_level}: ${formatDuration(rem)}`);
-        }
-      }
-      if (village.active_research) {
-        const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
-        parts.push(`Awakening ${labelFor(village.active_research.unit)} Lv${village.active_research.target_level}: ${formatDuration(rem)}`);
-      }
-      if (parts.length > 0) {
-        hudActiveTimers.textContent = parts.join(" | ");
+      const line = formatActiveTimersLine();
+      if (line.length > 0) {
+        hudActiveTimers.textContent = line;
         hudActiveTimers.classList.remove("hidden");
       } else {
         hudActiveTimers.classList.add("hidden");
@@ -601,8 +730,11 @@ async function boot(): Promise<void> {
         return;
       }
     }
-    if (selectedPalette) {
-      placementBannerText.textContent = `Placing ${selectedPalette.label} (${selectedPalette.footprint.w}x${selectedPalette.footprint.h}): Click any valid grass tile`;
+    if (selectedBuildRule) {
+      const name = labelFor(buildingKindName(selectedBuildRule.kind));
+      const costText = formatBuildCost(selectedBuildRule.build_gold, selectedBuildRule.build_elixir);
+      const timeText = selectedBuildRule.build_secs === 0 ? "Instant" : formatDuration(selectedBuildRule.build_secs);
+      placementBannerText.textContent = `Placing ${name} (${selectedBuildRule.footprint.w}x${selectedBuildRule.footprint.h}) | ${costText} | ${timeText}`;
       placementBanner.classList.remove("hidden");
       return;
     }
@@ -613,7 +745,7 @@ async function boot(): Promise<void> {
     if (!contextDock || !ctxTitle || !ctxSubtitle || !ctxActions || !ctxSprite) {
       return;
     }
-    if (mode !== "base" || movingBuildingId !== null || selectedPalette !== null || selectedBuildingId === null) {
+    if (mode !== "base" || movingBuildingId !== null || selectedBuildRule !== null || selectedBuildingId === null) {
       contextDock.classList.add("hidden");
       return;
     }
@@ -628,12 +760,15 @@ async function boot(): Promise<void> {
       ctxSprite.src = `./${sp.entry.path}`;
       ctxSprite.alt = labelFor(kindName);
     }
-    ctxTitle.textContent = `${labelFor(kindName)} (Lv ${b.level})`;
+    const isConstructing = b.level === 0;
+    ctxTitle.textContent = isConstructing ? `${labelFor(kindName)} (Constructing)` : `${labelFor(kindName)} (Lv ${b.level})`;
 
     const activeUp = village.upgrades.find((u) => u.building_id === b.id);
     if (activeUp) {
       const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
-      ctxSubtitle.textContent = `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+      ctxSubtitle.textContent = isConstructing
+        ? `Constructing Lv 1 (${formatDuration(rem)} left)`
+        : `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
     } else {
       ctxSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`;
     }
@@ -642,7 +777,7 @@ async function boot(): Promise<void> {
 
     const infoBtn = document.createElement("button");
     infoBtn.type = "button";
-    infoBtn.className = "clash-btn clash-btn-stone px-3 text-xs";
+    infoBtn.className = "clash-btn clash-btn-stone px-3 font-num text-xs";
     infoBtn.textContent = "INFO";
     infoBtn.addEventListener("click", () => {
       sfx.play("panel_open", 0.03);
@@ -652,7 +787,7 @@ async function boot(): Promise<void> {
 
     const moveBtn = document.createElement("button");
     moveBtn.type = "button";
-    moveBtn.className = "clash-btn clash-btn-gold px-3 text-xs";
+    moveBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
     moveBtn.textContent = "MOVE";
     moveBtn.addEventListener("click", () => {
       sfx.play("ui_click", 0.04);
@@ -662,7 +797,7 @@ async function boot(): Promise<void> {
     });
     buttons.push(moveBtn);
 
-    if (!activeUp) {
+    if (!activeUp && !isConstructing) {
       const maxForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
       const preview = core.buildingUpgradeCost(b.kind, b.level);
       const hasBuilder = freeBuilderId(village) !== null;
@@ -673,7 +808,7 @@ async function boot(): Promise<void> {
       const upBtn = document.createElement("button");
       upBtn.type = "button";
       upBtn.disabled = !canUp;
-      upBtn.className = "clash-btn clash-btn-emerald px-3 text-xs";
+      upBtn.className = "clash-btn clash-btn-emerald px-3 font-num text-xs";
       upBtn.textContent =
         b.level >= maxForB
           ? b.kind === "Core"
@@ -703,77 +838,79 @@ async function boot(): Promise<void> {
       buttons.push(upBtn);
     }
 
-    if (b.kind === "Core") {
-      const tiersBtn = document.createElement("button");
-      tiersBtn.type = "button";
-      tiersBtn.className = "clash-btn clash-btn-gold px-3 text-xs";
-      tiersBtn.textContent = "CORE TIERS";
-      tiersBtn.addEventListener("click", () => {
-        sfx.play("panel_open", 0.03);
-        openModal("core_tiers");
-      });
-      buttons.push(tiersBtn);
-    } else if (typeof b.kind === "object" && "Offense" in b.kind) {
-      const ok = b.kind.Offense.kind;
-      if (ok === "AwakeningChamber") {
-        const labBtn = document.createElement("button");
-        labBtn.type = "button";
-        labBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
-        labBtn.textContent = "AWAKEN UNITS";
-        labBtn.addEventListener("click", () => {
+    if (!isConstructing) {
+      if (b.kind === "Core") {
+        const tiersBtn = document.createElement("button");
+        tiersBtn.type = "button";
+        tiersBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
+        tiersBtn.textContent = "CORE TIERS";
+        tiersBtn.addEventListener("click", () => {
           sfx.play("panel_open", 0.03);
-          openModal("awakening");
+          openModal("core_tiers");
         });
-        buttons.push(labBtn);
-      } else if (ok === "Hub" || ok === "TrainingCenter") {
-        const benchBtn = document.createElement("button");
-        benchBtn.type = "button";
-        benchBtn.className = "clash-btn clash-btn-gold px-3.5 text-xs";
-        benchBtn.textContent = "ARMY & BENCH";
-        benchBtn.addEventListener("click", () => {
-          sfx.play("panel_open", 0.03);
-          openModal("bench");
-        });
-        buttons.push(benchBtn);
-      } else if (ok === "TranscendentShrine") {
-        const shrineBtn = document.createElement("button");
-        shrineBtn.type = "button";
-        shrineBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
-        shrineBtn.textContent = "TRANSCENDENTS";
-        shrineBtn.addEventListener("click", () => {
-          sfx.play("panel_open", 0.03);
-          openModal("shrine");
-        });
-        buttons.push(shrineBtn);
-      } else if (ok === "TotemForge") {
-        const forgeBtn = document.createElement("button");
-        forgeBtn.type = "button";
-        forgeBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
-        forgeBtn.textContent = "TOTEMS";
-        forgeBtn.addEventListener("click", () => {
-          sfx.play("panel_open", 0.03);
-          openModal("forge");
-        });
-        buttons.push(forgeBtn);
-      }
-    } else if (typeof b.kind === "object" && "Defense" in b.kind && b.kind.Defense.kind === "WrathfulOrb") {
-      const orbBtn = document.createElement("button");
-      orbBtn.type = "button";
-      orbBtn.className = "clash-btn clash-btn-arcane px-3 text-xs";
-      orbBtn.textContent = b.orb_mode === "SingleRamping" ? "MODE: SINGLE" : "MODE: MULTI";
-      orbBtn.addEventListener("click", () => {
-        try {
-          village = core.toggleOrbMode(village, b.id);
-          saveVillageLocal(village);
-          sfx.play("ui_confirm", 0.05);
-          showToast("Switched Wrathful Orb mode");
-          renderVillageHud();
-        } catch (err) {
-          sfx.play("ui_error", 0.02);
-          showToast(err instanceof Error ? err.message : "Toggle failed", true);
+        buttons.push(tiersBtn);
+      } else if (typeof b.kind === "object" && "Offense" in b.kind) {
+        const ok = b.kind.Offense.kind;
+        if (ok === "AwakeningChamber") {
+          const labBtn = document.createElement("button");
+          labBtn.type = "button";
+          labBtn.className = "clash-btn clash-btn-arcane px-3.5 font-num text-xs";
+          labBtn.textContent = "AWAKEN UNITS";
+          labBtn.addEventListener("click", () => {
+            sfx.play("panel_open", 0.03);
+            openModal("awakening");
+          });
+          buttons.push(labBtn);
+        } else if (ok === "Hub" || ok === "TrainingCenter") {
+          const benchBtn = document.createElement("button");
+          benchBtn.type = "button";
+          benchBtn.className = "clash-btn clash-btn-gold px-3.5 font-num text-xs";
+          benchBtn.textContent = "ARMY & BENCH";
+          benchBtn.addEventListener("click", () => {
+            sfx.play("panel_open", 0.03);
+            openModal("bench");
+          });
+          buttons.push(benchBtn);
+        } else if (ok === "TranscendentShrine") {
+          const shrineBtn = document.createElement("button");
+          shrineBtn.type = "button";
+          shrineBtn.className = "clash-btn clash-btn-arcane px-3.5 font-num text-xs";
+          shrineBtn.textContent = "TRANSCENDENTS";
+          shrineBtn.addEventListener("click", () => {
+            sfx.play("panel_open", 0.03);
+            openModal("shrine");
+          });
+          buttons.push(shrineBtn);
+        } else if (ok === "TotemForge") {
+          const forgeBtn = document.createElement("button");
+          forgeBtn.type = "button";
+          forgeBtn.className = "clash-btn clash-btn-arcane px-3.5 font-num text-xs";
+          forgeBtn.textContent = "TOTEMS";
+          forgeBtn.addEventListener("click", () => {
+            sfx.play("panel_open", 0.03);
+            openModal("forge");
+          });
+          buttons.push(forgeBtn);
         }
-      });
-      buttons.push(orbBtn);
+      } else if (typeof b.kind === "object" && "Defense" in b.kind && b.kind.Defense.kind === "WrathfulOrb") {
+        const orbBtn = document.createElement("button");
+        orbBtn.type = "button";
+        orbBtn.className = "clash-btn clash-btn-arcane px-3 font-num text-xs";
+        orbBtn.textContent = b.orb_mode === "SingleRamping" ? "MODE: SINGLE" : "MODE: MULTI";
+        orbBtn.addEventListener("click", () => {
+          try {
+            village = core.toggleOrbMode(village, b.id);
+            saveVillageLocal(village);
+            sfx.play("ui_confirm", 0.05);
+            showToast("Switched Wrathful Orb mode");
+            renderVillageHud();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Toggle failed", true);
+          }
+        });
+        buttons.push(orbBtn);
+      }
     }
 
     ctxActions.replaceChildren(...buttons);
@@ -829,55 +966,142 @@ async function boot(): Promise<void> {
     if (!modalBody || activeModal === null) {
       return;
     }
-    unitStatsReport = core.unitStats(village);
+    refreshCoreReports();
     const nodes: HTMLElement[] = [];
 
     if (activeModal === "shop") {
-      setModalHeader("VILLAGE SHOP", "Select any structure to place on open grass tiles", "building.core");
-      const groups: BuildPaletteItem["category"][] = ["Defenses", "Offense", "Walls"];
+      const freeBuilders = Math.max(0, village.builder_count - village.upgrades.length);
+      setModalHeader(
+        "Village Shop",
+        `Core Lv ${village.core_level} | Free Builders ${freeBuilders}/${village.builder_count} | Walls build instantly`,
+        "building.core"
+      );
+
+      const groups: ShopCategory[] = ["Defenses", "Offense", "Walls"];
+      const rules = catalog.building_rules ?? [];
+
       for (const grp of groups) {
+        const grpRules = rules.filter((r) => categoryForBuildingKind(r.kind) === grp);
+        if (grpRules.length === 0) {
+          continue;
+        }
         const heading = document.createElement("div");
-        heading.className = "font-crest text-xs font-bold text-[#f7d66b] pt-1";
-        heading.textContent = grp.toUpperCase();
+        heading.className = "font-crest text-xs font-bold text-[#f7d66b] pt-1 tracking-wider";
+        heading.textContent = grp;
         nodes.push(heading);
 
         const grid = document.createElement("div");
-        grid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
-        for (const item of BUILD_PALETTE.filter((x) => x.category === grp)) {
+        grid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2.5";
+
+        for (const rule of grpRules) {
+          const kindName = buildingKindName(rule.kind);
+          const owned = countOwnedBuildings(village, rule.kind);
+          const maxAtCore = maxCountAtCore(rule, village.core_level);
+          const isLocked = village.core_level < rule.unlock_core || maxAtCore <= 0;
+          const isMaxed = !isLocked && owned >= maxAtCore;
+          const isWall = rule.build_secs === 0;
+          const hasBuilder = isWall || freeBuilderId(village) !== null;
+          const canAfford = village.gold >= rule.build_gold && village.elixir >= rule.build_elixir;
+          const selectable = !isLocked && !isMaxed && hasBuilder && canAfford;
+
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "clash-pill p-2.5 flex items-center gap-3 text-left hover:border-[#f7d66b] transition-colors cursor-pointer";
-          const sp = bundle.sprites.get(item.spriteKey);
+          btn.disabled = !selectable;
+          btn.className = selectable
+            ? "shop-card clash-pill p-2.5 flex items-center gap-3 text-left hover:border-[#f7d66b] cursor-pointer"
+            : "shop-card clash-pill p-2.5 flex items-center gap-3 text-left";
+
+          const sp = bundle.sprites.get(spriteKeyForBuilding(rule.kind));
           if (sp) {
             const img = document.createElement("img");
             img.src = `./${sp.entry.path}`;
-            img.alt = item.label;
+            img.alt = labelFor(kindName);
             img.className = "pixelated w-11 h-11 object-contain shrink-0";
             btn.append(img);
           }
+
           const info = document.createElement("div");
+          info.className = "min-w-0 flex-1 space-y-0.5";
+
+          const topLine = document.createElement("div");
+          topLine.className = "flex items-center justify-between gap-1.5";
           const nm = document.createElement("div");
-          nm.className = "text-sm font-bold text-[#f6efe4]";
-          nm.textContent = item.label;
-          const meta = document.createElement("div");
-          meta.className = "text-xs text-[#bfb4a3]";
-          meta.textContent = `Footprint ${item.footprint.w}x${item.footprint.h} | Free Build`;
-          info.append(nm, meta);
+          nm.className = "text-sm font-bold text-[#f6efe4] truncate";
+          nm.textContent = labelFor(kindName);
+
+          const countBadge = document.createElement("span");
+          countBadge.className = isLocked
+            ? "font-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#2a221b] border border-[#8a6c3a] text-[#f7d66b] shrink-0"
+            : isMaxed
+              ? "font-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#24201c] border border-[#594b3b] text-[#bfb4a3] shrink-0"
+              : "font-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#142529] border border-[#3e7d87] text-[#7be6ed] shrink-0";
+          countBadge.textContent = isLocked
+            ? `Core ${rule.unlock_core}`
+            : isMaxed
+              ? `Max ${owned}/${maxAtCore}`
+              : `${owned}/${maxAtCore}`;
+          topLine.append(nm, countBadge);
+
+          const costLine = document.createElement("div");
+          costLine.className = "font-num text-xs font-bold flex flex-wrap items-center gap-2";
+          const costSpan = document.createElement("span");
+          costSpan.className =
+            rule.build_gold > 0 && rule.build_elixir === 0
+              ? "text-[#f7d66b]"
+              : rule.build_elixir > 0 && rule.build_gold === 0
+                ? "text-[#d97bf7]"
+                : "text-[#fff2c2]";
+          costSpan.textContent = formatBuildCost(rule.build_gold, rule.build_elixir);
+
+          const timeSpan = document.createElement("span");
+          timeSpan.className = "text-[#7be6ed]";
+          timeSpan.textContent = isWall ? "Instant" : formatDuration(rule.build_secs);
+
+          const fpSpan = document.createElement("span");
+          fpSpan.className = "text-[#bfb4a3] font-semibold";
+          fpSpan.textContent = `${rule.footprint.w}x${rule.footprint.h}`;
+          costLine.append(costSpan, timeSpan, fpSpan);
+
+          info.append(topLine, costLine);
+
+          if (isLocked || isMaxed || !canAfford || !hasBuilder) {
+            const statusLine = document.createElement("div");
+            statusLine.className = "font-num text-[11px] font-bold text-[#fca5a5]";
+            if (isLocked) {
+              statusLine.className = "font-num text-[11px] font-bold text-[#f7d66b]";
+              statusLine.textContent = `Unlocks at Core ${rule.unlock_core}`;
+            } else if (isMaxed) {
+              statusLine.className = "font-num text-[11px] font-bold text-[#bfb4a3]";
+              statusLine.textContent = "Max Built at current Core";
+            } else if (!canAfford) {
+              statusLine.textContent = village.gold < rule.build_gold ? "Not enough Gold" : "Not enough Elixir";
+            } else {
+              statusLine.textContent = "No free Builder";
+            }
+            info.append(statusLine);
+          }
+
           btn.append(info);
-          btn.addEventListener("click", () => {
-            sfx.play("ui_click", 0.04);
-            movingBuildingId = null;
-            selectedBuildingId = null;
-            selectedPalette = item;
-            closeModal(false);
-            renderVillageHud();
-          });
+          if (selectable) {
+            btn.addEventListener("click", () => {
+              sfx.play("ui_click", 0.04);
+              movingBuildingId = null;
+              selectedBuildingId = null;
+              selectedBuildRule = rule;
+              closeModal(false);
+              renderVillageHud();
+            });
+          }
           grid.append(btn);
         }
         nodes.push(grid);
       }
     } else if (activeModal === "attack") {
-      setModalHeader("CAMPAIGNS & PRACTICE", "Earn 3 Milestones per fortress: 50% Damage, Core Down, and Full Clear", "defense.ballista");
+      setModalHeader(
+        "Campaigns & Practice",
+        "Ignite all 3 Ancient Runes per fortress: Valor (50%), Crystal (Core), Ascension (100%)",
+        "defense.ballista"
+      );
 
       const practiceCard = document.createElement("div");
       practiceCard.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3 border-[#7be6ed]/50";
@@ -891,7 +1115,7 @@ async function boot(): Promise<void> {
       pText.append(pTitle, pSub);
       const pBtn = document.createElement("button");
       pBtn.type = "button";
-      pBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+      pBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
       pBtn.textContent = "ATTACK OWN BASE";
       pBtn.addEventListener("click", () => {
         sfx.play("ui_confirm", 0.04);
@@ -911,26 +1135,17 @@ async function boot(): Promise<void> {
         title.className = "font-crest text-sm font-bold text-[#f7d66b]";
         title.textContent = `${st.id}. ${st.name} (Core ${st.recommended_core})`;
 
-        const msRow = document.createElement("div");
-        msRow.className = "flex items-center gap-1";
-        if (earned >= 3) {
-          const fullPill = document.createElement("span");
-          fullPill.className = "milestone-badge achieved";
-          fullPill.textContent = "FULL CLEAR (3/3)";
-          msRow.append(fullPill);
-        } else {
-          for (let i = 0; i < 3; i += 1) {
-            const pill = document.createElement("span");
-            pill.className = earned > i ? "milestone-badge achieved" : "milestone-badge";
-            pill.textContent = `M${i + 1}`;
-            msRow.append(pill);
-          }
-          const cntPill = document.createElement("span");
-          cntPill.className = "text-[11px] font-bold text-[#bfb4a3] ml-1";
-          cntPill.textContent = `${earned}/3`;
-          msRow.append(cntPill);
-        }
-        top.append(title, msRow);
+        const runeGroup = document.createElement("div");
+        runeGroup.className = "flex items-center gap-2";
+        runeGroup.append(createCampaignRuneTablet(earned));
+        const cntPill = document.createElement("span");
+        cntPill.className =
+          earned >= 3
+            ? "font-num text-xs font-extrabold text-[#7be6ed]"
+            : "font-num text-xs font-bold text-[#bfb4a3]";
+        cntPill.textContent = earned >= 3 ? "Ascended" : `${earned}/3`;
+        runeGroup.append(cntPill);
+        top.append(title, runeGroup);
 
         const hint = document.createElement("p");
         hint.className = "text-xs text-[#d6ccb9]";
@@ -939,12 +1154,12 @@ async function boot(): Promise<void> {
         const bot = document.createElement("div");
         bot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
         const loot = document.createElement("span");
-        loot.className = "text-xs font-bold text-[#fff2c2]";
+        loot.className = "font-num text-xs font-bold text-[#fff2c2]";
         loot.textContent = `Loot: ${st.reward_gold} Gold / ${st.reward_elixir} Elixir`;
 
         const attackBtn = document.createElement("button");
         attackBtn.type = "button";
-        attackBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+        attackBtn.className = "clash-btn clash-btn-crimson px-4 font-num text-xs";
         attackBtn.textContent = "ATTACK STAGE";
         attackBtn.addEventListener("click", () => {
           sfx.play("ui_confirm", 0.04);
@@ -958,7 +1173,7 @@ async function boot(): Promise<void> {
     } else if (activeModal === "awakening") {
       const maxLv = Math.min(unitStatsReport.chamber_level, village.core_level);
       setModalHeader(
-        `AWAKENING CHAMBER (LV ${unitStatsReport.chamber_level})`,
+        `Awakening Chamber (Lv ${unitStatsReport.chamber_level})`,
         `Research higher Unit levels up to Lv ${maxLv} (single active queue)`,
         "offense.awakening_chamber"
       );
@@ -967,15 +1182,19 @@ async function boot(): Promise<void> {
       if (village.active_research) {
         const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
         const banner = document.createElement("div");
-        banner.className = "clash-pill p-3 border-[#c084fc] text-sm font-bold text-[#f3e8ff]";
+        banner.className = "clash-pill p-3 border-[#c084fc] font-num text-sm font-bold text-[#f3e8ff]";
         banner.textContent = `Currently Awakening ${labelFor(village.active_research.unit)} to Lv ${village.active_research.target_level} (${formatDuration(rem)} remaining)`;
         awakeningTimerBannerEl = banner;
         nodes.push(banner);
       }
 
       for (const u of unitStatsReport.units) {
+        const unlocked = villageLimits.unlocked_units.includes(u.kind);
+        const reqCore = unlockCoreForUnit(u.kind);
         const row = document.createElement("div");
-        row.className = "clash-pill p-3 flex items-center justify-between gap-3";
+        row.className = unlocked
+          ? "clash-pill p-3 flex items-center justify-between gap-3"
+          : "clash-pill p-3 flex items-center justify-between gap-3 opacity-60";
 
         const left = document.createElement("div");
         left.className = "flex items-center gap-3 min-w-0";
@@ -992,7 +1211,7 @@ async function boot(): Promise<void> {
         nm.className = "text-sm font-bold text-[#f6efe4]";
         nm.textContent = `${labelFor(u.kind)} Lv ${u.level} | Capacity ${u.housing_space}`;
         const stats = document.createElement("div");
-        stats.className = "text-xs text-[#7be6ed]";
+        stats.className = "font-num text-xs text-[#7be6ed]";
         const hpStr = u.buffed_hp > u.base_hp ? `${u.base_hp}->${u.buffed_hp}` : `${u.base_hp}`;
         const dpsStr = u.buffed_dps > u.base_dps ? `${u.base_dps}->${u.buffed_dps}` : `${u.base_dps}`;
         stats.textContent = `HP ${hpStr} | DPS ${dpsStr} | AI: ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
@@ -1002,11 +1221,12 @@ async function boot(): Promise<void> {
         const btn = document.createElement("button");
         btn.type = "button";
         const canAfford = village.elixir >= u.awakening_elixir_cost;
-        const enabled = u.can_awaken_next && canAfford;
+        const enabled = unlocked && u.can_awaken_next && canAfford;
         btn.disabled = !enabled;
-        btn.className = "clash-btn clash-btn-arcane px-3 text-xs shrink-0";
-        btn.textContent =
-          u.level >= catalog.max_core_level
+        btn.className = "clash-btn clash-btn-arcane px-3 font-num text-xs shrink-0";
+        btn.textContent = !unlocked
+          ? `CORE ${reqCore}`
+          : u.level >= catalog.max_core_level
             ? "MAX LV 7"
             : !u.can_awaken_next
               ? village.active_research
@@ -1033,13 +1253,13 @@ async function boot(): Promise<void> {
     } else if (activeModal === "bench") {
       const buffs = unitStatsReport.bench_buffs;
       setModalHeader(
-        "ARMY CAPACITY & THE BENCH",
-        `Total Army Capacity: ${totalArmyCapacity(village)} | Benched Units grant capped passive buffs`,
+        "Army Capacity & The Bench",
+        `Total Army Capacity: ${villageLimits.army_capacity} | Benched Units grant capped passive buffs`,
         "offense.hub"
       );
 
       const summary = document.createElement("div");
-      summary.className = "clash-pill p-3 text-sm font-bold text-[#7be6ed] flex flex-wrap justify-between gap-2";
+      summary.className = "clash-pill p-3 font-num text-sm font-bold text-[#7be6ed] flex flex-wrap justify-between gap-2";
       summary.textContent = `Bench Slots ${buffs.used_slots}/${buffs.max_slots} | +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP | +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK (Cap 12.0%)`;
       nodes.push(summary);
 
@@ -1048,7 +1268,7 @@ async function boot(): Promise<void> {
       if (village.bench.length === 0) {
         const empty = document.createElement("div");
         empty.className = "text-xs text-[#bfb4a3]";
-        empty.textContent = "No Units assigned to the Bench yet. Add Units below for passive raid buffs.";
+        empty.textContent = "No Units assigned to the Bench yet. Add unlocked Units below for passive raid buffs.";
         assignedWrap.append(empty);
       } else {
         for (let i = 0; i < village.bench.length; i += 1) {
@@ -1058,7 +1278,7 @@ async function boot(): Promise<void> {
           }
           const chip = document.createElement("button");
           chip.type = "button";
-          chip.className = "clash-btn clash-btn-gold px-3 text-xs";
+          chip.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
           chip.textContent = `${labelFor(slot.unit)} Lv ${slot.level} x${slot.count} (Remove)`;
           chip.addEventListener("click", () => {
             village.bench.splice(i, 1);
@@ -1076,8 +1296,8 @@ async function boot(): Promise<void> {
       addRow.className = "flex flex-wrap gap-2 pt-1";
       const select = document.createElement("select");
       select.setAttribute("aria-label", "Choose unit to bench");
-      select.className = "flex-1 min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 text-sm text-[#f6efe4]";
-      for (const u of UNIT_LIST) {
+      select.className = "flex-1 min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
+      for (const u of villageLimits.unlocked_units) {
         const opt = document.createElement("option");
         opt.value = u;
         opt.textContent = `${labelFor(u)} (Lv ${unitLevelFromVillage(village.unit_levels, u)})`;
@@ -1085,7 +1305,7 @@ async function boot(): Promise<void> {
       }
       const addBtn = document.createElement("button");
       addBtn.type = "button";
-      addBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      addBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
       addBtn.textContent = "ASSIGN TO BENCH";
       addBtn.addEventListener("click", () => {
         if (village.bench.length >= buffs.max_slots) {
@@ -1104,15 +1324,19 @@ async function boot(): Promise<void> {
       nodes.push(addRow);
 
       const rosterTitle = document.createElement("div");
-      rosterTitle.className = "font-crest text-xs font-bold text-[#f7d66b] pt-2";
-      rosterTitle.textContent = "UNIT ROSTER & TARGETING AI";
+      rosterTitle.className = "font-crest text-xs font-bold text-[#f7d66b] pt-2 tracking-wider";
+      rosterTitle.textContent = "Unit Roster & Unlock Tiers";
       nodes.push(rosterTitle);
 
       const rosterGrid = document.createElement("div");
       rosterGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
       for (const u of unitStatsReport.units) {
+        const unlocked = villageLimits.unlocked_units.includes(u.kind);
+        const reqCore = unlockCoreForUnit(u.kind);
         const c = document.createElement("div");
-        c.className = "clash-pill p-2.5 flex items-center gap-2.5";
+        c.className = unlocked
+          ? "clash-pill p-2.5 flex items-center gap-2.5"
+          : "clash-pill p-2.5 flex items-center gap-2.5 opacity-55";
         const sp = bundle.sprites.get(spriteKeyForUnit(u.kind));
         if (sp) {
           const img = document.createElement("img");
@@ -1124,9 +1348,11 @@ async function boot(): Promise<void> {
         const box = document.createElement("div");
         const l1 = document.createElement("div");
         l1.className = "text-xs font-bold text-[#f6efe4]";
-        l1.textContent = `${labelFor(u.kind)} Lv ${u.level} | Capacity ${u.housing_space}`;
+        l1.textContent = unlocked
+          ? `${labelFor(u.kind)} Lv ${u.level} | Cap ${u.housing_space}`
+          : `${labelFor(u.kind)} (Unlocks Core ${reqCore})`;
         const l2 = document.createElement("div");
-        l2.className = "text-[11px] text-[#7be6ed]";
+        l2.className = "font-num text-[11px] text-[#7be6ed]";
         l2.textContent = `HP ${u.buffed_hp} | DPS ${u.buffed_dps} | ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
         box.append(l1, l2);
         c.append(box);
@@ -1134,11 +1360,25 @@ async function boot(): Promise<void> {
       }
       nodes.push(rosterGrid);
     } else if (activeModal === "shrine") {
-      setModalHeader("TRANSCENDENT SHRINE", "Strictly 1 Transcendent can be deployed per raid", "offense.transcendent_shrine");
+      setModalHeader(
+        "Transcendent Shrine",
+        "Unlocks at Core 4+ | Strictly 1 Transcendent can be deployed per battle",
+        "offense.transcendent_shrine"
+      );
+      if (village.core_level < 4) {
+        const notice = document.createElement("div");
+        notice.className = "clash-pill p-3 border-[#f7d66b] font-num text-xs font-bold text-[#f7d66b]";
+        notice.textContent = "Transcendents unlock starting at Core Level 4. Upgrade your Crystal Core to summon them in raids.";
+        nodes.push(notice);
+      }
       for (const tk of TRANSCENDENT_LIST) {
         const spec = catalog.transcendents.find((t) => t.kind === tk);
+        const reqCore = unlockCoreForTranscendent(tk);
+        const unlocked = villageLimits.unlocked_transcendents.includes(tk);
         const card = document.createElement("div");
-        card.className = "clash-pill p-3 flex items-center gap-3";
+        card.className = unlocked
+          ? "clash-pill p-3 flex items-center gap-3"
+          : "clash-pill p-3 flex items-center gap-3 opacity-60";
         const sp = bundle.sprites.get(spriteKeyForTranscendent(tk));
         if (sp) {
           const img = document.createElement("img");
@@ -1155,22 +1395,31 @@ async function boot(): Promise<void> {
         desc.className = "text-xs text-[#d6ccb9] mt-0.5";
         desc.textContent = TRANSCENDENT_DESC[tk] ?? "";
         const stats = document.createElement("div");
-        stats.className = "text-xs font-bold text-[#7be6ed] mt-1";
-        stats.textContent = spec ? `Base HP ${spec.hp} | Base DPS ${spec.dps} | Scales with Core Lv ${village.core_level}` : "";
+        stats.className = unlocked
+          ? "font-num text-xs font-bold text-[#7be6ed] mt-1"
+          : "font-num text-xs font-bold text-[#f7d66b] mt-1";
+        stats.textContent = unlocked
+          ? spec
+            ? `Unlocked | Base HP ${spec.hp} | Base DPS ${spec.dps} | Scales with Core Lv ${village.core_level}`
+            : "Unlocked"
+          : `Locked | Unlocks at Core Lv ${reqCore}`;
         info.append(nm, desc, stats);
         card.append(info);
         nodes.push(card);
       }
     } else if (activeModal === "forge") {
-      const tier = catalog.core_tiers.find((t) => t.level === village.core_level);
       setModalHeader(
-        "TOTEM FORGE",
-        `Totem Capacity at Core Lv ${village.core_level}: ${tier?.max_totem_capacity ?? 1} | Deploy Totems live during raids`,
+        "Totem Forge",
+        `Totem Capacity at Core Lv ${village.core_level}: ${villageLimits.totem_capacity} | Deploy unlocked Totems live during raids`,
         "offense.totem_forge"
       );
       for (const tm of TOTEM_LIST) {
+        const reqCore = unlockCoreForTotem(tm);
+        const unlocked = villageLimits.unlocked_totems.includes(tm);
         const card = document.createElement("div");
-        card.className = "clash-pill p-3 flex items-center gap-3";
+        card.className = unlocked
+          ? "clash-pill p-3 flex items-center gap-3"
+          : "clash-pill p-3 flex items-center gap-3 opacity-60";
         const sp = bundle.sprites.get(spriteKeyForTotem(tm));
         if (sp) {
           const img = document.createElement("img");
@@ -1182,7 +1431,7 @@ async function boot(): Promise<void> {
         const info = document.createElement("div");
         const nm = document.createElement("div");
         nm.className = "font-crest text-sm font-bold text-[#f7d66b]";
-        nm.textContent = labelFor(tm);
+        nm.textContent = unlocked ? labelFor(tm) : `${labelFor(tm)} (Core ${reqCore})`;
         const desc = document.createElement("div");
         desc.className = "text-xs text-[#d6ccb9] mt-0.5";
         desc.textContent = TOTEM_DESC[tm] ?? "";
@@ -1191,17 +1440,21 @@ async function boot(): Promise<void> {
         nodes.push(card);
       }
     } else if (activeModal === "core_tiers") {
-      setModalHeader("CRYSTAL CORE PROGRESSION", "Core Levels 1 through 7 unlock Builders, Capacity, Bench Slots, and Totem Capacity", "building.core");
+      setModalHeader(
+        "Crystal Core Progression",
+        "Core Levels 1 through 7 unlock Builders, Army Capacity, Bench Slots, Totems, and Transcendents",
+        "building.core"
+      );
       for (const t of catalog.core_tiers) {
         const row = document.createElement("div");
         row.className =
           t.level === village.core_level
-            ? "clash-pill p-3 border-[#f7d66b] flex flex-wrap justify-between gap-2 text-xs font-bold text-[#fff2c2]"
-            : "clash-pill p-2.5 flex flex-wrap justify-between gap-2 text-xs text-[#d6ccb9]";
+            ? "clash-pill p-3 border-[#f7d66b] flex flex-wrap justify-between gap-2 font-num text-xs font-bold text-[#fff2c2]"
+            : "clash-pill p-2.5 flex flex-wrap justify-between gap-2 font-num text-xs text-[#d6ccb9]";
         const left = document.createElement("span");
         left.textContent = `Core Lv ${t.level}${t.level === village.core_level ? " (CURRENT)" : ""} | HP ${t.core_hp}`;
         const right = document.createElement("span");
-        right.textContent = `Builders ${t.max_builders} | Capacity ${t.max_housing} | Bench ${t.max_bench_slots} | Totems ${t.max_totem_capacity}`;
+        right.textContent = `Builders ${t.max_builders} | Base Cap ${t.max_housing} | Bench ${t.max_bench_slots} | Totems ${t.max_totem_capacity}`;
         row.append(left, right);
         nodes.push(row);
       }
@@ -1209,20 +1462,33 @@ async function boot(): Promise<void> {
       const b = village.buildings.find((x) => x.id === selectedBuildingId);
       if (b) {
         const kindName = buildingKindName(b.kind);
-        setModalHeader(`${labelFor(kindName)} (Lv ${b.level})`, `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`, spriteKeyForBuilding(b.kind));
-        const preview = core.buildingUpgradeCost(b.kind, b.level);
+        const isConstructing = b.level === 0;
+        setModalHeader(
+          isConstructing ? `${labelFor(kindName)} (Constructing)` : `${labelFor(kindName)} (Lv ${b.level})`,
+          `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`,
+          spriteKeyForBuilding(b.kind)
+        );
         const card = document.createElement("div");
-        card.className = "clash-pill p-4 space-y-2 text-sm text-[#e6dccb]";
+        card.className = "clash-pill p-4 space-y-2 font-num text-sm text-[#e6dccb]";
         const maxLvForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
-        const lines: string[] = [
-          `Level: ${b.level} / ${maxLvForB}`,
-        ];
-        if (b.level >= catalog.max_core_level) {
-          lines.push("Max Level Reached");
+        const lines: string[] = [];
+
+        if (isConstructing) {
+          const activeUp = village.upgrades.find((u) => u.building_id === b.id);
+          const rem = activeUp ? Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs) : 0;
+          lines.push("Status: Under Initial Construction (Target Lv 1)");
+          lines.push(`Time Remaining: ${formatDuration(rem)}`);
         } else {
-          lines.push(`Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`);
-          lines.push(`Upgrade Duration: ${formatDuration(preview.duration_secs)}`);
+          lines.push(`Level: ${b.level} / ${maxLvForB}`);
+          if (b.level >= catalog.max_core_level) {
+            lines.push("Max Level Reached");
+          } else {
+            const preview = core.buildingUpgradeCost(b.kind, b.level);
+            lines.push(`Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`);
+            lines.push(`Upgrade Duration: ${formatDuration(preview.duration_secs)}`);
+          }
         }
+
         if (typeof b.kind === "object" && "Defense" in b.kind) {
           const dSpec = catalog.defenses.find((d) => d.kind === (b.kind as { Defense: { kind: string } }).Defense.kind);
           if (dSpec) {
@@ -1241,13 +1507,13 @@ async function boot(): Promise<void> {
         nodes.push(card);
       }
     } else if (activeModal === "settings") {
-      setModalHeader("SAVE & AUDIO SETTINGS", "Local progression stored in browser with portable Base64 export/import", null);
+      setModalHeader("Save & Audio Settings", "Local progression stored in browser with portable Base64 export/import", null);
 
       const volRow = document.createElement("div");
       volRow.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3";
       const volLabel = document.createElement("label");
       volLabel.htmlFor = "sfx-volume-slider";
-      volLabel.className = "text-sm font-bold text-[#f6efe4]";
+      volLabel.className = "font-num text-sm font-bold text-[#f6efe4]";
       volLabel.textContent = `Sound Volume (${Math.round(sfx.getVolume() * 100)}%)`;
       const volSlider = document.createElement("input");
       volSlider.id = "sfx-volume-slider";
@@ -1280,7 +1546,7 @@ async function boot(): Promise<void> {
 
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
-      copyBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+      copyBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
       copyBtn.textContent = "COPY SAVE";
       copyBtn.addEventListener("click", async () => {
         sfx.play("ui_confirm", 0.03);
@@ -1295,7 +1561,7 @@ async function boot(): Promise<void> {
 
       const importBtn = document.createElement("button");
       importBtn.type = "button";
-      importBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      importBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
       importBtn.textContent = "IMPORT SAVE";
       importBtn.addEventListener("click", () => {
         try {
@@ -1314,14 +1580,14 @@ async function boot(): Promise<void> {
 
       const resetBtn = document.createElement("button");
       resetBtn.type = "button";
-      resetBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+      resetBtn.className = "clash-btn clash-btn-crimson px-4 font-num text-xs";
       resetBtn.textContent = "RESET VILLAGE";
       resetBtn.addEventListener("click", () => {
         village = core.starterVillage(nowSecs);
         saveVillageLocal(village);
         selectedBuildingId = null;
         movingBuildingId = null;
-        selectedPalette = null;
+        selectedBuildRule = null;
         sfx.play("ui_back", 0.02);
         closeModal(false);
         showToast("Reset to starter village");
@@ -1335,16 +1601,35 @@ async function boot(): Promise<void> {
     modalBody.replaceChildren(...nodes);
   }
 
+  function updateRaidCapacityDisplay(): void {
+    const used = usedArmyCapacity();
+    const maxCap = Math.max(1, villageLimits.army_capacity);
+    const ratio = used / maxCap;
+    if (raidCapacityText) {
+      raidCapacityText.textContent = `${used} / ${villageLimits.army_capacity}`;
+    }
+    if (raidCapacityFill) {
+      raidCapacityFill.style.width = `${Math.min(100, Math.round(ratio * 100))}%`;
+      raidCapacityFill.classList.toggle("full", used >= villageLimits.army_capacity);
+      raidCapacityFill.classList.toggle("near-full", ratio >= 0.8 && used < villageLimits.army_capacity);
+    }
+    if (raidTotemCapPill) {
+      raidTotemCapPill.textContent = `Totems ${raidMarkers.totems.length} / ${villageLimits.totem_capacity}`;
+    }
+  }
+
   function renderRaidTray(): void {
     if (!raidTrayCards) {
       return;
     }
+    updateRaidCapacityDisplay();
+
     if (raidBenchPill) {
       const buffs = unitStatsReport.bench_buffs;
       raidBenchPill.textContent = `Bench +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP / +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK`;
     }
-    const activeTabCls = "clash-btn clash-btn-gold px-3 text-xs";
-    const idleTabCls = "clash-btn clash-btn-stone px-3 text-xs";
+    const activeTabCls = "clash-btn clash-btn-gold px-3 font-num text-xs";
+    const idleTabCls = "clash-btn clash-btn-stone px-3 font-num text-xs";
     if (trayTabUnits) {
       trayTabUnits.className = raidTrayCategory === "unit" ? activeTabCls : idleTabCls;
     }
@@ -1355,6 +1640,21 @@ async function boot(): Promise<void> {
       trayTabTotems.className = raidTrayCategory === "totem" ? activeTabCls : idleTabCls;
     }
 
+    if (raidTrayBanner) {
+      if (raidTrayCategory === "transcendent" && villageLimits.unlocked_transcendents.length === 0) {
+        raidTrayBanner.textContent =
+          "Unlocks at Core 4 (Krypton Core 4, Euphenia Core 5, Midas Core 6, Count Raatid Core 7) | Strictly 1 per battle";
+        raidTrayBanner.classList.remove("hidden");
+      } else if (raidTrayCategory === "transcendent" && raidMarkers.transcendents.length >= 1) {
+        raidTrayBanner.textContent = "Transcendent Deployed (1 / 1 max per battle)";
+        raidTrayBanner.classList.remove("hidden");
+      } else {
+        raidTrayBanner.classList.add("hidden");
+      }
+    }
+
+    const usedCap = usedArmyCapacity();
+    const remainingCap = Math.max(0, villageLimits.army_capacity - usedCap);
     const cards: HTMLElement[] = [];
     const items =
       raidTrayCategory === "unit"
@@ -1365,9 +1665,57 @@ async function boot(): Promise<void> {
 
     for (const kind of items) {
       const selected = raidBrush.category === raidTrayCategory && raidBrush.kind === kind;
+      let isLocked = false;
+      let isOverCap = false;
+      let badgeText = "";
+
+      if (raidTrayCategory === "unit") {
+        isLocked = !villageLimits.unlocked_units.includes(kind);
+        if (isLocked) {
+          badgeText = `Core ${unlockCoreForUnit(kind)}`;
+        } else {
+          const space = unitHousingSpace(kind);
+          if (space > remainingCap) {
+            isOverCap = true;
+            badgeText = remainingCap === 0 ? "Cap Full" : `Need ${space}`;
+          }
+        }
+      } else if (raidTrayCategory === "transcendent") {
+        isLocked = !villageLimits.unlocked_transcendents.includes(kind);
+        if (isLocked) {
+          badgeText = `Core ${unlockCoreForTranscendent(kind)}`;
+        } else if (raidMarkers.transcendents.length >= 1) {
+          isOverCap = true;
+          badgeText = "1/1 Used";
+        }
+      } else {
+        isLocked = !villageLimits.unlocked_totems.includes(kind);
+        if (isLocked) {
+          badgeText = `Core ${unlockCoreForTotem(kind)}`;
+        } else if (raidMarkers.totems.length >= villageLimits.totem_capacity) {
+          isOverCap = true;
+          badgeText = "Cap Full";
+        }
+      }
+
       const card = document.createElement("button");
       card.type = "button";
-      card.className = selected ? "raid-card selected" : "raid-card";
+      card.disabled = isLocked || isOverCap;
+      card.className = [
+        "raid-card",
+        selected ? "selected" : "",
+        isLocked ? "locked" : "",
+        isOverCap ? "over-cap" : "",
+      ]
+        .filter((x) => x.length > 0)
+        .join(" ");
+
+      if (badgeText.length > 0) {
+        const pill = document.createElement("span");
+        pill.className = isOverCap ? "lock-pill lock-pill-cap" : "lock-pill";
+        pill.textContent = badgeText;
+        card.append(pill);
+      }
 
       const spriteKey =
         raidTrayCategory === "unit"
@@ -1390,24 +1738,26 @@ async function boot(): Promise<void> {
       card.append(nameEl);
 
       const subEl = document.createElement("div");
-      subEl.className = "text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
+      subEl.className = "font-num text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
       if (raidTrayCategory === "unit") {
         const uStat = unitStatsReport.units.find((u) => u.kind === kind);
         const cap = uStat ? `Cap ${uStat.housing_space}` : "";
         const tag = kind === "Crusader" || kind === "Brutes" || kind === "Gryphon" ? "Def" : "";
         subEl.textContent = uStat ? `L${uStat.level} ${cap}${tag ? " | " + tag : ""}` : "";
       } else if (raidTrayCategory === "transcendent") {
-        subEl.textContent = `Core L${village.core_level}`;
+        subEl.textContent = isLocked ? `Core ${unlockCoreForTranscendent(kind)}` : `Core L${village.core_level}`;
       } else {
-        subEl.textContent = `Totem L${village.core_level}`;
+        subEl.textContent = isLocked ? `Core ${unlockCoreForTotem(kind)}` : `Totem L${village.core_level}`;
       }
       card.append(subEl);
 
-      card.addEventListener("click", () => {
-        sfx.play("ui_click", 0.05);
-        raidBrush = { category: raidTrayCategory, kind };
-        renderRaidTray();
-      });
+      if (!isLocked && !isOverCap) {
+        card.addEventListener("click", () => {
+          sfx.play("ui_click", 0.05);
+          raidBrush = { category: raidTrayCategory, kind };
+          renderRaidTray();
+        });
+      }
       cards.push(card);
     }
 
@@ -1424,9 +1774,7 @@ async function boot(): Promise<void> {
     if (raidDestructionPct) {
       raidDestructionPct.textContent = `${pct}%`;
     }
-    msBadge50?.classList.toggle("achieved", pct >= 50);
-    msBadgeCore?.classList.toggle("achieved", coreDown);
-    msBadgeFull?.classList.toggle("achieved", fullClear);
+    raidRuneTablet.update(pct >= 50, coreDown, fullClear);
 
     if (btnPlayPause) {
       btnPlayPause.textContent = playing ? "PAUSE" : "PLAY";
@@ -1552,33 +1900,23 @@ async function boot(): Promise<void> {
 
     sfx.play(isVictory ? "victory" : "defeat", 0);
 
-    resultKicker.textContent = snap.fullClear ? "PERFECT RAID" : isVictory ? "RAID COMPLETE" : "RAID FAILED";
-    resultTitle.textContent = snap.fullClear ? "FULL CLEAR!" : isVictory ? "VICTORY!" : "DEFEAT";
-    resultTitle.className = isVictory
-      ? "font-crest text-3xl sm:text-4xl font-extrabold text-[#f7d66b] mt-1"
-      : "font-crest text-3xl sm:text-4xl font-extrabold text-[#f87171] mt-1";
+    resultKicker.textContent = snap.fullClear ? "Ascension Achieved" : isVictory ? "Conquest Complete" : "Raid Repelled";
+    resultTitle.textContent = snap.fullClear ? "Full Clear" : isVictory ? "Victory" : "Defeat";
+    resultTitle.className = snap.fullClear
+      ? "font-crest-ornate text-3xl sm:text-4xl font-black text-[#7be6ed] mt-1"
+      : isVictory
+        ? "font-crest-ornate text-3xl sm:text-4xl font-black text-[#f7d66b] mt-1"
+        : "font-crest-ornate text-3xl sm:text-4xl font-black text-[#f87171] mt-1";
 
     const st = campaigns.find((c) => c.id === raidTargetCampaignId);
     resultStageName.textContent = st ? `Campaign Stage ${st.id}: ${st.name}` : "Practice Raid on Your Village";
 
-    const setCard = (box: HTMLElement | null, label: HTMLElement | null, ok: boolean): void => {
-      if (!box || !label) {
-        return;
-      }
-      box.className = ok
-        ? "clash-pill p-3 flex flex-col items-center gap-1 border-[#f7d66b] bg-[#362910] text-[#fff2c2]"
-        : "clash-pill p-3 flex flex-col items-center gap-1 border-[#433a30] text-[#8c8070]";
-      label.textContent = ok ? "ACHIEVED" : "MISSED";
-      label.className = ok ? "text-[11px] font-extrabold text-[#86efac]" : "text-[11px] font-bold text-[#7d7463]";
-    };
-
-    setCard(resMs50, resMs50State, snap.pct >= 50);
-    setCard(resMsCore, resMsCoreState, snap.coreDown);
-    setCard(resMsFull, resMsFullState, snap.fullClear);
+    resultRuneTablet.update(false, false, false);
+    resultRuneTablet.update(snap.pct >= 50, snap.coreDown, snap.fullClear);
 
     const statPairs: [string, string][] = [
       ["Destruction", `${snap.pct}%`],
-      ["Milestones", `${snap.milestonesEarned} / 3`],
+      ["Runes Ignited", `${snap.milestonesEarned} / 3`],
       ["Units Survived", `${snap.unitsSurvived} / ${snap.unitsDeployed}`],
       ["Replay Seed", `${snap.seed}`],
     ];
@@ -1586,10 +1924,10 @@ async function boot(): Promise<void> {
       ...statPairs.map(([k, v]) => {
         const div = document.createElement("div");
         const kEl = document.createElement("div");
-        kEl.className = "text-[11px] font-bold uppercase text-[#bfb4a3]";
+        kEl.className = "font-num text-[11px] font-bold uppercase text-[#bfb4a3]";
         kEl.textContent = k;
         const vEl = document.createElement("div");
-        vEl.className = "text-base font-extrabold text-[#f6efe4]";
+        vEl.className = "font-num text-base font-extrabold text-[#f6efe4]";
         vEl.textContent = v;
         div.append(kEl, vEl);
         return div;
@@ -1600,7 +1938,7 @@ async function boot(): Promise<void> {
       resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Gold | +${lastClaimResult.elixir_awarded} Elixir`;
       resultLoot.classList.remove("hidden");
     } else if (st && !isVictory) {
-      resultLoot.textContent = "Reach 50% Destruction or destroy the Core for a Victory Milestone and loot.";
+      resultLoot.textContent = "Reach 50% Destruction or shatter the Crystal Core to ignite a Rune and claim loot.";
       resultLoot.classList.remove("hidden");
     } else {
       resultLoot.classList.add("hidden");
@@ -1610,7 +1948,7 @@ async function boot(): Promise<void> {
 
     const returnBtn = document.createElement("button");
     returnBtn.type = "button";
-    returnBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+    returnBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
     returnBtn.textContent = "RETURN TO VILLAGE";
     returnBtn.addEventListener("click", () => {
       sfx.play("ui_back", 0.03);
@@ -1620,7 +1958,7 @@ async function boot(): Promise<void> {
 
     const replayBtn = document.createElement("button");
     replayBtn.type = "button";
-    replayBtn.className = "clash-btn clash-btn-stone px-4 text-xs";
+    replayBtn.className = "clash-btn clash-btn-stone px-4 font-num text-xs";
     replayBtn.textContent = "WATCH REPLAY";
     replayBtn.addEventListener("click", () => {
       sfx.play("ui_click", 0.03);
@@ -1637,7 +1975,7 @@ async function boot(): Promise<void> {
 
     const retryBtn = document.createElement("button");
     retryBtn.type = "button";
-    retryBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+    retryBtn.className = "clash-btn clash-btn-crimson px-4 font-num text-xs";
     retryBtn.textContent = "RETRY";
     retryBtn.addEventListener("click", () => {
       sfx.play("ui_click", 0.04);
@@ -1648,7 +1986,7 @@ async function boot(): Promise<void> {
     if (isVictory && st && st.id < campaigns.length) {
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
-      nextBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      nextBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
       nextBtn.textContent = `NEXT STAGE (${st.id + 1})`;
       nextBtn.addEventListener("click", () => {
         sfx.play("ui_confirm", 0.04);
@@ -1669,7 +2007,7 @@ async function boot(): Promise<void> {
     raidTargetCampaignId = campaignId;
     selectedBuildingId = null;
     movingBuildingId = null;
-    selectedPalette = null;
+    selectedBuildRule = null;
     raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
     replayFrameIdx = 0;
@@ -1682,20 +2020,24 @@ async function boot(): Promise<void> {
     resultShown = false;
     resetMilestoneTrackers();
 
+    refreshCoreReports();
+    raidTrayCategory = "unit";
+    raidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? "Heretics" };
+
     villageHud?.classList.add("hidden");
     raidHud?.classList.remove("hidden");
 
     const st = campaigns.find((c) => c.id === campaignId);
     if (raidStageTitle) {
-      raidStageTitle.textContent = st ? `STAGE ${st.id}: ${st.name.toUpperCase()}` : "PRACTICE RAID ON YOUR VILLAGE";
+      raidStageTitle.textContent = st ? `Stage ${st.id}: ${st.name}` : "Practice Raid on Your Village";
     }
     if (raidStageHint) {
       raidStageHint.textContent = st
         ? st.strategy_hint
-        : "Click anywhere outside buildings to deploy Units, 1 Transcendent, or Totems live.";
+        : "Click open grass to deploy unlocked Units within Army Capacity, Totems, or 1 Transcendent (Core 4+).";
     }
     camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.18);
-    unitStatsReport = core.unitStats(village);
+    sfx.play("battle_start", 0.02);
     renderRaidTray();
     updateBattleHudLive();
   }
@@ -1728,6 +2070,7 @@ async function boot(): Promise<void> {
         seed,
         village: targetMap,
         attacker_core_level: village.core_level,
+        attacker_army_capacity: villageLimits.army_capacity,
         attacker_bench: village.bench,
         units: raidMarkers.units,
         transcendents: raidMarkers.transcendents,
@@ -1763,7 +2106,7 @@ async function boot(): Promise<void> {
   }
 
   function populateQuickSwarm(): void {
-    sfx.play("transcendent_deploy", 0.03);
+    refreshCoreReports();
     replay = null;
     playing = false;
     battleLocked = false;
@@ -1771,28 +2114,105 @@ async function boot(): Promise<void> {
     lastClaimResult = null;
     endedSnapshot = null;
     resultShown = false;
+
+    const targetMap = activeMapVillage();
+    const openTiles = collectOpenPerimeterTiles(targetMap, catalog.grid_width, catalog.grid_height);
     const lvOf = (k: string): number => unitLevelFromVillage(village.unit_levels, k);
-    raidMarkers = {
-      units: [
-        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 17 } },
-        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 19 } },
-        { tick: 2, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 21 } },
-        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 10, y: 18 } },
-        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 10, y: 20 } },
-        { tick: 6, kind: "Crusader", level: lvOf("Crusader"), pos: { x: 15, y: 11 } },
-        { tick: 6, kind: "CavalryKnights", level: lvOf("CavalryKnights"), pos: { x: 18, y: 10 } },
-        { tick: 8, kind: "Brutes", level: lvOf("Brutes"), pos: { x: 19, y: 28 } },
-        { tick: 10, kind: "Gryphon", level: lvOf("Gryphon"), pos: { x: 28, y: 18 } },
-        { tick: 12, kind: "Wyrm", level: lvOf("Wyrm"), pos: { x: 28, y: 20 } },
-      ],
-      transcendents: [
-        { tick: 2, kind: "Euphenia", level: village.core_level, pos: { x: 11, y: 18 } },
-      ],
-      totems: [
-        { tick: 14, kind: "Power", level: village.core_level, pos: { x: 17, y: 19 } },
-        { tick: 24, kind: "Immortality", level: village.core_level, pos: { x: 19, y: 19 } },
-      ],
+
+    const unlockedUnits = villageLimits.unlocked_units.filter((u) => UNIT_LIST.includes(u));
+    const units: RaidMarkers["units"] = [];
+    let remaining = villageLimits.army_capacity;
+    let tileIdx = 0;
+    const nextPos = (): GridPos => {
+      const pt = openTiles[tileIdx % openTiles.length] ?? { x: 10, y: 18 };
+      tileIdx += 1;
+      return pt;
     };
+
+    const preferredCoreMix: [string, number][] = [
+      ["Crusader", 2],
+      ["Brutes", 2],
+      ["CavalryKnights", 1],
+      ["Gryphon", 2],
+      ["Wyrm", 1],
+      ["Sharpshooter", 4],
+      ["Heretics", 4],
+    ];
+
+    let waveTick = 0;
+    for (const [kind, desired] of preferredCoreMix) {
+      if (!unlockedUnits.includes(kind)) {
+        continue;
+      }
+      const space = unitHousingSpace(kind);
+      for (let i = 0; i < desired; i += 1) {
+        if (space <= remaining && units.length < 200) {
+          units.push({ tick: waveTick, kind, level: lvOf(kind), pos: nextPos() });
+          remaining -= space;
+          waveTick = Math.min(20, waveTick + 2);
+        }
+      }
+    }
+
+    const fillerOrder = ["Sharpshooter", "Heretics", "Crusader", "Gryphon", "Brutes", "CavalryKnights", "Wyrm"].filter(
+      (u) => unlockedUnits.includes(u)
+    );
+    let safety = 0;
+    while (remaining > 0 && units.length < 200 && safety < 200) {
+      safety += 1;
+      let added = false;
+      for (const kind of fillerOrder) {
+        const space = unitHousingSpace(kind);
+        if (space <= remaining && units.length < 200) {
+          units.push({ tick: waveTick, kind, level: lvOf(kind), pos: nextPos() });
+          remaining -= space;
+          waveTick = Math.min(28, waveTick + 1);
+          added = true;
+        }
+      }
+      if (!added) {
+        break;
+      }
+    }
+
+    const transcendents: RaidMarkers["transcendents"] = [];
+    if (villageLimits.unlocked_transcendents.length > 0) {
+      const heroPriority = ["Euphenia", "Midas", "CountRaatid", "Krypton"];
+      const chosenHero =
+        heroPriority.find((h) => villageLimits.unlocked_transcendents.includes(h)) ??
+        villageLimits.unlocked_transcendents[0];
+      if (chosenHero) {
+        transcendents.push({
+          tick: 2,
+          kind: chosenHero,
+          level: village.core_level,
+          pos: openTiles[0] ?? { x: 10, y: 18 },
+        });
+      }
+    }
+
+    const totems: RaidMarkers["totems"] = [];
+    const coreBuilding = targetMap.buildings.find((b) => b.kind === "Core");
+    const totemPos: GridPos = coreBuilding
+      ? { x: Math.max(0, coreBuilding.pos.x - 1), y: Math.max(0, coreBuilding.pos.y) }
+      : { x: 18, y: 18 };
+    const totemPriority = ["Power", "Endurance", "Immortality", "Focus", "Mist", "Redemption"];
+    const unlockedTotems = totemPriority.filter((t) => villageLimits.unlocked_totems.includes(t));
+    for (let i = 0; i < Math.min(villageLimits.totem_capacity, unlockedTotems.length); i += 1) {
+      const tk = unlockedTotems[i];
+      if (tk) {
+        totems.push({
+          tick: 12 + i * 10,
+          kind: tk,
+          level: village.core_level,
+          pos: totemPos,
+        });
+      }
+    }
+
+    raidMarkers = { units, transcendents, totems };
+    sfx.play(transcendents.length > 0 ? "transcendent_deploy" : "unit_deploy", 0.04);
+    renderRaidTray();
     runRaidSimulation(false);
   }
 
@@ -1828,7 +2248,7 @@ async function boot(): Promise<void> {
 
   document.getElementById("btn-cancel-placement")?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
-    selectedPalette = null;
+    selectedBuildRule = null;
     movingBuildingId = null;
     renderVillageHud();
   });
@@ -1884,6 +2304,7 @@ async function boot(): Promise<void> {
     endedSnapshot = null;
     resultShown = false;
     resetMilestoneTrackers();
+    renderRaidTray();
     updateBattleHudLive();
   });
   document.getElementById("btn-random-seed")?.addEventListener("click", () => {
@@ -1896,19 +2317,22 @@ async function boot(): Promise<void> {
   trayTabUnits?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "unit";
-    raidBrush = { category: "unit", kind: UNIT_LIST[0] ?? "Heretics" };
+    raidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? UNIT_LIST[0] ?? "Heretics" };
     renderRaidTray();
   });
   trayTabTranscendents?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "transcendent";
-    raidBrush = { category: "transcendent", kind: TRANSCENDENT_LIST[0] ?? "Krypton" };
+    raidBrush = {
+      category: "transcendent",
+      kind: villageLimits.unlocked_transcendents[0] ?? TRANSCENDENT_LIST[0] ?? "Krypton",
+    };
     renderRaidTray();
   });
   trayTabTotems?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "totem";
-    raidBrush = { category: "totem", kind: TOTEM_LIST[0] ?? "Power" };
+    raidBrush = { category: "totem", kind: villageLimits.unlocked_totems[0] ?? TOTEM_LIST[0] ?? "Power" };
     renderRaidTray();
   });
 
@@ -2005,7 +2429,7 @@ async function boot(): Promise<void> {
     }
     const tile = screenToTile(canvas, camera, ev.clientX, ev.clientY);
     if (tile.x < 0 || tile.y < 0 || tile.x >= catalog.grid_width || tile.y >= catalog.grid_height) {
-      if (mode === "base" && movingBuildingId === null && selectedPalette === null) {
+      if (mode === "base" && movingBuildingId === null && selectedBuildRule === null) {
         selectedBuildingId = null;
         renderContextDock();
       }
@@ -2032,28 +2456,51 @@ async function boot(): Promise<void> {
           sfx.play("ui_error", 0.02);
           showToast("Cannot move here (collision or out of bounds)", true);
         }
-      } else if (selectedPalette) {
+      } else if (selectedBuildRule) {
+        const rule = selectedBuildRule;
+        const isWall = rule.build_secs === 0;
+        const bId = isWall ? 0 : freeBuilderId(village);
+        if (!isWall && bId === null) {
+          sfx.play("ui_error", 0.02);
+          showToast("No free builders available", true);
+          selectedBuildRule = null;
+          renderVillageHud();
+          return;
+        }
         const candidate: PlacedBuildingPayload = {
           id: nextBuildingId(village),
-          kind: selectedPalette.kind,
-          level: 1,
+          kind: rule.kind,
+          level: isWall ? 1 : 0,
           pos: tile,
-          footprint: selectedPalette.footprint,
+          footprint: rule.footprint,
           orb_mode: "SingleRamping",
         };
         try {
-          village = core.placeBuilding(village, candidate);
+          village = core.buildBuilding(nowSecs, village, bId ?? 0, candidate);
           saveVillageLocal(village);
-          sfx.play("building_place", 0.05);
+          sfx.play(isWall ? "building_place" : "upgrade_start", 0.05);
           selectedBuildingId = candidate.id;
-          if (selectedPalette.kind !== "Wall") {
-            selectedPalette = null;
+          if (isWall) {
+            const nextOwned = countOwnedBuildings(village, rule.kind);
+            const maxCap = maxCountAtCore(rule, village.core_level);
+            const canBuildMore =
+              nextOwned < maxCap && village.gold >= rule.build_gold && village.elixir >= rule.build_elixir;
+            if (!canBuildMore) {
+              selectedBuildRule = null;
+            }
+          } else {
+            selectedBuildRule = null;
           }
-          showToast(`Built ${labelFor(buildingKindName(candidate.kind))} at (${tile.x}, ${tile.y})`);
+          const name = labelFor(buildingKindName(candidate.kind));
+          showToast(
+            isWall
+              ? `Built ${name} at (${tile.x}, ${tile.y})`
+              : `Constructing ${name} (${formatDuration(rule.build_secs)})`
+          );
           renderVillageHud();
-        } catch {
+        } catch (err) {
           sfx.play("ui_error", 0.02);
-          showToast("Cannot place here (collision or out of bounds)", true);
+          showToast(err instanceof Error ? err.message : "Cannot build here (check tile, resources, or cap)", true);
         }
       } else {
         const hit = findBuildingAtTile(village, tile);
@@ -2089,6 +2536,18 @@ async function boot(): Promise<void> {
         return;
       }
       if (raidBrush.category === "unit") {
+        if (!villageLimits.unlocked_units.includes(raidBrush.kind)) {
+          sfx.play("ui_error", 0.02);
+          showToast(`${labelFor(raidBrush.kind)} unlocks at Core ${unlockCoreForUnit(raidBrush.kind)}`, true);
+          return;
+        }
+        const space = unitHousingSpace(raidBrush.kind);
+        const remaining = Math.max(0, villageLimits.army_capacity - usedArmyCapacity());
+        if (space > remaining) {
+          sfx.play("ui_error", 0.02);
+          showToast(`Army Capacity full (${remaining} left, ${labelFor(raidBrush.kind)} needs ${space})`, true);
+          return;
+        }
         if (raidMarkers.units.length >= 200) {
           sfx.play("ui_error", 0.02);
           showToast("Unit deployment cap reached (200 max)", true);
@@ -2101,8 +2560,17 @@ async function boot(): Promise<void> {
           pos: tile,
         });
         sfx.play("unit_deploy", 0.08);
+        renderRaidTray();
         runRaidSimulation(hadReplay);
       } else if (raidBrush.category === "transcendent") {
+        if (!villageLimits.unlocked_transcendents.includes(raidBrush.kind)) {
+          sfx.play("ui_error", 0.02);
+          showToast(
+            `${labelFor(raidBrush.kind)} unlocks at Core ${unlockCoreForTranscendent(raidBrush.kind)}`,
+            true
+          );
+          return;
+        }
         if (raidMarkers.transcendents.length >= 1) {
           sfx.play("ui_error", 0.02);
           showToast("Strictly 1 Transcendent can be deployed per raid", true);
@@ -2112,11 +2580,17 @@ async function boot(): Promise<void> {
           { tick: nextDropTick, kind: raidBrush.kind, level: village.core_level, pos: tile },
         ];
         sfx.play("transcendent_deploy", 0.03);
+        renderRaidTray();
         runRaidSimulation(hadReplay);
       } else {
-        if (raidMarkers.totems.length >= 32) {
+        if (!villageLimits.unlocked_totems.includes(raidBrush.kind)) {
           sfx.play("ui_error", 0.02);
-          showToast("Totem deployment cap reached (32 max)", true);
+          showToast(`${labelFor(raidBrush.kind)} unlocks at Core ${unlockCoreForTotem(raidBrush.kind)}`, true);
+          return;
+        }
+        if (raidMarkers.totems.length >= villageLimits.totem_capacity) {
+          sfx.play("ui_error", 0.02);
+          showToast(`Totem capacity reached (${villageLimits.totem_capacity} max at Core Lv ${village.core_level})`, true);
           return;
         }
         const anyAliveNow = curFrame ? curFrame.actors.some((a) => a.alive) : false;
@@ -2132,6 +2606,7 @@ async function boot(): Promise<void> {
           pos: tile,
         });
         sfx.play("totem_cast", 0.05);
+        renderRaidTray();
         if (raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0) {
           runRaidSimulation(hadReplay);
         }
@@ -2164,10 +2639,10 @@ async function boot(): Promise<void> {
         closeModal(true);
         return;
       }
-      if (movingBuildingId !== null || selectedPalette !== null) {
+      if (movingBuildingId !== null || selectedBuildRule !== null) {
         sfx.play("ui_back", 0.03);
         movingBuildingId = null;
-        selectedPalette = null;
+        selectedBuildRule = null;
         renderVillageHud();
         return;
       }
@@ -2186,7 +2661,7 @@ async function boot(): Promise<void> {
     }
     if ((ev.key === "m" || ev.key === "M") && mode === "base" && selectedBuildingId !== null) {
       sfx.play("ui_click", 0.04);
-      selectedPalette = null;
+      selectedBuildRule = null;
       movingBuildingId = selectedBuildingId;
       renderVillageHud();
       return;
@@ -2229,10 +2704,10 @@ async function boot(): Promise<void> {
         saveVillageLocal(village);
         if (anyUpgradeDone || researchDone) {
           sfx.play("upgrade_done", 0.02);
-          showToast(researchDone ? "Unit Awakening complete!" : "Building upgrade complete!");
+          showToast(researchDone ? "Unit Awakening complete!" : "Construction or upgrade complete!");
         }
         renderVillageHud();
-        if (activeModal === "awakening" || activeModal === "bench" || activeModal === "core_tiers") {
+        if (activeModal === "awakening" || activeModal === "bench" || activeModal === "core_tiers" || activeModal === "shop") {
           renderActiveModal();
         }
       } catch {
@@ -2242,25 +2717,17 @@ async function boot(): Promise<void> {
 
     if (mode === "base" && (village.upgrades.length > 0 || village.active_research !== null)) {
       if (hudActiveTimers) {
-        const parts: string[] = [];
-        for (const up of village.upgrades) {
-          const b = village.buildings.find((x) => x.id === up.building_id);
-          const rem = Math.max(0, up.started_at_secs + up.duration_secs - nowSecs);
-          if (b) {
-            parts.push(`${labelFor(buildingKindName(b.kind))} Lv${up.target_level}: ${formatDuration(rem)}`);
-          }
-        }
-        if (village.active_research) {
-          const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
-          parts.push(`Awakening ${labelFor(village.active_research.unit)} Lv${village.active_research.target_level}: ${formatDuration(rem)}`);
-        }
-        hudActiveTimers.textContent = parts.join(" | ");
+        hudActiveTimers.textContent = formatActiveTimersLine();
       }
       if (ctxSubtitle && selectedBuildingId !== null) {
         const activeUp = village.upgrades.find((u) => u.building_id === selectedBuildingId);
-        if (activeUp) {
+        const selB = village.buildings.find((x) => x.id === selectedBuildingId);
+        if (activeUp && selB) {
           const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
-          ctxSubtitle.textContent = `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+          ctxSubtitle.textContent =
+            selB.level === 0
+              ? `Constructing Lv 1 (${formatDuration(rem)} left)`
+              : `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
         }
       }
       if (activeModal === "awakening" && awakeningTimerBannerEl && village.active_research) {
