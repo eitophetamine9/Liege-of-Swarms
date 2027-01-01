@@ -393,7 +393,11 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
         let lv = get_unit_level(village.unit_levels, k)
         let spec = unit_def(k, lv)
         let cost = unit_awakening_cost(k, lv)
-        let can_awaken = chamber_lv > 0 && lv < max_allowed && lv < MAX_CORE_LEVEL && village.active_research is .None
+        let can_awaken = chamber_lv > 0
+            && village.core_level >= unit_unlock_core(k)
+            && lv < max_allowed
+            && lv < MAX_CORE_LEVEL
+            && village.active_research is .None
         rows.push(EffectiveUnitStat {
             kind: k,
             level: lv,

@@ -479,7 +479,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
     let eff_core = if plan.attacker_core_level >= 1 && plan.attacker_core_level <= MAX_CORE_LEVEL {
         plan.attacker_core_level
     } else {
-        clamp_level(plan.village.core_level)
+        1
     }
     let tier = core_tier_spec(eff_core)
     let eff_cap = if plan.attacker_army_capacity == 0 {
@@ -493,14 +493,14 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
             fail .TranscendentLocked
         }
     }
-    let used_housing: u32 = 0
+    let used_housing: u64 = 0
     for ui in 0..plan.units.len() {
         let ud = plan.units[ui]
         if eff_core < unit_unlock_core(ud.kind) {
             fail .UnitLocked
         }
-        used_housing += unit_def(ud.kind, ud.level).housing_space.to_u32()
-        if used_housing > eff_cap {
+        used_housing += unit_def(ud.kind, ud.level).housing_space.to_u64()
+        if used_housing > eff_cap.to_u64() {
             fail .ArmyCapacityExceeded
         }
     }

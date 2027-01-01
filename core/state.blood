@@ -328,6 +328,9 @@ pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails {
 }
 
 pub fn start_build_building(mut state: VillageState, builder_id: u8, building: PlacedBuilding) needs { SimClock } fails { VillageError } {
+    if building.kind is .Core {
+        fail .DuplicateCore
+    }
     if state.buildings.len() >= 256 {
         fail .BuildingLimitReached
     }
@@ -536,12 +539,13 @@ pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, 
         fail .MaxCoreLevelReached
     }
     let now = SimClock.now_secs()
+    let clamped_dur = if duration_secs > MAX_UPGRADE_SECS { MAX_UPGRADE_SECS } else { duration_secs }
     let order = UpgradeOrder {
         builder_id,
         building_id,
         target_level: building.level + 1,
         started_at_secs: now,
-        duration_secs
+        duration_secs: clamped_dur
     }
     state.upgrades.push(order)
 }
@@ -596,6 +600,9 @@ pub fn start_unit_awakening(mut state: VillageState, unit: UnitKind) needs { Sim
     let chamber_lv = max_awakening_chamber_level(state)
     if chamber_lv == 0 {
         fail .AwakeningChamberRequired
+    }
+    if state.core_level < unit_unlock_core(unit) {
+        fail .AwakeningChamberLevelRequired
     }
     let cur_lv = get_unit_level(state.unit_levels, unit)
     if cur_lv >= MAX_CORE_LEVEL {

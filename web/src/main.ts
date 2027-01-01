@@ -1568,6 +1568,9 @@ async function boot(): Promise<void> {
           const imported = importVillageBase64(ta.value);
           village = core.advanceVillage(nowSecs, imported).village;
           saveVillageLocal(village);
+          selectedBuildingId = null;
+          movingBuildingId = null;
+          selectedBuildRule = null;
           sfx.play("ui_confirm", 0.04);
           closeModal(false);
           showToast("Imported village save successfully");
@@ -1664,7 +1667,6 @@ async function boot(): Promise<void> {
           : TOTEM_LIST;
 
     for (const kind of items) {
-      const selected = raidBrush.category === raidTrayCategory && raidBrush.kind === kind;
       let isLocked = false;
       let isOverCap = false;
       let badgeText = "";
@@ -1697,6 +1699,8 @@ async function boot(): Promise<void> {
           badgeText = "Cap Full";
         }
       }
+
+      const selected = !isLocked && raidBrush.category === raidTrayCategory && raidBrush.kind === kind;
 
       const card = document.createElement("button");
       card.type = "button";
@@ -2707,7 +2711,16 @@ async function boot(): Promise<void> {
           showToast(researchDone ? "Unit Awakening complete!" : "Construction or upgrade complete!");
         }
         renderVillageHud();
-        if (activeModal === "awakening" || activeModal === "bench" || activeModal === "core_tiers" || activeModal === "shop") {
+        if (mode === "raid") {
+          renderRaidTray();
+        }
+        if (
+          activeModal === "awakening" ||
+          activeModal === "bench" ||
+          activeModal === "core_tiers" ||
+          activeModal === "shop" ||
+          activeModal === "building_info"
+        ) {
           renderActiveModal();
         }
       } catch {
