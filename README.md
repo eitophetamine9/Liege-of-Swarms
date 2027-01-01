@@ -1,12 +1,21 @@
 # Liege of Swarms
 
+[![Blood](https://img.shields.io/badge/Blood-0.0.28-9B1B30?style=for-the-badge)](https://github.com/anomalyco/blood)
+[![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0?style=for-the-badge&logo=webassembly&logoColor=white)](https://webassembly.org)
+[![LLVM](https://img.shields.io/badge/LLVM%20%2F%20Clang-262D3A?style=for-the-badge&logo=llvm&logoColor=white)](https://llvm.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![HTML5 Canvas](https://img.shields.io/badge/HTML5%20Canvas-E34F26?style=for-the-badge&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Python 3](https://img.shields.io/badge/Python%203-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
+[![Kenney CC0 Audio](https://img.shields.io/badge/SFX-Kenney%20CC0-3E9148?style=for-the-badge)](https://kenney.nl/assets?q=audio)
+
 A fair, free-to-play, zero-microtransaction base-building and raid simulation web app inspired by Clash of Clans. Progression is deterministic and stored locally in the browser (`localStorage` with base64 JSON export/import), with no account logins, no backend database, and no pay-to-win speedups.
 
 ## Tech Stack
 
 - **Simulation Core:** [Blood](https://blood-lang.org) ([github.com/anomalyco/blood](https://github.com/anomalyco/blood)) compiled to [WebAssembly](https://webassembly.org) (`wasm32-unknown-unknown` `cdylib`) via [LLVM / Clang / wasm-ld](https://llvm.org). Uses Blood's typed effects (`SimClock`, `SimRng`), compile-time ownership checks, `std.Tape` property tests, and finite-state invariant verification (`blood check`, `blood lint`, `blood test --tag verify`).
-- **Web Frontend:** [TypeScript](https://www.typescriptlang.org), [HTML5 Canvas](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API) (2.5D isometric nearest-neighbor pixel-art rendering with `imageSmoothingEnabled = false` and `image-rendering: pixelated`), and [Tailwind CSS](https://tailwindcss.com).
-- **Pixel-Art Asset Pipeline:** [Python 3](https://www.python.org) pure-stdlib PNG generator producing 40 cohesive earthy-fantasy 2.5D isometric 3/4 perspective sprites (including forest pines and meadow boulders) wired through a single central JSON manifest (`web/assets/manifest.json`).
+- **Web Frontend:** [TypeScript](https://www.typescriptlang.org), [HTML5 Canvas](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API) (2.5D isometric nearest-neighbor pixel-art rendering with `imageSmoothingEnabled = false`, `image-rendering: pixelated`, and screen-space frustum culling), and [Tailwind CSS](https://tailwindcss.com).
+- **Pixel-Art Asset Pipeline:** [Python 3](https://www.python.org) pure-stdlib PNG generator producing 40 high-detail earthy-fantasy 2.5D isometric 3/4 perspective sprites (featuring the hovering Arcane Crystal Core, bespoke Defenses, Offense Buildings, Units, Transcendents, Traps, Totems, pines, and boulders) wired through a single central JSON manifest (`web/assets/manifest.json`).
 - **Sound Effects:** 23 curated [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) audio assets from [Kenney.nl](https://kenney.nl/assets?q=audio) (RPG Audio, Impact Sounds, Interface Sounds, and Music Jingles) played through a throttled Web Audio `SoundManager` (`web/src/audio.ts`) with pitch randomization, mute toggle, and volume slider.
 - **Persistence:** Browser `localStorage` with portable base64 JSON export/import and zero backend servers.
 
@@ -18,7 +27,7 @@ A fair, free-to-play, zero-microtransaction base-building and raid simulation we
 - **The Bench (Capped Passive Buffs):** Assign Units to unlocked Bench slots (`1..=4` across Core 1-7) for modest, hard-capped passive HP and Attack Power bonuses (`+12.0%` max HP and `+12.0%` max ATK), applied live in raid combat and displayed next to base unit stats and Capacity.
 - **Balanced Unit Roster & Defense-Targeting AI:** All 7 Units (`Heretics`, `Sharpshooter`, `Crusader`, `Cavalry Knights`, `Brutes`, `Gryphon`, `Wyrm`) are verified across levels 1-7 for monotonic scaling and clear tank vs glass-cannon tradeoffs. `Crusader`, `Brutes`, and `Gryphon` prioritize revealed Defenses first, `Cavalry Knights` smash through walls, and `Brutes` take `1.75x` damage from mythical defenses (`Mythical Thorns`, `Mystical Elve's Watchtower`, `Wrathful Orb`).
 - **7 Singleplayer Campaigns & 3 Milestones (Core 1 through Core 7):** Pre-determined strategy fortresses (`Outpost of Thorns`, `Wallbreaker's Gate`, `Skyguard Bastion`, `Briar Hollow`, `Spire of the Elven Watch`, `Crucible of the Wrathful Orb`, and `Citadel of the Swarm Liege`) awarding up to 3 Milestones per raid (`50% Destruction`, `Core Down`, and `Full Clear` at 100%) with a Victory / Defeat summary screen and fair Gold/Elixir rewards.
-- **2.5D Isometric Clearing & Stutter-Free Live Raids:** Clash of Clans style `2:1` isometric diamond perspective with 2.5D 3/4 sprites, elevated plinths, seamless frustum-culled meadow and pine forest backdrop with zero black edges at any zoom level, hoisted per-raid navigation grids with waypoint caching, stutter-free mid-battle unit deployment, all 4 Traps, all 6 Totems, all 4 Transcendents (strictly 1 per raid), smooth 60 FPS keyframe interpolation, and `prefers-reduced-motion` support.
+- **2.5D Isometric Clearing & Zero-Lag Zoom-Out:** Clash of Clans style `2:1` isometric diamond perspective anchored by the glowing **Crystal Core**, bespoke high-detail 2.5D 3/4 sprites, static batched terrain with smooth zoom transitions, precomputed sparse forest border props, full viewport frustum culling (buildings, units, rubble, traps, totems, shots, and props), hoisted per-raid navigation grids with waypoint caching, stutter-free mid-battle unit deployment, all 4 Traps, all 6 Totems, all 4 Transcendents (strictly 1 per raid), smooth 60 FPS keyframe interpolation, and `prefers-reduced-motion` support.
 
 ## Architecture
 
