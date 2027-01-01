@@ -243,6 +243,7 @@ priv fn building_max_hp(b: PlacedBuilding) -> u32 {
         .Core => core_tier_spec(b.level).core_hp
         .Defense { kind } => defense_def(kind, b.level, b.orb_mode).hp
         .Offense { kind } => offense_building_def(kind, b.level).hp
+        .Storage { kind } => storage_building_def(kind, b.level).hp
         .Wall => 280 + (clamp_level(b.level) - 1).to_u32() * 95
     }
 }
@@ -1201,10 +1202,7 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                         } else {
                             BPS_BASE
                         }
-                        let myth_mult = if spec.is_mythical { tgt.mythical_mult_bps } else { BPS_BASE }
-                        let scaled_dps = clamp_u32_mul_bps(clamp_u32_mul_bps(spec.dps, ramp_mult), myth_mult)
-                        let dmg = if scaled_dps / TICKS_PER_SEC == 0 { 1 } else { scaled_dps / TICKS_PER_SEC }
-
+                        let base_scaled_dps = clamp_u32_mul_bps(spec.dps, ramp_mult)
                         if spec.splash_radius_tenths > 0 {
                             let sp_sq = spec.splash_radius_tenths.to_u64() * spec.splash_radius_tenths.to_u64()
                             for si in 0..actors.len() {
@@ -1213,11 +1211,17 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
                                     continue
                                 }
                                 if dist_sq_10(sa.x10, sa.y10, tgt.x10, tgt.y10) <= sp_sq {
-                                    apply_damage_to_actor(mut sa, dmg)
+                                    let sa_myth = if spec.is_mythical { sa.mythical_mult_bps } else { BPS_BASE }
+                                    let sa_dps = clamp_u32_mul_bps(base_scaled_dps, sa_myth)
+                                    let sa_dmg = if sa_dps / TICKS_PER_SEC == 0 { 1 } else { sa_dps / TICKS_PER_SEC }
+                                    apply_damage_to_actor(mut sa, sa_dmg)
                                     actors[si] = sa
                                 }
                             }
                         } else {
+                            let myth_mult = if spec.is_mythical { tgt.mythical_mult_bps } else { BPS_BASE }
+                            let scaled_dps = clamp_u32_mul_bps(base_scaled_dps, myth_mult)
+                            let dmg = if scaled_dps / TICKS_PER_SEC == 0 { 1 } else { scaled_dps / TICKS_PER_SEC }
                             apply_damage_to_actor(mut tgt, dmg)
                             actors[t_ai] = tgt
                         }

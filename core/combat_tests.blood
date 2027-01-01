@@ -564,3 +564,145 @@ test "under_construction_defense_does_not_fire_and_has_150_hp" {
         }
     }
 }
+
+test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
+    let brazier_v = VillageState {
+        core_level: 2,
+        builder_count: 2,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 2, pos: GridPos { x: 30, y: 30 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .BrimstoneBrazier }, level: 4, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(12, 0)
+    }
+    let brazier_plan = RaidPlan {
+        seed: 301,
+        village: brazier_v,
+        attacker_core_level: 3,
+        attacker_army_capacity: 75,
+        attacker_bench: [],
+        units: [
+            UnitDeploy { tick: 0, kind: .Crusader, level: 1, pos: GridPos { x: 16, y: 18 } },
+            UnitDeploy { tick: 0, kind: .Crusader, level: 1, pos: GridPos { x: 16, y: 19 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 16
+    }
+    let brazier_rep = provide { SeededRng(301) } { simulate_raid(brazier_plan)? }
+    let saw_splash_shot = false
+    for fi in 0..brazier_rep.frames.len() {
+        for si in 0..brazier_rep.frames[fi].shots.len() {
+            if brazier_rep.frames[fi].shots[si].style == 2 {
+                saw_splash_shot = true
+            }
+        }
+    }
+    assert saw_splash_shot
+    let last_brazier_frame = brazier_rep.frames[brazier_rep.frames.len() - 1]
+    assert last_brazier_frame.actors.len() == 2
+    assert last_brazier_frame.actors[0].hp < last_brazier_frame.actors[0].max_hp
+    assert last_brazier_frame.actors[1].hp < last_brazier_frame.actors[1].max_hp
+
+    let frost_v = VillageState {
+        core_level: 4,
+        builder_count: 3,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 4, pos: GridPos { x: 30, y: 30 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .FrostObelisk }, level: 4, pos: GridPos { x: 18, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(12, 0)
+    }
+    let frost_brute_plan = RaidPlan {
+        seed: 302,
+        village: frost_v.clone(),
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
+        attacker_bench: [],
+        units: [
+            UnitDeploy { tick: 0, kind: .Brutes, level: 2, pos: GridPos { x: 14, y: 18 } },
+            UnitDeploy { tick: 0, kind: .Crusader, level: 2, pos: GridPos { x: 14, y: 19 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 10
+    }
+    let frost_rep = provide { SeededRng(302) } { simulate_raid(frost_brute_plan)? }
+    let saw_beam_shot = false
+    for fi in 0..frost_rep.frames.len() {
+        for si in 0..frost_rep.frames[fi].shots.len() {
+            if frost_rep.frames[fi].shots[si].style == 3 {
+                saw_beam_shot = true
+            }
+        }
+    }
+    assert saw_beam_shot
+    let last_frost_frame = frost_rep.frames[frost_rep.frames.len() - 1]
+    assert last_frost_frame.actors.len() == 2
+    let brute_dmg_taken = last_frost_frame.actors[0].max_hp - last_frost_frame.actors[0].hp
+    let crusader_dmg_taken = last_frost_frame.actors[1].max_hp - last_frost_frame.actors[1].hp
+    assert brute_dmg_taken > crusader_dmg_taken
+}
+
+test "storage_buildings_are_destructible_non_defense_targets" {
+    let storage_v = VillageState {
+        core_level: 1,
+        builder_count: 2,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 1, pos: GridPos { x: 30, y: 30 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Storage { kind: .TokenVault }, level: 1, pos: GridPos { x: 10, y: 10 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(12, 0)
+    }
+    let plan = RaidPlan {
+        seed: 303,
+        village: storage_v,
+        attacker_core_level: 4,
+        attacker_army_capacity: 105,
+        attacker_bench: [],
+        units: [
+            UnitDeploy { tick: 0, kind: .CavalryKnights, level: 4, pos: GridPos { x: 9, y: 10 } },
+            UnitDeploy { tick: 0, kind: .CavalryKnights, level: 4, pos: GridPos { x: 9, y: 11 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 120
+    }
+    let rep = provide { SeededRng(303) } { simulate_raid(plan)? }
+    assert rep.frames.len() > 0
+    assert rep.frames[0].buildings[1].max_hp == storage_building_def(.TokenVault, 1).hp
+    let vault_destroyed = false
+    for fi in 0..rep.frames.len() {
+        let fr = rep.frames[fi]
+        if fr.buildings[1].destroyed && !fr.buildings[0].destroyed {
+            assert fr.destruction_pct == 50
+            vault_destroyed = true
+            break
+        }
+    }
+    assert vault_destroyed
+}

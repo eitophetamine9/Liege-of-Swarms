@@ -17,7 +17,7 @@
 <body>
   <canvas id="game-canvas" width="1280" height="720" aria-label="2.5D isometric base and raid battlefield canvas" class="pixelated fixed inset-0 w-screen h-screen block cursor-grab touch-none z-0"></canvas>
 
-  <div id="toast-wrap" class="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-30 flex justify-center px-3 max-w-[92vw]">
+  <div id="toast-wrap" class="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-[60] flex justify-center px-3 max-w-[92vw]">
     <div id="toast-banner" class="hidden" role="status" aria-live="polite"></div>
   </div>
 
@@ -36,19 +36,34 @@
 
       <div class="pointer-events-auto flex flex-col items-end gap-2">
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[168px] justify-between">
-            <span class="w-3.5 h-3.5 rounded-full bg-[#f7d66b] border border-[#784d0a] inline-block shrink-0"></span>
-            <span id="hud-gold" class="font-num text-sm font-extrabold text-[#fff2c2]">0</span>
-            <span class="font-num text-[11px] font-bold text-[#c7a95c] whitespace-nowrap">SWARM TOKENS</span>
+          <div id="hud-gold-pill" class="clash-pill resource-pill px-3 py-1.5 min-w-[186px]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-3.5 h-3.5 rounded-full bg-[#f7d66b] border border-[#784d0a] inline-block shrink-0"></span>
+                <span id="hud-gold" class="font-num text-sm font-extrabold text-[#fff2c2] whitespace-nowrap">0 / 1500</span>
+              </div>
+              <span class="font-num text-[10px] font-bold text-[#c7a95c] whitespace-nowrap">TOKENS</span>
+            </div>
+            <div class="resource-bar-track" aria-hidden="true">
+              <div id="hud-gold-fill" class="resource-bar-fill resource-bar-gold" style="width: 0%"></div>
+            </div>
           </div>
-          <div class="clash-pill px-3 py-1.5 flex items-center gap-2 min-w-[172px] justify-between">
-            <span class="w-3.5 h-3.5 rounded-full bg-[#d97bf7] border border-[#5f1d78] inline-block shrink-0"></span>
-            <span id="hud-elixir" class="font-num text-sm font-extrabold text-[#f5d6ff]">0</span>
-            <span class="font-num text-[11px] font-bold text-[#c28ad6] whitespace-nowrap">SWARM ESSENCE</span>
+          <div id="hud-elixir-pill" class="clash-pill resource-pill px-3 py-1.5 min-w-[186px]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-3.5 h-3.5 rounded-full bg-[#d97bf7] border border-[#5f1d78] inline-block shrink-0"></span>
+                <span id="hud-elixir" class="font-num text-sm font-extrabold text-[#f5d6ff] whitespace-nowrap">0 / 1500</span>
+              </div>
+              <span class="font-num text-[10px] font-bold text-[#c28ad6] whitespace-nowrap">ESSENCE</span>
+            </div>
+            <div class="resource-bar-track" aria-hidden="true">
+              <div id="hud-elixir-fill" class="resource-bar-fill resource-bar-elixir" style="width: 0%"></div>
+            </div>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2">
           <div id="hud-milestones-total" class="clash-pill px-2.5 py-1 flex items-center gap-1.5 font-num text-xs font-bold text-[#f7d66b]"></div>
+          <button id="btn-toggle-bgm" type="button" aria-label="Toggle background music" class="clash-btn clash-btn-stone px-3 font-num text-xs">BGM ON</button>
           <button id="btn-toggle-sfx" type="button" aria-label="Toggle sound effects" class="clash-btn clash-btn-stone px-3 font-num text-xs">SFX ON</button>
           <button id="btn-open-settings" type="button" aria-label="Save and Settings" class="clash-btn clash-btn-stone px-3 font-num text-xs">SAVE</button>
         </div>
@@ -177,9 +192,10 @@
           </div>
           <div id="raid-rune-tablet"></div>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
           <button id="btn-speed" type="button" aria-label="Cycle battle playback speed" class="clash-btn clash-btn-gold px-3.5 font-num text-xs">SPEED 1x</button>
           <button id="btn-play-pause" type="button" class="clash-btn clash-btn-stone px-3.5 font-num text-xs">PAUSE</button>
+          <button id="btn-raid-bgm" type="button" aria-label="Toggle battle music" class="clash-btn clash-btn-stone px-3 font-num text-xs">BGM ON</button>
           <button id="btn-raid-sfx" type="button" aria-label="Toggle battle sound effects" class="clash-btn clash-btn-stone px-3 font-num text-xs">SFX ON</button>
         </div>
       </div>
@@ -260,6 +276,8 @@
     </div>
   </div>
 
-  <script type="module" src="./dist/main.js?v=10"></script>
+  <div id="tutorial-layer" class="undertale-layer hidden"></div>
+
+  <script type="module" src="./dist/main.js?v=11"></script>
 </body>
 </html>

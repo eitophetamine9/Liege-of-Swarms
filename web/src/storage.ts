@@ -1,6 +1,14 @@
 import type { UnitLevelsPayload, VillageStatePayload } from "./wasm.js";
 
 const STORAGE_KEY = "liege_of_swarms_save_v3";
+const CAMPAIGN_STAGE_COUNT = 12;
+
+export interface VillageSaveEnvelope {
+  format: "liege-of-swarms-save";
+  schema_version: 1;
+  exported_at: string;
+  village: VillageStatePayload;
+}
 
 const DEFAULT_UNIT_LEVELS: UnitLevelsPayload = {
   heretics: 1,
@@ -47,16 +55,26 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
   ) {
     return null;
   }
-  const normalizedBuildings = (v.buildings as Array<Record<string, unknown>>).map((b) => ({
-    ...b,
-    orb_mode: typeof b.orb_mode === "string" ? b.orb_mode : "SingleRamping",
-  }));
+  const normalizedBuildings: Array<Record<string, unknown>> = [];
+  for (const item of v.buildings as unknown[]) {
+    if (typeof item !== "object" || item === null) {
+      return null;
+    }
+    const b = item as Record<string, unknown>;
+    normalizedBuildings.push({
+      ...b,
+      orb_mode: typeof b.orb_mode === "string" ? b.orb_mode : "SingleRamping",
+    });
+  }
   const traps = Array.isArray(v.traps) ? v.traps : [];
   const rawStars = Array.isArray(v.campaign_stars) ? (v.campaign_stars as unknown[]) : [];
-  const campaignStars = [0, 1, 2, 3, 4, 5, 6].map((idx) => {
+  const campaignStars: number[] = [];
+  for (let idx = 0; idx < CAMPAIGN_STAGE_COUNT; idx += 1) {
     const val = rawStars[idx];
-    return typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(3, Math.floor(val))) : 0;
-  });
+    campaignStars.push(
+      typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(3, Math.floor(val))) : 0
+    );
+  }
   return {
     core_level: v.core_level,
     builder_count: v.builder_count,
@@ -121,4 +139,53 @@ export function importVillageBase64(encoded: string): VillageStatePayload {
     throw new Error("Invalid village save payload");
   }
   return normalized;
+}
+
+export function exportVillageJsonString(village: VillageStatePayload): string {
+  const envelope: VillageSaveEnvelope = {
+    format: "liege-of-swarms-save",
+    schema_version: 1,
+    exported_at: new Date().toISOString(),
+    village,
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function buildSaveFilename(village: VillageStatePayload, now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  const coreLv = Math.max(1, Math.floor(village.core_level));
+  return `liege-of-swarms-save-core${coreLv}-${year}${month}${day}.json`;
+}
+
+export function importVillageJsonOrBase64(text: string): VillageStatePayload {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    throw new Error("Save input is empty");
+  }
+  if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith('"')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new Error("Invalid JSON save file");
+    }
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      if (record.format === "liege-of-swarms-save" && record.village !== undefined) {
+        const fromEnvelope = normalizeVillage(record.village);
+        if (fromEnvelope) {
+          return fromEnvelope;
+        }
+        throw new Error("Invalid village payload inside JSON save envelope");
+      }
+      const fromRaw = normalizeVillage(record);
+      if (fromRaw) {
+        return fromRaw;
+      }
+    }
+    throw new Error("JSON does not contain a valid Liege of Swarms village");
+  }
+  return importVillageBase64(trimmed);
 }

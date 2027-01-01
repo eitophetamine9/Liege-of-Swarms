@@ -39,6 +39,7 @@ pub struct CoreCatalog {
     pub defenses: Vec<DefenseDef>
     pub traps: Vec<TrapDef>
     pub offense_buildings: Vec<OffenseBuildingDef>
+    pub storage_buildings: Vec<StorageBuildingDef>
     pub units: Vec<UnitDef>
     pub totems: Vec<TotemDef>
     pub transcendents: Vec<TranscendentDef>
@@ -77,6 +78,8 @@ pub struct BuildBuildingRequest {
 pub struct VillageLimitsReport {
     pub army_capacity: u32
     pub totem_capacity: u8
+    pub max_gold: u64
+    pub max_elixir: u64
     pub unlocked_units: Vec<UnitKind>
     pub unlocked_totems: Vec<TotemKind>
     pub unlocked_transcendents: Vec<TranscendentKind>
@@ -178,6 +181,8 @@ priv fn defense_from_code(code: u32) -> Option<DefenseKind> {
         4 => .Some(.MythicalThorns)
         5 => .Some(.MysticalElvesWatchtower)
         6 => .Some(.WrathfulOrb)
+        7 => .Some(.BrimstoneBrazier)
+        8 => .Some(.FrostObelisk)
         _ => .None
     }
 }
@@ -229,7 +234,9 @@ pub fn build_catalog() -> CoreCatalog {
         defense_def(.AntiAirArtillery, 1, .SingleRamping),
         defense_def(.MythicalThorns, 1, .SingleRamping),
         defense_def(.MysticalElvesWatchtower, 1, .SingleRamping),
-        defense_def(.WrathfulOrb, 1, .SingleRamping)
+        defense_def(.WrathfulOrb, 1, .SingleRamping),
+        defense_def(.BrimstoneBrazier, 1, .SingleRamping),
+        defense_def(.FrostObelisk, 1, .SingleRamping)
     ]
     let traps: Vec<TrapDef> = [
         trap_def(.Landmines, 1),
@@ -243,6 +250,10 @@ pub fn build_catalog() -> CoreCatalog {
         offense_building_def(.TranscendentShrine, 1),
         offense_building_def(.TotemForge, 1),
         offense_building_def(.AwakeningChamber, 1)
+    ]
+    let storage_buildings: Vec<StorageBuildingDef> = [
+        storage_building_def(.TokenVault, 1),
+        storage_building_def(.EssenceVessel, 1)
     ]
     let units: Vec<UnitDef> = [
         unit_def(.Heretics, 1),
@@ -272,8 +283,10 @@ pub fn build_catalog() -> CoreCatalog {
         make_building_rule(.Defense { kind: .Ballista }),
         make_building_rule(.Defense { kind: .SharpshooterTower }),
         make_building_rule(.Defense { kind: .RocketeersExperiment }),
+        make_building_rule(.Defense { kind: .BrimstoneBrazier }),
         make_building_rule(.Defense { kind: .AntiAirArtillery }),
         make_building_rule(.Defense { kind: .MythicalThorns }),
+        make_building_rule(.Defense { kind: .FrostObelisk }),
         make_building_rule(.Defense { kind: .MysticalElvesWatchtower }),
         make_building_rule(.Defense { kind: .WrathfulOrb }),
         make_building_rule(.Offense { kind: .TrainingCenter }),
@@ -281,6 +294,8 @@ pub fn build_catalog() -> CoreCatalog {
         make_building_rule(.Offense { kind: .AwakeningChamber }),
         make_building_rule(.Offense { kind: .TotemForge }),
         make_building_rule(.Offense { kind: .TranscendentShrine }),
+        make_building_rule(.Storage { kind: .TokenVault }),
+        make_building_rule(.Storage { kind: .EssenceVessel }),
         make_building_rule(.Wall)
     ]
     let unit_unlocks: Vec<UnitUnlockSpec> = [
@@ -307,7 +322,7 @@ pub fn build_catalog() -> CoreCatalog {
         TranscendentUnlockSpec { kind: .CountRaatid, unlock_core: transcendent_unlock_core(.CountRaatid) }
     ]
     CoreCatalog {
-        version: 7,
+        version: CORE_VERSION,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -315,6 +330,7 @@ pub fn build_catalog() -> CoreCatalog {
         defenses,
         traps,
         offense_buildings,
+        storage_buildings,
         units,
         totems,
         transcendents,
@@ -375,6 +391,8 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
     VillageLimitsReport {
         army_capacity: total_army_capacity(village),
         totem_capacity: tier.max_totem_capacity,
+        max_gold: max_token_storage(village),
+        max_elixir: max_essence_storage(village),
         unlocked_units,
         unlocked_totems,
         unlocked_transcendents
@@ -428,7 +446,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    7
+    CORE_VERSION
 }
 
 @export("liege_max_core_level")

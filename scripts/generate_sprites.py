@@ -78,6 +78,15 @@ PALETTE = {
     "*": (216, 228, 244, 255),
     "~": (162, 180, 208, 255),
     "$": (188, 252, 255, 255),
+    "(": (28, 36, 56, 255),
+    ")": (48, 62, 92, 255),
+    "[": (74, 96, 136, 255),
+    "]": (118, 146, 188, 255),
+    "{": (52, 30, 14, 255),
+    "}": (38, 16, 58, 255),
+    "+": (10, 44, 68, 255),
+    "=": (68, 18, 16, 255),
+    "_": (166, 224, 240, 255),
 }
 
 TIERS = {
@@ -441,6 +450,23 @@ def draw_ember_sparks(grid: list[list[str]], pts: list[tuple[int, int]]) -> None
         set_px(grid, x, y, "!" if idx % 2 == 0 else "N")
         if idx % 3 == 0:
             set_px(grid, x, y + 1, "n")
+
+
+def draw_ember_cluster(grid: list[list[str]], x: int, y: int, hot: str = "!", mid: str = "N", base: str = "n") -> None:
+    set_px(grid, x, y, hot)
+    set_px(grid, x, y + 1, mid)
+    set_px(grid, x - 1, y + 1, base)
+    set_px(grid, x + 1, y + 1, base)
+
+
+def draw_rune_spark(grid: list[list[str]], x: int, y: int, core: str = "^", glow: str = "$", edge: str = "c") -> None:
+    set_px(grid, x, y, core)
+    set_px(grid, x - 1, y, glow)
+    set_px(grid, x + 1, y, glow)
+    set_px(grid, x, y - 1, glow)
+    set_px(grid, x, y + 1, glow)
+    set_px(grid, x, y - 2, edge)
+    set_px(grid, x, y + 2, edge)
 
 
 def decorate_base_platform(grid: list[list[str]], lv: int, cx: int, base_cy: int, rx: int, ry: int, height: int) -> None:
@@ -1701,6 +1727,744 @@ def make_meadow_rock() -> list[list[str]]:
     return g
 
 
+def make_token_vault(lv: int = 1) -> list[list[str]]:
+    g = blank(64, 64)
+    t = TIERS[lv]
+    st_top, st_left, st_right, st_mortar = t["stone"]
+    wd_hi, wd_mid, wd_lo, wd_dk = t["wood"]
+    tr_hi, tr_mid, tr_lo = t["trim"]
+    mt_sp, mt_hi, mt_mid, mt_lo = t["metal"]
+    gl_hi, gl_mid, gl_lo, gl_sp = t["glow"]
+
+    fill_diamond(g, 32, 52, 24, 11, "h")
+    if lv == 7:
+        stroke_diamond(g, 32, 51, 23, 11, "$")
+
+    base_h = 7 + (lv >= 4) + (lv >= 6)
+    iso_prism(g, 32, 49, 21, 10, base_h, st_top, st_left, st_right, "k")
+    decorate_base_platform(g, lv, 32, 49, 21, 10, base_h)
+
+    body_base = 49 - base_h + 1
+    body_h = 13 + (lv >= 3) + (lv >= 5) + (lv >= 7)
+    body_rx = 16 + (lv >= 4)
+    body_ry = 8
+    wall_top = wd_hi if lv == 1 else st_top
+    wall_l = wd_mid if lv == 1 else st_left
+    wall_r = wd_lo if lv == 1 else st_right
+    iso_prism(g, 32, body_base, body_rx, body_ry, body_h, wall_top, wall_l, wall_r, "k")
+
+    if lv <= 2:
+        add_iso_bricks(g, 32, body_base, body_rx, body_ry, body_h, wd_dk if lv == 1 else st_mortar)
+    elif lv in (3, 4):
+        add_iso_bricks(g, 32, body_base, body_rx, body_ry, body_h, st_mortar)
+    elif lv == 5:
+        add_iso_veins(g, 32, body_base, body_rx, body_ry, body_h, "A", "Z")
+    elif lv == 6:
+        add_iso_veins(g, 32, body_base, body_rx, body_ry, body_h, "n", "!")
+    elif lv == 7:
+        add_iso_veins(g, 32, body_base, body_rx, body_ry, body_h, "C", "$")
+
+    strap_hi = "I" if lv == 1 else ("J" if lv == 2 else ("B" if lv == 3 else ("O" if lv in (4, 7) else ("J" if lv == 5 else "!"))))
+    strap_mid = "i" if lv == 1 else ("I" if lv == 2 else ("H" if lv == 3 else ("Y" if lv in (4, 7) else ("A" if lv == 5 else "N"))))
+    strap_lo = "j" if lv <= 2 else ("F" if lv == 3 else ("y" if lv in (4, 7) else ("a" if lv == 5 else "n")))
+
+    add_corner_brackets(g, 32, body_base, body_rx, body_ry, body_h, strap_hi, strap_mid)
+    add_iso_band(g, 32, body_base - body_h + 2, body_rx, body_ry, strap_hi, strap_mid)
+    add_iso_band(g, 32, body_base - body_h // 2, body_rx, body_ry, strap_mid, strap_lo)
+    if lv >= 4:
+        add_iso_band(g, 32, body_base - 2, body_rx, body_ry, strap_hi, strap_mid)
+
+    for ox in (-8, 8):
+        edge_drop = int(round((1.0 - abs(ox) / max(1, body_rx)) * body_ry))
+        y_top = body_base - body_h + edge_drop + 1
+        y_bot = body_base + edge_drop - 1
+        draw_line(g, 32 + ox, y_top, 32 + ox, y_bot, strap_hi if ox < 0 else strap_mid, 1)
+        draw_line(g, 32 + ox + (1 if ox < 0 else -1), y_top, 32 + ox + (1 if ox < 0 else -1), y_bot, "{", 1)
+
+    top_cy = body_base - body_h
+    fill_diamond(g, 32, top_cy, body_rx - 2, body_ry - 1, "{")
+    fill_diamond(g, 32, top_cy, body_rx - 3, body_ry - 2, "o")
+
+    mound_h = 5 + lv
+    mound_rx = body_rx - 4
+    mound_pts_l = [(32, top_cy - mound_h), (32 - mound_rx, top_cy), (32, top_cy + body_ry - 3)]
+    mound_pts_r = [(32, top_cy - mound_h), (32 + mound_rx, top_cy), (32, top_cy + body_ry - 3)]
+    fill_poly(g, mound_pts_l, "Y")
+    fill_poly(g, mound_pts_r, "y")
+    fill_poly(g, [(32, top_cy - mound_h + 1), (32 - mound_rx + 3, top_cy - 1), (32, top_cy + 1)], "O")
+    fill_poly(g, [(32, top_cy - mound_h + 2), (32 + mound_rx - 3, top_cy), (32, top_cy + body_ry - 4)], "o")
+    stroke_poly(g, [(32, top_cy - mound_h), (32 + mound_rx, top_cy), (32, top_cy + body_ry - 3), (32 - mound_rx, top_cy)], "{")
+
+    coin_steps = [
+        (-7, 1, "O", "Y"),
+        (-4, -1, "O", "Y"),
+        (-2, 2, "Y", "y"),
+        (3, 1, "Y", "o"),
+        (6, 0, "y", "o"),
+        (0, -2, "O", "Y"),
+    ]
+    for idx, (ox, oy, c_hi, c_lo) in enumerate(coin_steps):
+        if lv == 1 and idx >= 4:
+            continue
+        cx_c = 32 + ox
+        cy_c = top_cy + oy - (lv // 3)
+        fill_rect(g, cx_c - 1, cy_c, 3, 2, c_lo)
+        fill_rect(g, cx_c - 1, cy_c, 2, 1, c_hi)
+
+    if lv >= 2:
+        iso_prism(g, 25, top_cy + 1, 3, 2, 3, "O", "Y", "y", "{")
+        iso_prism(g, 39, top_cy + 1, 3, 2, 3, "Y", "y", "o", "{")
+    if lv >= 4:
+        iso_prism(g, 32, top_cy - 2, 4, 2, 4, "O", "Y", "y", "{")
+        set_px(g, 30, top_cy - 5, "^")
+        set_px(g, 31, top_cy - 5, "O")
+
+    if lv >= 3:
+        arch_top = top_cy - mound_h - 2
+        draw_line(g, 32 - body_rx + 2, top_cy, 32 - 6, arch_top, "k", 2)
+        draw_line(g, 32 - 6, arch_top, 32 + 6, arch_top, "k", 2)
+        draw_line(g, 32 + 6, arch_top, 32 + body_rx - 2, top_cy, "k", 2)
+        draw_line(g, 32 - body_rx + 3, top_cy, 32 - 6, arch_top + 1, strap_hi, 1)
+        draw_line(g, 32 - 6, arch_top + 1, 32 + 6, arch_top + 1, strap_hi, 1)
+        draw_line(g, 32 + 6, arch_top + 1, 32 + body_rx - 3, top_cy, strap_mid, 1)
+
+    if lv >= 4:
+        for ox in (-body_rx, body_rx):
+            px = 32 + ox
+            py = body_base - 1
+            iso_prism(g, px, py, 3, 2, body_h + 2, strap_hi, wall_l, wall_r, "k")
+            cap_y = py - body_h - 2
+            if lv == 4:
+                fill_rect(g, px - 1, cap_y - 2, 3, 3, "R")
+                set_px(g, px - 1, cap_y - 2, "O")
+            elif lv == 5:
+                draw_crystal(g, px, cap_y - 3, 2, 4, 2, "A", "a", "z", "Z")
+            elif lv == 6:
+                fill_rect(g, px - 2, cap_y - 1, 4, 2, "&")
+                draw_ember_cluster(g, px, cap_y - 4, "!", "N", "n")
+            elif lv == 7:
+                draw_crystal(g, px, cap_y - 3, 2, 4, 2, "$", "C", "c", "^")
+
+    lock_y = body_base + body_ry - (body_h // 2) - 3
+    fill_rect(g, 29, lock_y - 1, 7, 7, "k")
+    fill_rect(g, 30, lock_y, 5, 5, strap_mid)
+    fill_rect(g, 30, lock_y, 3, 4, strap_hi)
+    if lv <= 2:
+        fill_rect(g, 32, lock_y + 1, 1, 3, "k")
+    elif lv == 3:
+        fill_rect(g, 31, lock_y + 1, 3, 3, "Y")
+        set_px(g, 32, lock_y + 2, "{")
+    elif lv == 4:
+        fill_rect(g, 31, lock_y + 1, 3, 3, "R")
+        set_px(g, 31, lock_y + 1, "O")
+    elif lv == 5:
+        fill_rect(g, 31, lock_y + 1, 3, 3, "A")
+        set_px(g, 31, lock_y + 1, "Z")
+    elif lv == 6:
+        fill_rect(g, 31, lock_y + 1, 3, 3, "N")
+        set_px(g, 32, lock_y + 2, "!")
+    elif lv == 7:
+        fill_rect(g, 31, lock_y + 1, 3, 3, "$")
+        set_px(g, 32, lock_y + 2, "^")
+
+    if lv == 6:
+        draw_ember_cluster(g, 22, 10, "!", "N", "n")
+        draw_ember_cluster(g, 42, 10, "!", "N", "n")
+    if lv == 7:
+        lid_y = max(10, top_cy - mound_h - 4)
+        fill_diamond(g, 32, lid_y, 12, 4, "y")
+        fill_diamond(g, 32, lid_y, 9, 3, "Y")
+        fill_diamond(g, 32, lid_y, 5, 2, "$")
+        stroke_diamond(g, 32, lid_y, 12, 4, "{")
+        draw_crown_ornament(g, 32, max(4, lid_y - 6))
+        for mx, my in [(9, 13), (55, 13), (8, 30), (56, 30)]:
+            draw_mote(g, mx, my, "$", "^")
+    return g
+
+
+def make_essence_vessel(lv: int = 1) -> list[list[str]]:
+    g = blank(64, 64)
+    t = TIERS[lv]
+    st_top, st_left, st_right, st_mortar = t["stone"]
+    wd_hi, wd_mid, wd_lo, wd_dk = t["wood"]
+    tr_hi, tr_mid, tr_lo = t["trim"]
+    mt_sp, mt_hi, mt_mid, mt_lo = t["metal"]
+
+    fill_diamond(g, 32, 52, 24, 11, "h")
+    if lv == 7:
+        stroke_diamond(g, 32, 51, 23, 11, "$")
+
+    base_h = 7 + (lv >= 4) + (lv >= 6)
+    iso_prism(g, 32, 49, 21, 10, base_h, st_top, st_left, st_right, "k")
+    decorate_base_platform(g, lv, 32, 49, 21, 10, base_h)
+
+    ped_y = 49 - base_h + 1
+    ped_rx = 14 + (lv >= 4)
+    iso_prism(g, 32, ped_y, ped_rx, 7, 5, tr_hi if lv >= 4 else st_top, st_left, st_right, "k")
+    if lv >= 2:
+        add_iso_band(g, 32, ped_y - 2, ped_rx, 7, tr_hi, tr_mid)
+
+    basin_y = ped_y - 5
+    fill_diamond(g, 32, basin_y, 11, 5, "}")
+    fill_diamond(g, 32, basin_y, 9, 4, "z")
+    fill_diamond(g, 32, basin_y, 6, 3, "a")
+
+    vc_y = basin_y - 10 - (lv >= 4) - (lv >= 6)
+    rx = 9 + (lv >= 2) + (lv >= 4) + (lv >= 6)
+    ry = 8 + (lv >= 3) + (lv >= 5) + (lv >= 7)
+
+    outer_pts = [
+        (32 - rx // 2, vc_y - ry),
+        (32 + rx // 2, vc_y - ry),
+        (32 + rx, vc_y - ry // 3),
+        (32 + rx, vc_y + ry // 3),
+        (32 + rx // 2, vc_y + ry),
+        (32 - rx // 2, vc_y + ry),
+        (32 - rx, vc_y + ry // 3),
+        (32 - rx, vc_y - ry // 3),
+    ]
+    fill_poly(g, outer_pts, "}")
+
+    irx = rx - 1
+    iry = ry - 1
+    glass_l = [
+        (32 - irx // 2, vc_y - iry),
+        (32, vc_y - iry),
+        (32, vc_y + iry),
+        (32 - irx // 2, vc_y + iry),
+        (32 - irx, vc_y + iry // 3),
+        (32 - irx, vc_y - iry // 3),
+    ]
+    glass_r = [
+        (32, vc_y - iry),
+        (32 + irx // 2, vc_y - iry),
+        (32 + irx, vc_y - iry // 3),
+        (32 + irx, vc_y + iry // 3),
+        (32 + irx // 2, vc_y + iry),
+        (32, vc_y + iry),
+    ]
+    fill_poly(g, glass_l, "_")
+    fill_poly(g, glass_r, "I")
+
+    fill_top = vc_y - iry + max(2, 6 - lv)
+    liq_l = [
+        (32 - irx, max(fill_top, vc_y - iry // 3)),
+        (32, fill_top),
+        (32, vc_y + iry),
+        (32 - irx // 2, vc_y + iry),
+        (32 - irx, vc_y + iry // 3),
+    ]
+    liq_r = [
+        (32, fill_top),
+        (32 + irx, max(fill_top, vc_y - iry // 3)),
+        (32 + irx, vc_y + iry // 3),
+        (32 + irx // 2, vc_y + iry),
+        (32, vc_y + iry),
+    ]
+    fill_poly(g, liq_l, "A")
+    fill_poly(g, liq_r, "z")
+    fill_poly(g, [(32 - irx // 2, fill_top + 2), (32 + irx // 3, fill_top + 2), (32 + irx // 3, vc_y + iry - 2), (32 - irx // 2, vc_y + iry - 2)], "a")
+    fill_poly(g, [(32 - irx + 2, fill_top + 2), (32 - 1, fill_top + 2), (32 - 1, vc_y + iry - 3), (32 - irx + 2, vc_y + iry - 3)], "A")
+
+    men_rx = max(4, irx - 2)
+    fill_diamond(g, 32, fill_top, men_rx, 2, "Z")
+    fill_diamond(g, 32 - 2, fill_top, max(2, men_rx // 2), 1, "^")
+
+    draw_line(g, 32 - irx + 2, vc_y - iry // 2, 32 - irx + 2, vc_y + iry // 3, "^", 1)
+    draw_line(g, 32 - irx + 3, vc_y - iry // 2 + 1, 32 - irx + 3, vc_y + iry // 4, "_", 1)
+    if lv >= 3:
+        fill_rect(g, 34, vc_y + 1, 2, 2, "Z")
+    if lv >= 5:
+        fill_rect(g, 29, vc_y + 3, 2, 2, "Z")
+        fill_rect(g, 35, vc_y - 2, 2, 2, "^")
+
+    stroke_poly(g, outer_pts, "}")
+
+    ring_hi = "W" if lv == 1 else ("J" if lv == 2 else ("B" if lv == 3 else ("O" if lv in (4, 7) else ("J" if lv == 5 else "!"))))
+    ring_mid = "w" if lv == 1 else ("I" if lv == 2 else ("H" if lv == 3 else ("Y" if lv in (4, 7) else ("I" if lv == 5 else "N"))))
+    ring_lo = "u" if lv == 1 else ("i" if lv == 2 else ("F" if lv == 3 else ("y" if lv in (4, 7) else ("7" if lv == 5 else "&"))))
+
+    draw_line(g, 32 - rx - 1, basin_y - 1, 32 - rx - 1, vc_y - 2, "k", 2)
+    draw_line(g, 32 - rx - 1, basin_y - 2, 32 - rx - 1, vc_y - 2, ring_hi, 1)
+    draw_line(g, 32 + rx + 1, basin_y - 1, 32 + rx + 1, vc_y - 2, "k", 2)
+    draw_line(g, 32 + rx + 1, basin_y - 2, 32 + rx + 1, vc_y - 2, ring_mid, 1)
+
+    if lv >= 2:
+        draw_line(g, 32 - rx, vc_y + 1, 32, vc_y + 4, ring_hi, 1)
+        draw_line(g, 32, vc_y + 4, 32 + rx, vc_y + 1, ring_mid, 1)
+        draw_line(g, 32 - rx, vc_y + 2, 32, vc_y + 5, "}", 1)
+        draw_line(g, 32, vc_y + 5, 32 + rx, vc_y + 2, "}", 1)
+    if lv >= 3:
+        draw_line(g, 32 - rx, vc_y - 3, 32, vc_y, ring_hi, 1)
+        draw_line(g, 32, vc_y, 32 + rx, vc_y - 3, ring_mid, 1)
+    if lv >= 4:
+        draw_line(g, 32, vc_y - ry, 32, vc_y + ry, ring_hi, 1)
+        draw_line(g, 33, vc_y - ry + 1, 33, vc_y + ry - 1, ring_lo, 1)
+
+    cap_y = vc_y - ry
+    cap_rx = 5 + (lv >= 4)
+    iso_prism(g, 32, cap_y + 1, cap_rx, 3, 3 + (lv >= 3), ring_hi, ring_mid, ring_lo, "k")
+    if lv == 1:
+        fill_rect(g, 30, cap_y - 4, 5, 2, "W")
+    elif lv == 2:
+        iso_prism(g, 32, cap_y - 2, 3, 2, 3, "J", "I", "i", "k")
+    elif lv == 3:
+        iso_pyramid(g, 32, cap_y - 2, 4, 2, 5, "B", "H", "Y", "k")
+    elif lv == 4:
+        iso_pyramid(g, 32, cap_y - 2, 5, 2, 6, "O", "Y", "^", "{")
+        fill_rect(g, 31, cap_y - 9, 3, 2, "Z")
+    elif lv == 5:
+        draw_crystal(g, 32, cap_y - 5, 3, 5, 3, "Z", "A", "a", "^")
+    elif lv == 6:
+        iso_pyramid(g, 32, cap_y - 2, 5, 2, 6, "@", "&", "!", "k")
+        draw_crystal(g, 32, cap_y - 8, 3, 4, 2, "Z", "A", "z", "!")
+    elif lv == 7:
+        draw_crystal(g, 32, max(8, cap_y - 5), 4, 6, 3, "$", "C", "c", "^")
+        draw_crown_ornament(g, 32, max(3, cap_y - 11))
+
+    if lv >= 4:
+        for ox in (-16, 16):
+            px = 32 + ox
+            py = ped_y + 2
+            iso_prism(g, px, py, 3, 2, 6 + (lv >= 6), ring_hi, st_left, st_right, "k")
+            if lv == 4:
+                fill_rect(g, px - 1, py - 8, 3, 3, "A")
+                set_px(g, px - 1, py - 8, "Z")
+            elif lv == 5:
+                draw_crystal(g, px, py - 9, 2, 4, 2, "Z", "A", "a", "^")
+            elif lv == 6:
+                iso_pyramid(g, px, py - 7, 3, 2, 5, "@", "&", "!", "k")
+            elif lv == 7:
+                draw_crystal(g, px, py - 10, 2, 5, 2, "$", "C", "c", "^")
+
+    if lv == 6:
+        draw_ember_cluster(g, 14, 14, "!", "N", "n")
+        draw_ember_cluster(g, 50, 14, "!", "N", "n")
+    if lv == 7:
+        for mx, my in [(10, 14), (54, 14), (12, 30), (52, 30)]:
+            draw_mote(g, mx, my, "Z" if my > 20 else "$", "^")
+    return g
+
+
+def make_brimstone_brazier(lv: int = 1) -> list[list[str]]:
+    g = blank(64, 64)
+    t = TIERS[lv]
+    st_top, st_left, st_right, st_mortar = t["stone"]
+    tr_hi, tr_mid, tr_lo = t["trim"]
+    mt_sp, mt_hi, mt_mid, mt_lo = t["metal"]
+
+    fill_diamond(g, 32, 52, 24, 11, "h")
+    if lv == 6:
+        stroke_diamond(g, 32, 51, 22, 10, "n")
+    elif lv == 7:
+        stroke_diamond(g, 32, 51, 23, 11, "!")
+
+    base_h = 6 + (lv >= 3) + (lv >= 5)
+    iso_prism(g, 32, 49, 21, 10, base_h, st_top, st_left, st_right, "k")
+    decorate_base_platform(g, lv, 32, 49, 21, 10, base_h)
+
+    plinth_y = 49 - base_h
+    fill_diamond(g, 32, plinth_y, 13, 6, "v")
+    fill_diamond(g, 32, plinth_y, 9, 4, "n")
+    fill_diamond(g, 32, plinth_y, 5, 2, "N" if lv < 4 else "!")
+
+    leg_hi = "I" if lv <= 2 else ("B" if lv == 3 else ("O" if lv in (4, 7) else ("7" if lv == 5 else "@")))
+    leg_mid = "i" if lv <= 2 else ("H" if lv == 3 else ("Y" if lv in (4, 7) else ("8" if lv == 5 else "%")))
+    leg_lo = "j" if lv <= 2 else ("F" if lv == 3 else ("y" if lv in (4, 7) else ("9" if lv == 5 else "&")))
+    for lx, ly in [(17, plinth_y + 1), (47, plinth_y + 1), (32, plinth_y + 7)]:
+        iso_prism(g, lx, ly, 4, 2, 6, leg_hi, leg_mid, leg_lo, "k")
+
+    bowl_base = plinth_y - 1
+    bowl_h = 9 + (lv >= 3) + (lv >= 5)
+    bowl_rx = 16 + (lv >= 4)
+    bowl_ry = 8
+    belly_top = "i" if lv <= 2 else ("H" if lv == 3 else ("5" if lv == 4 else ("8" if lv == 5 else ("%" if lv == 6 else "*"))))
+    belly_l = "i" if lv <= 2 else ("H" if lv == 3 else ("5" if lv == 4 else ("7" if lv == 5 else ("@" if lv == 6 else "*"))))
+    belly_r = "j" if lv <= 2 else ("F" if lv == 3 else ("6" if lv == 4 else ("9" if lv == 5 else ("&" if lv == 6 else "~"))))
+
+    iso_prism(g, 32, bowl_base + 2, bowl_rx - 3, bowl_ry - 2, 4, belly_top, belly_l, belly_r, "k")
+    iso_prism(g, 32, bowl_base - 1, bowl_rx, bowl_ry, bowl_h - 3, leg_hi, belly_l, belly_r, "k")
+
+    rim_y = bowl_base - bowl_h + 2
+    iso_prism(g, 32, rim_y + 2, bowl_rx + 1, bowl_ry + 1, 2, leg_hi, leg_mid, leg_lo, "k")
+
+    for vx in (-10, -5, 5, 10):
+        edge_drop = int(round((1.0 - abs(vx) / max(1, bowl_rx)) * bowl_ry))
+        vy = bowl_base - 2 + edge_drop
+        fill_rect(g, 32 + vx - 1, vy - 3, 3, 4, "=")
+        fill_rect(g, 32 + vx, vy - 2, 1, 3, "N" if lv < 4 else "!")
+        set_px(g, 32 + vx, vy, "n")
+
+    if lv >= 4:
+        draw_line(g, 32, bowl_base + bowl_ry - 4, 32, plinth_y + 7, "n", 2)
+        draw_line(g, 32, bowl_base + bowl_ry - 3, 32, plinth_y + 6, "!" if lv >= 6 else "N", 1)
+    if lv >= 5:
+        for rx_o in (-13, 13):
+            draw_line(g, 32 + rx_o, rim_y + 1, 32 + rx_o, bowl_base + 1, "k", 3)
+            draw_line(g, 32 + rx_o, rim_y + 1, 32 + rx_o, bowl_base + 1, leg_hi if rx_o < 0 else leg_mid, 1)
+    if lv >= 4:
+        for hx in (-bowl_rx, bowl_rx):
+            iso_pyramid(g, 32 + hx, rim_y + 1, 3, 2, 5 + (lv >= 6), leg_hi, leg_lo, "!" if lv >= 6 else "O", "k")
+
+    fill_diamond(g, 32, rim_y, bowl_rx - 2, bowl_ry - 1, "=")
+    fill_diamond(g, 32, rim_y, bowl_rx - 3, bowl_ry - 2, "r")
+    fill_diamond(g, 32, rim_y, bowl_rx - 5, bowl_ry - 3, "n")
+    fill_diamond(g, 32, rim_y, bowl_rx - 8, bowl_ry - 4, "N")
+
+    flame_h = 10 + lv * 2 - (lv == 7)
+    fw = 9 + (lv >= 3) + (lv >= 5) + (lv >= 7)
+    tip_y = max(7, rim_y - flame_h)
+
+    outer_flame = [
+        (32 - fw, rim_y),
+        (32 - fw + 2, rim_y - flame_h // 2),
+        (32 - fw // 2, rim_y - flame_h + 4),
+        (32 - 3, rim_y - flame_h // 2 - 2),
+        (32 + 1, tip_y),
+        (32 + 5, rim_y - flame_h // 2 - 1),
+        (32 + fw - 2, rim_y - flame_h + 5),
+        (32 + fw, rim_y),
+        (32, rim_y + 4),
+    ]
+    fill_poly(g, outer_flame, "R")
+    stroke_poly(g, outer_flame, "=")
+
+    mid_flame = [
+        (32 - fw + 2, rim_y),
+        (32 - fw // 2 + 1, rim_y - flame_h + 6),
+        (32 - 2, rim_y - flame_h // 2),
+        (32 + 1, tip_y + 3),
+        (32 + 4, rim_y - flame_h // 2 + 1),
+        (32 + fw - 3, rim_y - flame_h + 7),
+        (32 + fw - 2, rim_y),
+        (32, rim_y + 3),
+    ]
+    fill_poly(g, mid_flame, "n")
+
+    hot_flame = [
+        (32 - fw + 4, rim_y),
+        (32 - 3, rim_y - flame_h // 2 - 1),
+        (32 + 1, tip_y + 6),
+        (32 + 5, rim_y - flame_h // 2 + 2),
+        (32 + fw - 4, rim_y),
+        (32, rim_y + 2),
+    ]
+    fill_poly(g, hot_flame, "N")
+
+    core_flame = [
+        (32 - 4, rim_y),
+        (32, max(tip_y + 9, rim_y - flame_h // 2)),
+        (32 + 4, rim_y),
+        (32, rim_y + 2),
+    ]
+    fill_poly(g, core_flame, "!")
+    if lv >= 5:
+        solar_core = [
+            (32, rim_y - 6 - (lv == 7)),
+            (30, rim_y - 2),
+            (32, rim_y + 1),
+            (34, rim_y - 2),
+        ]
+        fill_poly(g, solar_core, "^" if lv == 7 else "!")
+    if lv == 5:
+        fill_rect(g, 21, plinth_y + 4, 2, 2, "A")
+        fill_rect(g, 41, plinth_y + 4, 2, 2, "A")
+
+    if lv >= 3:
+        draw_ember_cluster(g, 19, max(6, tip_y + 3), "!", "N", "n")
+        draw_ember_cluster(g, 45, max(5, tip_y + 2), "!", "N", "n")
+    if lv >= 6:
+        draw_ember_cluster(g, 13, 18, "!", "N", "R")
+        draw_ember_cluster(g, 51, 18, "!", "N", "R")
+    if lv == 7:
+        draw_crown_ornament(g, 32, max(2, tip_y - 4))
+        for mx, my in [(10, 13), (54, 13), (12, 27), (52, 27)]:
+            draw_mote(g, mx, my, "!", "^")
+    return g
+
+
+def make_frost_obelisk(lv: int = 1) -> list[list[str]]:
+    g = blank(64, 64)
+    t = TIERS[lv]
+    st_top, st_left, st_right, st_mortar = t["stone"]
+    tr_hi, tr_mid, tr_lo = t["trim"]
+
+    fill_diamond(g, 32, 52, 24, 11, "h")
+    if lv == 6:
+        stroke_diamond(g, 32, 51, 22, 10, "c")
+    elif lv == 7:
+        stroke_diamond(g, 32, 51, 23, 11, "$")
+
+    base_h = 7 + (lv >= 4) + (lv >= 6)
+    iso_prism(g, 32, 49, 20, 10, base_h, st_top, st_left, st_right, "k")
+    decorate_base_platform(g, lv, 32, 49, 20, 10, base_h)
+
+    pool_y = 49 - base_h
+    fill_diamond(g, 32, pool_y, 14, 7, "Q")
+    fill_diamond(g, 32, pool_y, 10, 5, "q")
+    fill_diamond(g, 32, pool_y, 6, 3, "c")
+    fill_diamond(g, 32, pool_y, 3, 1, "C" if lv < 5 else "$")
+    if lv >= 4:
+        stroke_diamond(g, 32, pool_y, 14, 7, tr_hi)
+
+    fill_rect(g, 31, 49 + 5 - base_h // 2, 3, 4, "+")
+    set_px(g, 32, 49 + 6 - base_h // 2, "$" if lv >= 5 else "C")
+    set_px(g, 32, 49 + 7 - base_h // 2, "c")
+
+    if lv >= 2:
+        pyl_h = 7 + lv
+        for ox in (-15, 15):
+            px = 32 + ox
+            py = 44
+            iso_prism(g, px, py, 3, 2, pyl_h, tr_hi, st_left, st_right, "k")
+            if lv >= 4:
+                draw_crystal(g, px, py - pyl_h - 3, 2, 4 + (lv >= 6), 2, "$", "C", "q", "^")
+                draw_line(g, px, py - pyl_h - 3, 32, 24, "C" if lv < 6 else "$", 1)
+
+    bot_y = pool_y - 3
+    top_y = max(6, 17 - lv)
+    mid_y = bot_y - (bot_y - top_y) // 3
+    ob_w = 6 + (lv >= 3) + (lv >= 5) + (lv >= 7)
+
+    draw_line(g, 32, pool_y, 32, bot_y + 1, "C", 2)
+    draw_line(g, 32, pool_y, 32, bot_y + 1, "^", 1)
+
+    left_face = [
+        (32, top_y),
+        (32 - ob_w + 2, top_y + 7),
+        (32 - ob_w, mid_y),
+        (32, bot_y),
+    ]
+    right_face = [
+        (32, top_y),
+        (32 + ob_w - 2, top_y + 7),
+        (32 + ob_w, mid_y),
+        (32, bot_y),
+    ]
+    fill_poly(g, left_face, "C")
+    fill_poly(g, right_face, "q")
+
+    hi_bevel = [
+        (32, top_y + 1),
+        (32 - ob_w + 3, top_y + 8),
+        (32 - ob_w + 2, mid_y - 1),
+        (32 - 1, bot_y - 2),
+        (32 - 1, top_y + 2),
+    ]
+    mid_bevel = [
+        (32 + 1, top_y + 2),
+        (32 + ob_w - 3, top_y + 8),
+        (32 + ob_w - 2, mid_y - 1),
+        (32 + 1, bot_y - 2),
+    ]
+    fill_poly(g, hi_bevel, "$")
+    fill_poly(g, mid_bevel, "c")
+    draw_line(g, 32 - ob_w + 3, top_y + 9, 32 - ob_w + 2, mid_y - 2, "^", 1)
+
+    outline_pts = [
+        (32, top_y),
+        (32 + ob_w - 2, top_y + 7),
+        (32 + ob_w, mid_y),
+        (32, bot_y),
+        (32 - ob_w, mid_y),
+        (32 - ob_w + 2, top_y + 7),
+    ]
+    stroke_poly(g, outline_pts, "+")
+    draw_line(g, 32, top_y + 1, 32, bot_y - 1, "^", 1)
+
+    if lv == 1:
+        draw_line(g, 32 - ob_w + 2, mid_y - 2, 32, mid_y + 1, "Q", 1)
+        draw_line(g, 32, mid_y + 1, 32 + ob_w - 2, mid_y - 2, "Q", 1)
+    elif lv == 2:
+        draw_line(g, 32 - ob_w + 1, mid_y - 1, 32, mid_y + 2, "J", 2)
+        draw_line(g, 32, mid_y + 2, 32 + ob_w - 1, mid_y - 1, "I", 2)
+    elif lv >= 3:
+        band_l = "B" if lv == 3 else ("O" if lv in (4, 7) else ("Z" if lv == 5 else "!"))
+        band_r = "H" if lv == 3 else ("Y" if lv in (4, 7) else ("A" if lv == 5 else "N"))
+        draw_line(g, 32 - ob_w + 1, mid_y - 2, 32, mid_y + 2, band_l, 2)
+        draw_line(g, 32, mid_y + 2, 32 + ob_w - 1, mid_y - 2, band_r, 2)
+    if lv >= 4:
+        draw_line(g, 32 - ob_w + 3, top_y + 10, 32, top_y + 12, "O" if lv != 5 else "Z", 1)
+        draw_line(g, 32, top_y + 12, 32 + ob_w - 3, top_y + 10, "Y" if lv != 5 else "A", 1)
+
+    if lv >= 5:
+        wing_c = "$" if lv != 6 else "@"
+        wing_r = "c" if lv != 6 else "&"
+        fill_poly(g, [(32 - ob_w, mid_y - 6), (32 - ob_w - 5, mid_y - 2), (32 - ob_w, mid_y + 2)], wing_c)
+        stroke_poly(g, [(32 - ob_w, mid_y - 6), (32 - ob_w - 5, mid_y - 2), (32 - ob_w, mid_y + 2)], "+")
+        fill_poly(g, [(32 + ob_w, mid_y - 6), (32 + ob_w + 5, mid_y - 2), (32 + ob_w, mid_y + 2)], wing_r)
+        stroke_poly(g, [(32 + ob_w, mid_y - 6), (32 + ob_w + 5, mid_y - 2), (32 + ob_w, mid_y + 2)], "+")
+
+    if lv >= 3:
+        draw_crystal(g, 10, 22, 2, 5, 3, "$", "C", "q", "^")
+        draw_crystal(g, 54, 22, 2, 5, 3, "$", "C", "q", "^")
+    if lv >= 5:
+        draw_crystal(g, 18, 12, 2, 4, 2, "$", "C", "q", "^")
+        draw_crystal(g, 46, 12, 2, 4, 2, "$", "C", "q", "^")
+    if lv == 7:
+        draw_crown_ornament(g, 32, max(2, top_y - 4))
+        for mx, my in [(8, 12), (56, 12), (9, 34), (55, 34), (24, 5), (40, 5)]:
+            draw_mote(g, mx, my, "$", "^")
+    return g
+
+
+def make_herald_portrait(expr: str = "idle") -> list[list[str]]:
+    g = blank(48, 48)
+
+    cloak_pts = [
+        (8, 45),
+        (6, 39),
+        (10, 32),
+        (14, 30),
+        (34, 30),
+        (38, 32),
+        (42, 39),
+        (40, 45),
+    ]
+    fill_poly(g, cloak_pts, ")")
+    fill_poly(g, [(8, 45), (6, 39), (10, 32), (16, 31), (17, 45)], "[")
+    fill_poly(g, [(32, 31), (38, 32), (42, 39), (40, 45), (31, 45)], "(")
+    stroke_poly(g, cloak_pts, "(")
+    draw_line(g, 7, 39, 10, 32, "]", 1)
+    draw_line(g, 10, 32, 14, 30, "]", 1)
+
+    hood_pts = [
+        (24, 4),
+        (16, 8),
+        (11, 15),
+        (10, 25),
+        (13, 33),
+        (35, 33),
+        (38, 25),
+        (37, 15),
+        (32, 8),
+    ]
+    fill_poly(g, hood_pts, ")")
+    fill_poly(g, [(24, 4), (16, 8), (11, 15), (10, 25), (13, 33), (22, 33), (22, 6)], "[")
+    fill_poly(g, [(28, 7), (32, 8), (37, 15), (38, 25), (35, 33), (30, 33)], "(")
+    stroke_poly(g, hood_pts, "(")
+    draw_line(g, 23, 4, 16, 8, "]", 1)
+    draw_line(g, 16, 8, 11, 15, "]", 1)
+    draw_line(g, 11, 15, 10, 24, "]", 1)
+    draw_line(g, 25, 4, 32, 8, "[", 1)
+    draw_line(g, 32, 8, 37, 15, "[", 1)
+
+    trim_pts = [
+        (24, 9),
+        (16, 13),
+        (14, 21),
+        (15, 30),
+        (24, 33),
+        (33, 30),
+        (34, 21),
+        (32, 13),
+    ]
+    stroke_poly(g, trim_pts, "y")
+    draw_line(g, 24, 9, 16, 13, "O", 1)
+    draw_line(g, 16, 13, 14, 21, "Y", 1)
+    draw_line(g, 14, 21, 15, 30, "Y", 1)
+    draw_line(g, 24, 9, 32, 13, "Y", 1)
+    draw_line(g, 32, 13, 34, 21, "y", 1)
+    draw_line(g, 34, 21, 33, 30, "o", 1)
+
+    face_pts = [
+        (24, 11),
+        (17, 14),
+        (15, 21),
+        (17, 29),
+        (24, 32),
+        (31, 29),
+        (33, 21),
+        (31, 14),
+    ]
+    fill_poly(g, face_pts, "k")
+    fill_poly(g, [(24, 13), (18, 16), (17, 22), (19, 28), (24, 30), (29, 28), (31, 22), (30, 16)], "&")
+
+    collar_pts = [
+        (12, 33),
+        (16, 31),
+        (24, 34),
+        (32, 31),
+        (36, 33),
+        (34, 40),
+        (24, 43),
+        (14, 40),
+    ]
+    fill_poly(g, collar_pts, "y")
+    fill_poly(g, [(12, 33), (16, 31), (24, 34), (24, 43), (14, 40)], "Y")
+    fill_poly(g, [(26, 34), (32, 31), (36, 33), (34, 40), (26, 42)], "o")
+    stroke_poly(g, collar_pts, "{")
+    draw_line(g, 13, 33, 16, 32, "O", 1)
+    draw_line(g, 16, 32, 23, 35, "O", 1)
+    fill_rect(g, 15, 40, 3, 5, "Y")
+    draw_line(g, 15, 45, 17, 45, "{", 1)
+    fill_rect(g, 30, 40, 3, 5, "o")
+    draw_line(g, 30, 45, 32, 45, "{", 1)
+
+    gem_bright = "^" if expr == "excited" else ("$" if expr == "talk" else "C")
+    gem_mid = "$" if expr != "idle" else "c"
+    draw_crystal(g, 24, 38, 3, 4, 4, gem_bright, gem_mid, "q", "^")
+
+    fill_rect(g, 22, 8, 5, 5, "{")
+    fill_rect(g, 23, 9, 3, 3, "Y")
+    set_px(g, 24, 10, gem_bright)
+    if expr == "excited":
+        set_px(g, 24, 7, "$")
+        set_px(g, 24, 6, "^")
+        set_px(g, 21, 10, "$")
+        set_px(g, 27, 10, "$")
+
+    draw_line(g, 17, 18, 22, 17, "Q", 1)
+    draw_line(g, 26, 17, 31, 18, "Q", 1)
+
+    if expr == "idle":
+        fill_rect(g, 17, 20, 5, 3, "q")
+        fill_rect(g, 18, 20, 4, 2, "c")
+        fill_rect(g, 19, 20, 2, 2, "C")
+        set_px(g, 19, 20, "$")
+        fill_rect(g, 26, 20, 5, 3, "q")
+        fill_rect(g, 26, 20, 4, 2, "c")
+        fill_rect(g, 27, 20, 2, 2, "C")
+        set_px(g, 27, 20, "$")
+        draw_line(g, 21, 27, 27, 27, "q", 1)
+        draw_line(g, 22, 27, 26, 27, "c", 1)
+    elif expr == "talk":
+        fill_rect(g, 17, 19, 5, 4, "q")
+        fill_rect(g, 18, 20, 4, 3, "C")
+        fill_rect(g, 19, 20, 2, 2, "$")
+        set_px(g, 19, 20, "^")
+        fill_rect(g, 26, 19, 5, 4, "q")
+        fill_rect(g, 26, 20, 4, 3, "C")
+        fill_rect(g, 27, 20, 2, 2, "$")
+        set_px(g, 27, 20, "^")
+        fill_rect(g, 21, 26, 6, 4, "c")
+        fill_rect(g, 22, 27, 4, 2, "&")
+        draw_line(g, 21, 26, 26, 26, "C", 1)
+        draw_line(g, 22, 29, 25, 29, "$", 1)
+    elif expr == "excited":
+        draw_line(g, 17, 22, 19, 19, "C", 1)
+        draw_line(g, 19, 19, 21, 22, "C", 1)
+        draw_line(g, 18, 21, 19, 20, "$", 1)
+        set_px(g, 19, 19, "^")
+        set_px(g, 20, 20, "$")
+        draw_line(g, 26, 22, 28, 19, "C", 1)
+        draw_line(g, 28, 19, 30, 22, "C", 1)
+        draw_line(g, 27, 21, 28, 20, "$", 1)
+        set_px(g, 28, 19, "^")
+        set_px(g, 29, 20, "$")
+        fill_poly(g, [(19, 25), (29, 25), (27, 29), (21, 29)], "C")
+        draw_line(g, 19, 25, 29, 25, "$", 1)
+        fill_rect(g, 21, 26, 6, 2, "$")
+        draw_line(g, 22, 26, 26, 26, "^", 1)
+        set_px(g, 19, 24, "C")
+        set_px(g, 29, 24, "C")
+        draw_rune_spark(g, 6, 9, "^", "$", "c")
+        draw_rune_spark(g, 41, 9, "^", "$", "c")
+        draw_mote(g, 7, 21, "C", "$")
+        draw_mote(g, 40, 21, "C", "$")
+    return g
+
+
 def main() -> None:
     static_specs = [
         ("tile.grass", "tile_grass.png", "tile", 16, 16, 1, 1, make_grass_tile()),
@@ -1729,6 +2493,9 @@ def main() -> None:
         ("totem.mist", "totem_mist.png", "totem", 20, 26, 1, 1, make_totem("I", "x")),
         ("env.pine_tree", "env_pine_tree.png", "env", 30, 42, 1, 1, make_pine_tree()),
         ("env.meadow_rock", "env_meadow_rock.png", "env", 20, 20, 1, 1, make_meadow_rock()),
+        ("portrait.herald.idle", "portrait_herald_idle.png", "portrait", 48, 48, 1, 1, make_herald_portrait("idle")),
+        ("portrait.herald.talk", "portrait_herald_talk.png", "portrait", 48, 48, 1, 1, make_herald_portrait("talk")),
+        ("portrait.herald.excited", "portrait_herald_excited.png", "portrait", 48, 48, 1, 1, make_herald_portrait("excited")),
     ]
     building_specs = [
         ("building.core", "building_core", "building", 64, 76, 3, 3, make_core_building),
@@ -1740,11 +2507,15 @@ def main() -> None:
         ("defense.mythical_thorns", "defense_mythical_thorns", "defense", 48, 56, 2, 2, make_mythical_thorns),
         ("defense.mystical_elves_watchtower", "defense_mystical_elves_watchtower", "defense", 64, 74, 3, 3, make_mystical_watchtower),
         ("defense.wrathful_orb", "defense_wrathful_orb", "defense", 48, 62, 2, 2, make_wrathful_orb),
+        ("defense.brimstone_brazier", "defense_brimstone_brazier", "defense", 64, 64, 2, 2, make_brimstone_brazier),
+        ("defense.frost_obelisk", "defense_frost_obelisk", "defense", 64, 64, 2, 2, make_frost_obelisk),
         ("offense.training_center", "offense_training_center", "offense", 64, 68, 3, 3, make_training_center),
         ("offense.hub", "offense_hub", "offense", 64, 68, 4, 4, make_hub),
         ("offense.transcendent_shrine", "offense_transcendent_shrine", "offense", 64, 70, 3, 3, make_transcendent_shrine),
         ("offense.totem_forge", "offense_totem_forge", "offense", 64, 68, 3, 3, make_totem_forge),
         ("offense.awakening_chamber", "offense_awakening_chamber", "offense", 64, 72, 3, 3, make_awakening_chamber),
+        ("storage.token_vault", "storage_token_vault", "storage", 64, 64, 2, 2, make_token_vault),
+        ("storage.essence_vessel", "storage_essence_vessel", "storage", 64, 64, 2, 2, make_essence_vessel),
     ]
 
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
@@ -1790,7 +2561,7 @@ def main() -> None:
             }
 
     manifest = {
-        "version": 5,
+        "version": 6,
         "perspective": "2.5d-isometric",
         "baseTilePixels": 16,
         "scaling": "nearest-neighbor",
@@ -1798,7 +2569,7 @@ def main() -> None:
         "sprites": sprites_manifest,
     }
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Generated {len(sprites_manifest)} sprites (26 static + 14 base + 98 level variants) and {MANIFEST_PATH}")
+    print(f"Generated {len(sprites_manifest)} sprites (29 static + 18 base + 126 level variants) and {MANIFEST_PATH}")
 
 
 if __name__ == "__main__":

@@ -121,6 +121,11 @@
       "path": "assets/sfx/defeat.ogg",
       "source": "OpenGameArt.org/content/game-over-dark-short-music-clips (gameoverdark.ogg)",
       "license": "CC0 1.0 Universal"
+    },
+    "dialogue_blip": {
+      "path": "assets/sfx/dialogue_blip.wav",
+      "source": "OpenGameArt.org/content/512-sound-effects-8-bit-style (General Sounds/Simple Bleeps/sfx_sounds_Blip9.wav)",
+      "license": "CC0 1.0 Universal"
     }
   }
 }

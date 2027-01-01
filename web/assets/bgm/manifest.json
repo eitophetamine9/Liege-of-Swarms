@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "tracks": {
+    "village": {
+      "path": "assets/bgm/village_bgm.mp3",
+      "title": "Medieval: Market Day (Loop)",
+      "author": "RandomMind",
+      "source": "https://opengameart.org/content/medieval-market-day",
+      "volume": 0.45
+    },
+    "battle": {
+      "path": "assets/bgm/battle_bgm.ogg",
+      "title": "Cavern and Blade",
+      "author": "zesona",
+      "source": "https://opengameart.org/content/cavern-and-blade",
+      "volume": 0.50
+    }
+  }
+}

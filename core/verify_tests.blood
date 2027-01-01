@@ -218,8 +218,10 @@ test "verify_all_timers_never_exceed_two_day_cap" {
         .Defense { kind: .Ballista },
         .Defense { kind: .SharpshooterTower },
         .Defense { kind: .RocketeersExperiment },
+        .Defense { kind: .BrimstoneBrazier },
         .Defense { kind: .AntiAirArtillery },
         .Defense { kind: .MythicalThorns },
+        .Defense { kind: .FrostObelisk },
         .Defense { kind: .MysticalElvesWatchtower },
         .Defense { kind: .WrathfulOrb },
         .Offense { kind: .TrainingCenter },
@@ -227,8 +229,11 @@ test "verify_all_timers_never_exceed_two_day_cap" {
         .Offense { kind: .AwakeningChamber },
         .Offense { kind: .TotemForge },
         .Offense { kind: .TranscendentShrine },
+        .Storage { kind: .TokenVault },
+        .Storage { kind: .EssenceVessel },
         .Wall
     ]
+    assert all_buildings.len() == 18
 
     for bi in 0..all_buildings.len() {
         let bk = all_buildings[bi]
@@ -528,4 +533,296 @@ test "verify_apply_layout_invariants_and_rejection_matrix" {
         assert (try apply_layout(mut v, base_b, oob_t)) is .Err(.OutOfBounds)
         assert v == after_valid
     }
+}
+
+@tag("verify")
+test "verify_storage_caps_clamp_income_and_loot_strictly" {
+    for core_lv in 1..=7 {
+        let cl = core_lv.to_u8()
+        let v = new_starter_village(1000)
+        v.core_level = cl
+        v.builder_count = core_tier_spec(cl).max_builders
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: cl,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        let max_vaults = max_building_count(.Storage { kind: .TokenVault }, cl)
+        for vi in 0..max_vaults {
+            place_building(mut v, PlacedBuilding {
+                id: 50 + vi,
+                kind: .Storage { kind: .TokenVault },
+                level: cl,
+                pos: GridPos { x: 2 + vi * 3, y: 2 },
+                footprint: Footprint { w: 2, h: 2 },
+                orb_mode: .SingleRamping
+            })?
+            place_building(mut v, PlacedBuilding {
+                id: 70 + vi,
+                kind: .Storage { kind: .EssenceVessel },
+                level: cl,
+                pos: GridPos { x: 2 + vi * 3, y: 6 },
+                footprint: Footprint { w: 2, h: 2 },
+                orb_mode: .SingleRamping
+            })?
+        }
+
+        let expected_cap = core_tier_spec(cl).base_storage + max_vaults.to_u64() * storage_building_def(.TokenVault, cl).storage_capacity
+        assert max_token_storage(v) == expected_cap
+        assert max_essence_storage(v) == expected_cap
+
+        let v_income = v.clone()
+        v_income.gold = expected_cap - 50
+        v_income.elixir = expected_cap - 50
+        provide { FixedClock(1000 + 86_400) } {
+            let _ = advance_offline_progression(mut v_income)
+        }
+        assert v_income.gold == expected_cap
+        assert v_income.elixir == expected_cap
+
+        let v_loot = v.clone()
+        v_loot.gold = expected_cap - 100
+        v_loot.elixir = expected_cap - 100
+        let claimed = claim_campaign_stars(mut v_loot, 12, 3)?
+        assert claimed.0 == 100
+        assert claimed.1 == 100
+        assert v_loot.gold == expected_cap
+        assert v_loot.elixir == expected_cap
+
+        let v_legacy = v.clone()
+        v_legacy.gold = expected_cap + 5_000
+        v_legacy.elixir = expected_cap + 7_000
+        provide { FixedClock(1000 + 86_400) } {
+            let _ = advance_offline_progression(mut v_legacy)
+        }
+        assert v_legacy.gold == expected_cap + 5_000
+        assert v_legacy.elixir == expected_cap + 7_000
+        let leg_claim = claim_campaign_stars(mut v_legacy, 12, 3)?
+        assert leg_claim.0 == 0
+        assert leg_claim.1 == 0
+        assert v_legacy.gold == expected_cap + 5_000
+        assert v_legacy.elixir == expected_cap + 7_000
+    }
+}
+
+@tag("verify")
+test "verify_all_costs_fit_within_max_achievable_storage" {
+    let all_buildings: Vec<BuildingKind> = [
+        .Core,
+        .Defense { kind: .Ballista },
+        .Defense { kind: .SharpshooterTower },
+        .Defense { kind: .RocketeersExperiment },
+        .Defense { kind: .BrimstoneBrazier },
+        .Defense { kind: .AntiAirArtillery },
+        .Defense { kind: .MythicalThorns },
+        .Defense { kind: .FrostObelisk },
+        .Defense { kind: .MysticalElvesWatchtower },
+        .Defense { kind: .WrathfulOrb },
+        .Offense { kind: .TrainingCenter },
+        .Offense { kind: .Hub },
+        .Offense { kind: .AwakeningChamber },
+        .Offense { kind: .TotemForge },
+        .Offense { kind: .TranscendentShrine },
+        .Storage { kind: .TokenVault },
+        .Storage { kind: .EssenceVessel },
+        .Wall
+    ]
+
+    let checked_costs: u64 = 0
+    for core_lv in 1..=7 {
+        let cl = core_lv.to_u8()
+        let base_cap = core_tier_spec(cl).base_storage
+        let max_v = max_building_count(.Storage { kind: .TokenVault }, cl).to_u64()
+        let max_e = max_building_count(.Storage { kind: .EssenceVessel }, cl).to_u64()
+        let max_gold_cap = base_cap + max_v * storage_building_def(.TokenVault, cl).storage_capacity
+        let max_elixir_cap = base_cap + max_e * storage_building_def(.EssenceVessel, cl).storage_capacity
+
+        for bi in 0..all_buildings.len() {
+            let bk = all_buildings[bi]
+            if building_unlock_core(bk) <= cl {
+                let bc = building_build_cost(bk)
+                assert bc.gold <= max_gold_cap
+                assert bc.elixir <= max_elixir_cap
+                checked_costs += 1
+
+                let max_up_from = if bk is .Core {
+                    if cl < MAX_CORE_LEVEL { cl } else { MAX_CORE_LEVEL - 1 }
+                } else {
+                    if cl > 1 { cl - 1 } else { 1 }
+                }
+                for lv in 1..=max_up_from {
+                    let uc = building_upgrade_cost(bk, lv)
+                    assert uc.gold <= max_gold_cap
+                    assert uc.elixir <= max_elixir_cap
+                    checked_costs += 1
+                }
+            }
+        }
+
+        if cl >= 2 {
+            for u_idx in 0..7 {
+                let uk = unit_from_idx(u_idx)
+                if unit_unlock_core(uk) <= cl {
+                    for lv in 1..cl {
+                        let ac = unit_awakening_cost(uk, lv)
+                        assert ac.gold <= max_gold_cap
+                        assert ac.elixir <= max_elixir_cap
+                        checked_costs += 1
+                    }
+                }
+            }
+        }
+    }
+    assert checked_costs > 100
+}
+
+@tag("verify")
+test "verify_all_12_campaigns_layout_and_legacy_migration" {
+    let stages = all_campaign_stages()
+    assert stages.len() == 12
+    for si in 0..stages.len() {
+        let st = stages[si]
+        assert st.id == (si + 1).to_u8()
+        assert st.recommended_core >= 1 && st.recommended_core <= MAX_CORE_LEVEL
+        assert st.village.core_level == st.recommended_core
+        assert has_valid_upgrade_invariants(st.village)
+        assert st.village.campaign_stars.len() == 12
+
+        let core_count: u32 = 0
+        for i in 0..st.village.buildings.len() {
+            let a = st.village.buildings[i]
+            assert is_within_grid(a.pos, a.footprint)
+            if a.kind is .Core {
+                core_count += 1
+            }
+            for j in (i + 1)..st.village.buildings.len() {
+                let b = st.village.buildings[j]
+                assert a.id != b.id
+                assert !rect_overlaps(a.pos, a.footprint, b.pos, b.footprint)
+            }
+            for ti in 0..st.village.traps.len() {
+                let tr = st.village.traps[ti]
+                assert !rect_overlaps(a.pos, a.footprint, tr.pos, Footprint { w: 1, h: 1 })
+            }
+        }
+        assert core_count == 1
+
+        for i in 0..st.village.traps.len() {
+            let a = st.village.traps[i]
+            assert is_within_grid(a.pos, Footprint { w: 1, h: 1 })
+            for j in (i + 1)..st.village.traps.len() {
+                let b = st.village.traps[j]
+                assert a.id != b.id
+                assert !(a.pos.x == b.pos.x && a.pos.y == b.pos.y)
+            }
+        }
+    }
+
+    let finale = campaign_stage(12)
+    let def_kinds: Vec<DefenseKind> = [
+        .Ballista,
+        .SharpshooterTower,
+        .RocketeersExperiment,
+        .AntiAirArtillery,
+        .MythicalThorns,
+        .MysticalElvesWatchtower,
+        .WrathfulOrb,
+        .BrimstoneBrazier,
+        .FrostObelisk
+    ]
+    for di in 0..def_kinds.len() {
+        let dk = def_kinds[di]
+        let found = for bi in 0..finale.village.buildings.len() {
+            if finale.village.buildings[bi].kind == (BuildingKind.Defense { kind: dk }) {
+                break true
+            }
+        } else {
+            false
+        }
+        assert found
+    }
+
+    let legacy_adv = new_starter_village(100)
+    legacy_adv.campaign_stars = [3, 2, 1, 0, 3, 2, 1]
+    provide { FixedClock(200) } {
+        let _ = advance_offline_progression(mut legacy_adv)
+    }
+    assert legacy_adv.campaign_stars.len() == 12
+    assert legacy_adv.campaign_stars[0] == 3
+    assert legacy_adv.campaign_stars[6] == 1
+    assert legacy_adv.campaign_stars[7] == 0
+    assert legacy_adv.campaign_stars[11] == 0
+
+    let legacy_claim = new_starter_village(100)
+    legacy_claim.campaign_stars = [3, 2, 1, 0, 3, 2, 1]
+    let res = claim_campaign_stars(mut legacy_claim, 12, 2)?
+    assert res.2 == 2
+    assert legacy_claim.campaign_stars.len() == 12
+    assert legacy_claim.campaign_stars[11] == 2
+}
+
+@tag("verify")
+test "verify_new_defenses_combat_determinism_and_specs" {
+    for lv in 1..=7 {
+        let l = lv.to_u8()
+        let b = defense_def(.BrimstoneBrazier, l, .SingleRamping)
+        assert b.target_domain is .GroundOnly
+        assert b.min_range_tiles == 0 && b.max_range_tiles == 5
+        assert b.splash_radius_tenths == 22
+        assert !b.is_mythical && !b.is_hidden_popup
+        assert b.footprint.w == 2 && b.footprint.h == 2
+        assert b.upgrade_secs <= MAX_UPGRADE_SECS
+
+        let f = defense_def(.FrostObelisk, l, .SingleRamping)
+        assert f.target_domain is .GroundAndAir
+        assert f.min_range_tiles == 0 && f.max_range_tiles == 7
+        assert f.splash_radius_tenths == 14
+        assert f.is_mythical && !f.is_hidden_popup
+        assert f.footprint.w == 2 && f.footprint.h == 2
+        assert f.upgrade_secs <= MAX_UPGRADE_SECS
+
+        let brute = unit_def(.Brutes, l)
+        assert effective_defense_dps(b, brute) == b.dps
+        assert effective_defense_dps(f, brute) == (f.dps * BRUTE_MYTHICAL_MULT_BPS) / BPS_BASE
+    }
+
+    let arena = VillageState {
+        core_level: 5,
+        builder_count: 4,
+        gold: 0,
+        elixir: 0,
+        last_saved_timestamp: 0,
+        buildings: [
+            PlacedBuilding { id: 1, kind: .Core, level: 5, pos: GridPos { x: 28, y: 28 }, footprint: Footprint { w: 3, h: 3 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 2, kind: .Defense { kind: .BrimstoneBrazier }, level: 5, pos: GridPos { x: 16, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping },
+            PlacedBuilding { id: 3, kind: .Defense { kind: .FrostObelisk }, level: 5, pos: GridPos { x: 20, y: 18 }, footprint: Footprint { w: 2, h: 2 }, orb_mode: .SingleRamping }
+        ],
+        traps: [],
+        upgrades: [],
+        bench: [],
+        unit_levels: default_unit_levels(),
+        active_research: .None,
+        campaign_stars: Vec.filled<u8>(12, 0)
+    }
+    let plan = RaidPlan {
+        seed: 909,
+        village: arena,
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
+        attacker_bench: [],
+        units: [
+            UnitDeploy { tick: 0, kind: .Brutes, level: 3, pos: GridPos { x: 14, y: 18 } },
+            UnitDeploy { tick: 0, kind: .Crusader, level: 3, pos: GridPos { x: 14, y: 19 } },
+            UnitDeploy { tick: 0, kind: .Gryphon, level: 3, pos: GridPos { x: 23, y: 18 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 40
+    }
+    let r1 = provide { SeededRng(909) } { simulate_raid(plan.clone())? }
+    let r2 = provide { SeededRng(909) } { simulate_raid(plan)? }
+    assert std.json.encode(r1) == std.json.encode(r2)
 }

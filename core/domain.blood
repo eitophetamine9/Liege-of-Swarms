@@ -1,5 +1,6 @@
 namespace liege_core
 
+pub const CORE_VERSION: u32 = 8
 pub const GRID_WIDTH: u32 = 40
 pub const GRID_HEIGHT: u32 = 40
 pub const MAX_CORE_LEVEL: u8 = 7
@@ -49,6 +50,8 @@ pub enum DefenseKind {
     MythicalThorns
     MysticalElvesWatchtower
     WrathfulOrb
+    BrimstoneBrazier
+    FrostObelisk
 }
 
 @derive(Copy, Eq, std.Json)
@@ -105,6 +108,22 @@ pub struct OffenseBuildingDef {
     pub hp: u32
     pub footprint: Footprint
     pub capacity_bonus: u32
+    pub upgrade_secs: u64
+}
+
+@derive(Copy, Eq, std.Json)
+pub enum StorageKind {
+    TokenVault
+    EssenceVessel
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct StorageBuildingDef {
+    pub kind: StorageKind
+    pub level: u8
+    pub hp: u32
+    pub footprint: Footprint
+    pub storage_capacity: u64
     pub upgrade_secs: u64
 }
 
@@ -195,6 +214,7 @@ pub struct CoreTierSpec {
     pub upgrade_secs: u64
     pub gold_per_hour: u64
     pub elixir_per_hour: u64
+    pub base_storage: u64
 }
 
 @derive(Copy, Eq, std.Json)
@@ -275,13 +295,17 @@ pub fn building_unlock_core(kind: BuildingKind) -> u8 {
         .Defense { kind: .SharpshooterTower } => 1
         .Offense { kind: .TrainingCenter } => 1
         .Offense { kind: .Hub } => 1
+        .Storage { kind: .TokenVault } => 1
+        .Storage { kind: .EssenceVessel } => 1
         .Wall => 1
         .Offense { kind: .AwakeningChamber } => 2
         .Defense { kind: .RocketeersExperiment } => 2
+        .Defense { kind: .BrimstoneBrazier } => 2
         .Defense { kind: .AntiAirArtillery } => 3
         .Offense { kind: .TotemForge } => 3
         .Offense { kind: .TranscendentShrine } => 4
         .Defense { kind: .MythicalThorns } => 4
+        .Defense { kind: .FrostObelisk } => 4
         .Defense { kind: .MysticalElvesWatchtower } => 5
         .Defense { kind: .WrathfulOrb } => 6
     }
@@ -322,6 +346,24 @@ pub fn max_building_count(kind: BuildingKind, core_level: u8) -> u32 {
             6 => 4
             _ => 4
         }
+        .Storage { kind: .TokenVault } => match lv {
+            1 => 1
+            2 => 1
+            3 => 2
+            4 => 2
+            5 => 3
+            6 => 3
+            _ => 4
+        }
+        .Storage { kind: .EssenceVessel } => match lv {
+            1 => 1
+            2 => 1
+            3 => 2
+            4 => 2
+            5 => 3
+            6 => 3
+            _ => 4
+        }
         .Wall => match lv {
             1 => 25
             2 => 45
@@ -339,6 +381,15 @@ pub fn max_building_count(kind: BuildingKind, core_level: u8) -> u32 {
             4 => 2
             5 => 2
             6 => 2
+            _ => 3
+        }
+        .Defense { kind: .BrimstoneBrazier } => match lv {
+            1 => 0
+            2 => 1
+            3 => 1
+            4 => 2
+            5 => 2
+            6 => 3
             _ => 3
         }
         .Defense { kind: .AntiAirArtillery } => match lv {
@@ -360,6 +411,15 @@ pub fn max_building_count(kind: BuildingKind, core_level: u8) -> u32 {
             5 => 2
             6 => 2
             _ => 3
+        }
+        .Defense { kind: .FrostObelisk } => match lv {
+            1 => 0
+            2 => 0
+            3 => 0
+            4 => 1
+            5 => 1
+            6 => 2
+            _ => 2
         }
         .Defense { kind: .MysticalElvesWatchtower } => match lv {
             1 => 0
@@ -387,6 +447,7 @@ pub fn building_footprint(kind: BuildingKind) -> Footprint {
         .Core => Footprint { w: 3, h: 3 }
         .Defense { kind: d } => defense_def(d, 1, .SingleRamping).footprint
         .Offense { kind: o } => offense_building_def(o, 1).footprint
+        .Storage { kind: s } => storage_building_def(s, 1).footprint
         .Wall => Footprint { w: 1, h: 1 }
     }
 }
@@ -399,12 +460,16 @@ pub fn building_build_cost(kind: BuildingKind) -> UpgradeCost {
         .Defense { kind: .SharpshooterTower } => UpgradeCost { gold: 300, elixir: 0, duration_secs: 45 }
         .Offense { kind: .TrainingCenter } => UpgradeCost { gold: 0, elixir: 250, duration_secs: 30 }
         .Offense { kind: .Hub } => UpgradeCost { gold: 0, elixir: 300, duration_secs: 45 }
+        .Storage { kind: .TokenVault } => UpgradeCost { gold: 0, elixir: 150, duration_secs: 15 }
+        .Storage { kind: .EssenceVessel } => UpgradeCost { gold: 150, elixir: 0, duration_secs: 15 }
         .Offense { kind: .AwakeningChamber } => UpgradeCost { gold: 0, elixir: 600, duration_secs: 300 }
         .Defense { kind: .RocketeersExperiment } => UpgradeCost { gold: 750, elixir: 0, duration_secs: 420 }
+        .Defense { kind: .BrimstoneBrazier } => UpgradeCost { gold: 650, elixir: 0, duration_secs: 360 }
         .Defense { kind: .AntiAirArtillery } => UpgradeCost { gold: 1_200, elixir: 0, duration_secs: 1_200 }
         .Offense { kind: .TotemForge } => UpgradeCost { gold: 0, elixir: 1_100, duration_secs: 1_200 }
         .Offense { kind: .TranscendentShrine } => UpgradeCost { gold: 0, elixir: 2_200, duration_secs: 3_600 }
         .Defense { kind: .MythicalThorns } => UpgradeCost { gold: 2_000, elixir: 0, duration_secs: 3_600 }
+        .Defense { kind: .FrostObelisk } => UpgradeCost { gold: 2_400, elixir: 0, duration_secs: 4_200 }
         .Defense { kind: .MysticalElvesWatchtower } => UpgradeCost { gold: 3_800, elixir: 0, duration_secs: 10_800 }
         .Defense { kind: .WrathfulOrb } => UpgradeCost { gold: 6_000, elixir: 0, duration_secs: 28_800 }
     }
@@ -413,13 +478,13 @@ pub fn building_build_cost(kind: BuildingKind) -> UpgradeCost {
 pub fn core_tier_spec(level: u8) -> CoreTierSpec {
     let lv = clamp_level(level)
     match lv {
-        1 => CoreTierSpec { level: 1, core_hp: 1500, max_builders: 2, max_housing: 30, max_bench_slots: 1, max_totem_capacity: 1, upgrade_secs: 0, gold_per_hour: 600, elixir_per_hour: 600 }
-        2 => CoreTierSpec { level: 2, core_hp: 2100, max_builders: 2, max_housing: 50, max_bench_slots: 1, max_totem_capacity: 2, upgrade_secs: 120, gold_per_hour: 1000, elixir_per_hour: 1000 }
-        3 => CoreTierSpec { level: 3, core_hp: 2900, max_builders: 3, max_housing: 75, max_bench_slots: 2, max_totem_capacity: 3, upgrade_secs: 900, gold_per_hour: 1600, elixir_per_hour: 1600 }
-        4 => CoreTierSpec { level: 4, core_hp: 3800, max_builders: 3, max_housing: 105, max_bench_slots: 2, max_totem_capacity: 4, upgrade_secs: 3_600, gold_per_hour: 2400, elixir_per_hour: 2400 }
-        5 => CoreTierSpec { level: 5, core_hp: 4900, max_builders: 4, max_housing: 135, max_bench_slots: 3, max_totem_capacity: 5, upgrade_secs: 14_400, gold_per_hour: 3400, elixir_per_hour: 3400 }
-        6 => CoreTierSpec { level: 6, core_hp: 6200, max_builders: 4, max_housing: 165, max_bench_slots: 3, max_totem_capacity: 6, upgrade_secs: 57_600, gold_per_hour: 4800, elixir_per_hour: 4800 }
-        _ => CoreTierSpec { level: 7, core_hp: 7800, max_builders: 5, max_housing: 200, max_bench_slots: 4, max_totem_capacity: 8, upgrade_secs: MAX_UPGRADE_SECS, gold_per_hour: 6500, elixir_per_hour: 6500 }
+        1 => CoreTierSpec { level: 1, core_hp: 1500, max_builders: 2, max_housing: 30, max_bench_slots: 1, max_totem_capacity: 1, upgrade_secs: 0, gold_per_hour: 600, elixir_per_hour: 600, base_storage: 1_500 }
+        2 => CoreTierSpec { level: 2, core_hp: 2100, max_builders: 2, max_housing: 50, max_bench_slots: 1, max_totem_capacity: 2, upgrade_secs: 120, gold_per_hour: 1000, elixir_per_hour: 1000, base_storage: 3_000 }
+        3 => CoreTierSpec { level: 3, core_hp: 2900, max_builders: 3, max_housing: 75, max_bench_slots: 2, max_totem_capacity: 3, upgrade_secs: 900, gold_per_hour: 1600, elixir_per_hour: 1600, base_storage: 5_000 }
+        4 => CoreTierSpec { level: 4, core_hp: 3800, max_builders: 3, max_housing: 105, max_bench_slots: 2, max_totem_capacity: 4, upgrade_secs: 3_600, gold_per_hour: 2400, elixir_per_hour: 2400, base_storage: 8_000 }
+        5 => CoreTierSpec { level: 5, core_hp: 4900, max_builders: 4, max_housing: 135, max_bench_slots: 3, max_totem_capacity: 5, upgrade_secs: 14_400, gold_per_hour: 3400, elixir_per_hour: 3400, base_storage: 12_000 }
+        6 => CoreTierSpec { level: 6, core_hp: 6200, max_builders: 4, max_housing: 165, max_bench_slots: 3, max_totem_capacity: 6, upgrade_secs: 57_600, gold_per_hour: 4800, elixir_per_hour: 4800, base_storage: 18_000 }
+        _ => CoreTierSpec { level: 7, core_hp: 7800, max_builders: 5, max_housing: 200, max_bench_slots: 4, max_totem_capacity: 8, upgrade_secs: MAX_UPGRADE_SECS, gold_per_hour: 6500, elixir_per_hour: 6500, base_storage: 25_000 }
     }
 }
 
@@ -534,6 +599,58 @@ pub fn defense_def(kind: DefenseKind, level: u8, orb_mode: WrathfulOrbMode) -> D
             orb_mode,
             upgrade_secs: scaled_upgrade_secs(lv, 160)
         }
+        .BrimstoneBrazier => DefenseDef {
+            kind,
+            level: lv,
+            hp: 520 + scale * 105,
+            dps: 18 + scale * 6,
+            min_range_tiles: 0,
+            max_range_tiles: 5,
+            splash_radius_tenths: 22,
+            target_domain: .GroundOnly,
+            footprint: fp2,
+            is_hidden_popup: false,
+            is_mythical: false,
+            orb_mode: .SingleRamping,
+            upgrade_secs: scaled_upgrade_secs(lv, 115)
+        }
+        .FrostObelisk => DefenseDef {
+            kind,
+            level: lv,
+            hp: 760 + scale * 145,
+            dps: 32 + scale * 10,
+            min_range_tiles: 0,
+            max_range_tiles: 7,
+            splash_radius_tenths: 14,
+            target_domain: .GroundAndAir,
+            footprint: fp2,
+            is_hidden_popup: false,
+            is_mythical: true,
+            orb_mode: .SingleRamping,
+            upgrade_secs: scaled_upgrade_secs(lv, 145)
+        }
+    }
+}
+
+pub fn storage_building_def(kind: StorageKind, level: u8) -> StorageBuildingDef {
+    let lv = clamp_level(level)
+    let scale = (lv - 1).to_u32()
+    let cap: u64 = match lv {
+        1 => 2_000
+        2 => 4_000
+        3 => 7_500
+        4 => 12_000
+        5 => 18_000
+        6 => 26_000
+        _ => 36_000
+    }
+    StorageBuildingDef {
+        kind,
+        level: lv,
+        hp: 480 + scale * 140,
+        footprint: Footprint { w: 2, h: 2 },
+        storage_capacity: cap,
+        upgrade_secs: scaled_upgrade_secs(lv, 90)
     }
 }
 

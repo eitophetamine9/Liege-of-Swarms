@@ -40,7 +40,8 @@ export type BuildingKindJson =
   | "Core"
   | "Wall"
   | { Defense: { kind: string } }
-  | { Offense: { kind: string } };
+  | { Offense: { kind: string } }
+  | { Storage: { kind: string } };
 
 export interface PlacedBuildingPayload {
   id: number;
@@ -131,6 +132,15 @@ export interface OffenseBuildingDefPayload {
   upgrade_secs: number;
 }
 
+export interface StorageBuildingDefPayload {
+  kind: string;
+  level: number;
+  hp: number;
+  footprint: Footprint;
+  storage_capacity: number;
+  upgrade_secs: number;
+}
+
 export interface CoreTierPayload {
   level: number;
   core_hp: number;
@@ -141,6 +151,7 @@ export interface CoreTierPayload {
   upgrade_secs: number;
   gold_per_hour: number;
   elixir_per_hour: number;
+  base_storage: number;
 }
 
 export interface BuildingRuleSpecPayload {
@@ -161,6 +172,8 @@ export interface UnlockSpecPayload {
 export interface VillageLimitsReportPayload {
   army_capacity: number;
   totem_capacity: number;
+  max_gold: number;
+  max_elixir: number;
   unlocked_units: string[];
   unlocked_totems: string[];
   unlocked_transcendents: string[];
@@ -175,6 +188,7 @@ export interface CoreCatalogPayload {
   defenses: DefenseDefPayload[];
   traps: Array<Record<string, unknown>>;
   offense_buildings: OffenseBuildingDefPayload[];
+  storage_buildings: StorageBuildingDefPayload[];
   units: Array<Record<string, unknown>>;
   totems: Array<Record<string, unknown>>;
   transcendents: Array<Record<string, unknown>>;
@@ -362,7 +376,7 @@ export interface RaidReplayPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const EXPECTED_WASM_ABI = 7;
+export const EXPECTED_WASM_ABI = 8;
 
 export class LiegeCoreWasm {
   private readonly exports: WasmExports;
