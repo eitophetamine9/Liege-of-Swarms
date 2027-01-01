@@ -245,6 +245,15 @@ textarea {
   bottom: auto;
 }
 
+body.tutorial-modal-active #modal-backdrop {
+  align-items: flex-end;
+  padding-top: 184px;
+}
+
+body.tutorial-modal-active #modal-backdrop > .clash-panel {
+  max-height: calc(100vh - 204px);
+}
+
 .undertale-box {
   pointer-events: auto;
   background: #000000;
@@ -805,8 +814,13 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .undertale-continue-tri,
+  .tutorial-spotlight {
+    animation: none !important;
+  }
   * {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

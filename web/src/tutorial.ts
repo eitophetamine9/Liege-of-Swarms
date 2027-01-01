@@ -7,6 +7,8 @@ const TUTORIAL_DONE_KEY = "liege_tutorial_done_v1";
 export interface TutorialContextState {
   mode: "base" | "layout" | "raid";
   modalOpen: boolean;
+  contextOpen: boolean;
+  resultOpen: boolean;
   canBuildTokenVault: boolean;
   canBuildAny: boolean;
   canUpgradeAny: boolean;
@@ -490,11 +492,23 @@ export class TutorialController {
 
   syncLayoutPosition(): void {
     if (!this.active) {
+      document.body.classList.remove("tutorial-modal-active");
       return;
     }
     const st = this.getState();
-    this.host.classList.toggle("undertale-pos-top", st.modalOpen);
-    this.host.classList.toggle("undertale-pos-raid", !st.modalOpen && st.mode === "raid");
+    const useTop = st.modalOpen || st.contextOpen || st.mode === "layout";
+    this.host.classList.toggle("undertale-pos-top", useTop);
+    this.host.classList.toggle("undertale-pos-raid", !useTop && st.mode === "raid");
+    this.host.classList.toggle("hidden", st.resultOpen);
+    document.body.classList.toggle("tutorial-modal-active", st.modalOpen && !st.resultOpen);
+  }
+
+  private applySpotlightEl(el: Element | null): void {
+    this.clearSpotlight();
+    if (el) {
+      el.classList.add("tutorial-spotlight");
+      this.spotlightEl = el;
+    }
   }
 
   refreshSpotlights(): void {
@@ -504,6 +518,10 @@ export class TutorialController {
     }
     const step = this.currentStep();
     const st = this.getState();
+    if (st.resultOpen) {
+      this.clearSpotlight();
+      return;
+    }
     if (step === "open_shop") {
       this.applySpotlight("#btn-open-shop");
     } else if (step === "build_vault") {
@@ -511,21 +529,12 @@ export class TutorialController {
         const target =
           document.querySelector('[data-tutorial-shop-target="TokenVault"]') ??
           document.querySelector('[data-tutorial-shop-target="any"]');
-        this.applySpotlight(target ? '[data-tutorial-shop-target="TokenVault"]' : null);
-        if (!this.spotlightEl && target) {
-          target.classList.add("tutorial-spotlight");
-          this.spotlightEl = target;
-        }
+        this.applySpotlightEl(target);
       } else {
         this.clearSpotlight();
       }
     } else if (step === "upgrade_building") {
-      const upBtn = document.querySelector('[data-tutorial-upgrade-btn="true"]');
-      if (upBtn) {
-        this.applySpotlight('[data-tutorial-upgrade-btn="true"]');
-      } else {
-        this.clearSpotlight();
-      }
+      this.applySpotlightEl(document.querySelector('[data-tutorial-upgrade-btn="true"]'));
     } else if (step === "enter_raid") {
       if (st.modalOpen) {
         this.applySpotlight('[data-tutorial-stage="1"]');
@@ -533,7 +542,7 @@ export class TutorialController {
         this.applySpotlight("#btn-open-attack");
       }
     } else if (step === "deploy_troops") {
-      if (!this.troopsDeployedInRaid) {
+      if (!this.troopsDeployedInRaid && st.mode === "raid") {
         this.applySpotlight("#btn-quick-swarm");
       } else {
         this.clearSpotlight();
@@ -573,6 +582,7 @@ export class TutorialController {
     this.clearSpotlight();
     this.active = false;
     this.host.classList.add("hidden");
+    document.body.classList.remove("tutorial-modal-active");
     if (playConfirm) {
       this.sfx.play("ui_confirm", 0.03);
     }
@@ -586,13 +596,20 @@ export class TutorialController {
     if (!this.active) {
       return false;
     }
+    const st = this.getState();
+    if (st.resultOpen) {
+      return false;
+    }
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
       return false;
     }
     if (ev.key === " " || ev.key === "Enter") {
       const activeEl = document.activeElement;
-      if (activeEl instanceof HTMLButtonElement && !this.host.contains(activeEl)) {
+      if (activeEl instanceof HTMLButtonElement) {
+        return false;
+      }
+      if (st.modalOpen && !this.host.contains(activeEl)) {
         return false;
       }
       if (this.typing || this.lineIndex < this.lines.length - 1 || this.canFallbackContinue()) {
@@ -681,8 +698,12 @@ export class TutorialController {
     if (!this.active) {
       return;
     }
-    if (this.currentStep() === "deploy_troops" && this.troopsDeployedInRaid) {
-      this.loadStep(STEP_ORDER.indexOf("graduation"));
+    if (this.currentStep() === "deploy_troops") {
+      if (this.troopsDeployedInRaid) {
+        this.loadStep(STEP_ORDER.indexOf("graduation"));
+      } else {
+        this.loadStep(STEP_ORDER.indexOf("enter_raid"));
+      }
       return;
     }
     this.onStateChanged();

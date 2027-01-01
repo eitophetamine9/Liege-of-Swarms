@@ -269,6 +269,7 @@ export class BgmManager {
   private volume: number;
   private unlocked = false;
   private fadeRafId: number | null = null;
+  private fadeSeq = 0;
 
   private constructor() {
     this.muted = safeStorageGet(STORAGE_BGM_MUTE_KEY) === "1";
@@ -326,6 +327,7 @@ export class BgmManager {
   }
 
   private stopFade(): void {
+    this.fadeSeq += 1;
     if (this.fadeRafId !== null) {
       window.cancelAnimationFrame(this.fadeRafId);
       this.fadeRafId = null;
@@ -334,6 +336,7 @@ export class BgmManager {
 
   private fadeToCurrent(durationMs = 450): void {
     this.stopFade();
+    const seq = this.fadeSeq;
     const targetKey = this.currentTrack;
     const targetEntry = this.tracks.get(targetKey);
 
@@ -357,6 +360,13 @@ export class BgmManager {
       targetEntry.audio
         .play()
         .then(() => {
+          if (seq !== this.fadeSeq || this.muted || this.volume <= 0 || this.currentTrack !== targetKey) {
+            targetEntry.audio.volume = 0;
+            if (!targetEntry.audio.paused) {
+              targetEntry.audio.pause();
+            }
+            return;
+          }
           this.activePlaying = targetKey;
         })
         .catch(() => {});
@@ -369,6 +379,9 @@ export class BgmManager {
     }
 
     const step = (now: number): void => {
+      if (seq !== this.fadeSeq) {
+        return;
+      }
       const t = durationMs <= 0 ? 1 : Math.min(1, (now - startTime) / durationMs);
       for (const [key, entry] of this.tracks.entries()) {
         const from = startVolumes.get(key) ?? 0;
@@ -382,10 +395,15 @@ export class BgmManager {
         this.fadeRafId = window.requestAnimationFrame(step);
       } else {
         this.fadeRafId = null;
-        this.activePlaying = targetEntry ? targetKey : null;
+        this.activePlaying = targetEntry && !targetEntry.audio.paused ? targetKey : null;
       }
     };
     this.fadeRafId = window.requestAnimationFrame(step);
+  }
+
+  isPlayingCurrent(): boolean {
+    const entry = this.tracks.get(this.currentTrack);
+    return Boolean(entry && !entry.audio.paused && this.activePlaying === this.currentTrack);
   }
 
   unlock(): void {
@@ -453,7 +471,16 @@ export class BgmManager {
         this.fadeToCurrent(260);
       } else {
         this.stopFade();
+        for (const [key, other] of this.tracks.entries()) {
+          if (key !== this.currentTrack) {
+            other.audio.volume = 0;
+            if (!other.audio.paused) {
+              other.audio.pause();
+            }
+          }
+        }
         entry.audio.volume = this.targetGainFor(this.currentTrack);
+        this.activePlaying = this.currentTrack;
       }
     }
   }

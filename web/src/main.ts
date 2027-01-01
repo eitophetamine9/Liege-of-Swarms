@@ -1115,6 +1115,7 @@ async function boot(): Promise<void> {
     }
     if (mode !== "base") {
       placementBanner.classList.add("hidden");
+      tutorial?.onStateChanged();
       return;
     }
     if (movingBuildingId !== null) {
@@ -1122,6 +1123,7 @@ async function boot(): Promise<void> {
       if (b) {
         placementBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))}: Click any valid grass tile to place`;
         placementBanner.classList.remove("hidden");
+        tutorial?.onStateChanged();
         return;
       }
     }
@@ -1131,9 +1133,11 @@ async function boot(): Promise<void> {
       const timeText = selectedBuildRule.build_secs === 0 ? "Instant" : formatDuration(selectedBuildRule.build_secs);
       placementBannerText.textContent = `Placing ${name} (${selectedBuildRule.footprint.w}x${selectedBuildRule.footprint.h}) | ${costText} | ${timeText}`;
       placementBanner.classList.remove("hidden");
+      tutorial?.onStateChanged();
       return;
     }
     placementBanner.classList.add("hidden");
+    tutorial?.onStateChanged();
   }
 
   function renderContextDock(): void {
@@ -1142,11 +1146,13 @@ async function boot(): Promise<void> {
     }
     if (mode !== "base" || movingBuildingId !== null || selectedBuildRule !== null || selectedBuildingId === null) {
       contextDock.classList.add("hidden");
+      tutorial?.onStateChanged();
       return;
     }
     const b = village.buildings.find((item) => item.id === selectedBuildingId);
     if (!b) {
       contextDock.classList.add("hidden");
+      tutorial?.onStateChanged();
       return;
     }
     const kindName = buildingKindName(b.kind);
@@ -1325,7 +1331,7 @@ async function boot(): Promise<void> {
 
     ctxActions.replaceChildren(...buttons);
     contextDock.classList.remove("hidden");
-    tutorial?.refreshSpotlights();
+    tutorial?.onStateChanged();
   }
 
   function closeModal(playAudio = true): void {
@@ -2587,6 +2593,7 @@ async function boot(): Promise<void> {
       playing = true;
       lastAnimTs = performance.now();
       updateBattleHudLive();
+      tutorial?.onStateChanged();
     });
     actionBtns.push(replayBtn);
 
@@ -2614,6 +2621,7 @@ async function boot(): Promise<void> {
 
     resultActions.replaceChildren(...actionBtns);
     resultModal.classList.remove("hidden");
+    tutorial?.onStateChanged();
     returnBtn.focus();
   }
 
@@ -2977,6 +2985,7 @@ async function boot(): Promise<void> {
     sfx.play("panel_open", 0.03);
     renderLayoutHud();
     updateCanvasCursor();
+    tutorial?.onStateChanged();
   }
 
   function exitLayoutMode(playAudio = true): void {
@@ -2995,6 +3004,7 @@ async function boot(): Promise<void> {
     }
     renderVillageHud();
     updateCanvasCursor();
+    tutorial?.onStateChanged();
   }
 
   function saveLayoutDraft(): void {
@@ -3480,8 +3490,15 @@ async function boot(): Promise<void> {
     updateBattleHudLive();
   });
 
-  window.addEventListener("pointerdown", unlockAudio, { once: true });
-  window.addEventListener("keydown", unlockAudio, { once: true });
+  const handleGestureUnlock = (): void => {
+    unlockAudio();
+    if (bgm.isMuted() || bgm.isPlayingCurrent()) {
+      window.removeEventListener("pointerdown", handleGestureUnlock);
+      window.removeEventListener("keydown", handleGestureUnlock);
+    }
+  };
+  window.addEventListener("pointerdown", handleGestureUnlock);
+  window.addEventListener("keydown", handleGestureUnlock);
   window.addEventListener("resize", () => resizeCanvas(true));
 
   canvas.addEventListener("pointerdown", (ev) => {
@@ -4285,6 +4302,7 @@ async function boot(): Promise<void> {
         ) {
           renderActiveModal();
         }
+        tutorial?.onStateChanged();
       } catch {
       }
       return;
@@ -4359,6 +4377,10 @@ async function boot(): Promise<void> {
         return {
           mode,
           modalOpen: activeModal !== null,
+          contextOpen:
+            mode === "base" &&
+            (selectedBuildingId !== null || selectedBuildRule !== null || movingBuildingId !== null),
+          resultOpen: resultShown,
           canBuildTokenVault: vaultRule ? canSelectBuildingRule(vaultRule) : false,
           canBuildAny: rules.some((r) => canSelectBuildingRule(r)),
           canUpgradeAny: canUpgradeAnyBuilding(),

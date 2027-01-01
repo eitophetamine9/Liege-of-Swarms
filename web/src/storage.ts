@@ -55,10 +55,17 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
   ) {
     return null;
   }
-  const normalizedBuildings = (v.buildings as Array<Record<string, unknown>>).map((b) => ({
-    ...b,
-    orb_mode: typeof b.orb_mode === "string" ? b.orb_mode : "SingleRamping",
-  }));
+  const normalizedBuildings: Array<Record<string, unknown>> = [];
+  for (const item of v.buildings as unknown[]) {
+    if (typeof item !== "object" || item === null) {
+      return null;
+    }
+    const b = item as Record<string, unknown>;
+    normalizedBuildings.push({
+      ...b,
+      orb_mode: typeof b.orb_mode === "string" ? b.orb_mode : "SingleRamping",
+    });
+  }
   const traps = Array.isArray(v.traps) ? v.traps : [];
   const rawStars = Array.isArray(v.campaign_stars) ? (v.campaign_stars as unknown[]) : [];
   const campaignStars: number[] = [];
@@ -157,14 +164,14 @@ export function importVillageJsonOrBase64(text: string): VillageStatePayload {
   if (trimmed.length === 0) {
     throw new Error("Save input is empty");
   }
-  if (trimmed.startsWith("{")) {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith('"')) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
     } catch {
       throw new Error("Invalid JSON save file");
     }
-    if (typeof parsed === "object" && parsed !== null) {
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
       const record = parsed as Record<string, unknown>;
       if (record.format === "liege-of-swarms-save" && record.village !== undefined) {
         const fromEnvelope = normalizeVillage(record.village);
