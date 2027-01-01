@@ -31,21 +31,33 @@ body {
   overflow: hidden;
   background-color: var(--bg-forest);
   color: var(--text-light);
-  font-family: "Marcellus", Georgia, serif;
+  font-family: "Alegreya", Georgia, serif;
   user-select: none;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 .font-crest-ornate {
-  font-family: "Cinzel Decorative", "Cinzel", Georgia, serif;
+  font-family: "Alegreya", Georgia, serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
 
 .font-crest {
-  font-family: "Cinzel", Georgia, serif;
+  font-family: "Alegreya", Georgia, serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
 }
 
 .font-num {
-  font-family: "Exo 2", system-ui, -apple-system, sans-serif;
-  font-variant-numeric: tabular-nums;
+  font-family: "Alegreya", Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .pixelated {
