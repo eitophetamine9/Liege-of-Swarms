@@ -630,10 +630,15 @@ async function boot(): Promise<void> {
 
   let isDragging = false;
   let dragMoved = false;
+  let activePointerId: number | null = null;
   let dragStartX = 0;
   let dragStartY = 0;
   let camStartX = 0;
   let camStartY = 0;
+
+  function isNearGrid(pt: { x: number; y: number }): boolean {
+    return pt.x >= -1 && pt.y >= -1 && pt.x <= catalog.grid_width + 1 && pt.y <= catalog.grid_height + 1;
+  }
 
   function refreshCoreReports(): void {
     unitStatsReport = core.unitStats(village);
@@ -686,10 +691,6 @@ async function boot(): Promise<void> {
       canvas.style.cursor = "crosshair";
       return;
     }
-    if (mode === "layout" && (hoveredBuildingId !== null || hoveredTrapId !== null)) {
-      canvas.style.cursor = "grab";
-      return;
-    }
     const isHoveringTarget = mode === "base" && hoveredBuildingId !== null;
     canvas.style.cursor = isHoveringTarget ? "pointer" : "grab";
   }
@@ -737,6 +738,7 @@ async function boot(): Promise<void> {
     const mapVillage = activeMapVillage();
     let ghost: PlacementGhost | null = null;
     if (mode === "base" && hoverTileFloat) {
+      const hoverNearGrid = isNearGrid(hoverTileFloat);
       if (movingBuildingId !== null) {
         const moving = village.buildings.find((b) => b.id === movingBuildingId);
         if (moving) {
@@ -752,7 +754,9 @@ async function boot(): Promise<void> {
             level: moving.level,
             footprint: moving.footprint,
             pos: snappedPos,
-            valid: canPlaceLocally(village, snappedPos, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
+            valid:
+              hoverNearGrid &&
+              canPlaceLocally(village, snappedPos, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
           };
         }
       } else if (selectedBuildRule) {
@@ -768,17 +772,20 @@ async function boot(): Promise<void> {
           level: 1,
           footprint: selectedBuildRule.footprint,
           pos: snappedPos,
-          valid: canPlaceLocally(
-            village,
-            snappedPos,
-            selectedBuildRule.footprint,
-            catalog.grid_width,
-            catalog.grid_height,
-            null
-          ),
+          valid:
+            hoverNearGrid &&
+            canPlaceLocally(
+              village,
+              snappedPos,
+              selectedBuildRule.footprint,
+              catalog.grid_width,
+              catalog.grid_height,
+              null
+            ),
         };
       }
     } else if (mode === "layout" && hoverTileFloat) {
+      const hoverNearGrid = isNearGrid(hoverTileFloat);
       if (layoutMoving !== null) {
         if (layoutMoving.type === "building") {
           const moving = draftBuildings.find((b) => b.id === layoutMoving?.id);
@@ -795,16 +802,18 @@ async function boot(): Promise<void> {
               level: moving.level,
               footprint: moving.footprint,
               pos: snappedPos,
-              valid: canPlaceInLists(
-                draftBuildings,
-                draftTraps,
-                snappedPos,
-                moving.footprint,
-                catalog.grid_width,
-                catalog.grid_height,
-                moving.id,
-                null
-              ),
+              valid:
+                hoverNearGrid &&
+                canPlaceInLists(
+                  draftBuildings,
+                  draftTraps,
+                  snappedPos,
+                  moving.footprint,
+                  catalog.grid_width,
+                  catalog.grid_height,
+                  moving.id,
+                  null
+                ),
             };
           }
         } else {
@@ -823,16 +832,18 @@ async function boot(): Promise<void> {
               level: movingT.level,
               footprint: fp,
               pos: snappedPos,
-              valid: canPlaceInLists(
-                draftBuildings,
-                draftTraps,
-                snappedPos,
-                fp,
-                catalog.grid_width,
-                catalog.grid_height,
-                null,
-                movingT.id
-              ),
+              valid:
+                hoverNearGrid &&
+                canPlaceInLists(
+                  draftBuildings,
+                  draftTraps,
+                  snappedPos,
+                  fp,
+                  catalog.grid_width,
+                  catalog.grid_height,
+                  null,
+                  movingT.id
+                ),
             };
           }
         }
@@ -855,16 +866,18 @@ async function boot(): Promise<void> {
               level: sample.level,
               footprint: sample.footprint,
               pos: snappedPos,
-              valid: canPlaceInLists(
-                draftBuildings,
-                draftTraps,
-                snappedPos,
-                sample.footprint,
-                catalog.grid_width,
-                catalog.grid_height,
-                null,
-                null
-              ),
+              valid:
+                hoverNearGrid &&
+                canPlaceInLists(
+                  draftBuildings,
+                  draftTraps,
+                  snappedPos,
+                  sample.footprint,
+                  catalog.grid_width,
+                  catalog.grid_height,
+                  null,
+                  null
+                ),
             };
           }
         } else {
@@ -885,16 +898,18 @@ async function boot(): Promise<void> {
               level: sample.level,
               footprint: fp,
               pos: snappedPos,
-              valid: canPlaceInLists(
-                draftBuildings,
-                draftTraps,
-                snappedPos,
-                fp,
-                catalog.grid_width,
-                catalog.grid_height,
-                null,
-                null
-              ),
+              valid:
+                hoverNearGrid &&
+                canPlaceInLists(
+                  draftBuildings,
+                  draftTraps,
+                  snappedPos,
+                  fp,
+                  catalog.grid_width,
+                  catalog.grid_height,
+                  null,
+                  null
+                ),
             };
           }
         }
@@ -2998,7 +3013,7 @@ async function boot(): Promise<void> {
   btnLayoutSave?.addEventListener("click", () => {
     saveLayoutDraft();
   });
-  document.getElementById("btn-layout-cancel-action")?.addEventListener("click", () => {
+  btnLayoutCancelAction?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
     layoutMoving = null;
     layoutStashBrush = null;
@@ -3163,6 +3178,10 @@ async function boot(): Promise<void> {
 
   canvas.addEventListener("pointerdown", (ev) => {
     sfx.unlock();
+    if (ev.button !== 0 || activePointerId !== null) {
+      return;
+    }
+    activePointerId = ev.pointerId;
     isDragging = true;
     dragMoved = false;
     dragStartX = ev.clientX;
@@ -3187,6 +3206,9 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointermove", (ev) => {
+    if (isDragging && ev.pointerId !== activePointerId) {
+      return;
+    }
     hoverTileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
     hoverTile = {
       x: Math.floor(hoverTileFloat.x),
@@ -3226,7 +3248,7 @@ async function boot(): Promise<void> {
         );
       }
     }
-    if (!dragMoved) {
+    if (!(isDragging && dragMoved)) {
       if (mode === "base" && movingBuildingId === null && selectedBuildRule === null) {
         const hitB = pickBuildingAtScreen(canvas, camera, bundle, village, ev.clientX, ev.clientY);
         hoveredBuildingId = hitB ? hitB.id : null;
@@ -3261,6 +3283,10 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointercancel", (ev) => {
+    if (!isDragging || ev.pointerId !== activePointerId) {
+      return;
+    }
+    activePointerId = null;
     isDragging = false;
     dragMoved = false;
     if (layoutDraggingTarget !== null) {
@@ -3278,10 +3304,13 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointerup", (ev) => {
-    if (!isDragging) {
+    if (!isDragging || ev.pointerId !== activePointerId) {
       return;
     }
+    activePointerId = null;
     isDragging = false;
+    const wasDragMoved = dragMoved;
+    dragMoved = false;
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
     }
@@ -3290,11 +3319,7 @@ async function boot(): Promise<void> {
       x: Math.floor(tileFloat.x),
       y: Math.floor(tileFloat.y),
     };
-    const nearGrid =
-      tileFloat.x >= -1 &&
-      tileFloat.y >= -1 &&
-      tileFloat.x <= catalog.grid_width + 1 &&
-      tileFloat.y <= catalog.grid_height + 1;
+    const nearGrid = isNearGrid(tileFloat);
 
     if (mode === "layout" && layoutDraggingTarget !== null) {
       const dropped = layoutDraggingTarget;
@@ -3367,7 +3392,7 @@ async function boot(): Promise<void> {
     }
 
     layoutDragCandidate = null;
-    if (dragMoved) {
+    if (wasDragMoved) {
       updateCanvasCursor();
       return;
     }
@@ -3793,9 +3818,18 @@ async function boot(): Promise<void> {
         return;
       }
       if (mode === "layout") {
-        if (layoutMoving !== null || layoutStashBrush !== null || layoutDraggingTarget !== null) {
+        if (
+          layoutMoving !== null ||
+          layoutStashBrush !== null ||
+          layoutDraggingTarget !== null ||
+          layoutDragCandidate !== null
+        ) {
           sfx.play("ui_back", 0.03);
-          if (layoutDraggingTarget !== null) {
+          if (layoutDraggingTarget !== null || layoutDragCandidate !== null) {
+            if (activePointerId !== null && canvas.hasPointerCapture(activePointerId)) {
+              canvas.releasePointerCapture(activePointerId);
+            }
+            activePointerId = null;
             isDragging = false;
             dragMoved = false;
           }
