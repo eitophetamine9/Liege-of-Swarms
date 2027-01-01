@@ -244,6 +244,10 @@ test "verify_all_timers_never_exceed_two_day_cap" {
         for lv in 1..=7 {
             let ucost = building_upgrade_cost(bk, lv.to_u8())
             assert ucost.duration_secs <= MAX_UPGRADE_SECS
+            if bk is .Wall {
+                assert ucost.duration_secs == 0
+                assert ucost.gold == 80 * lv
+            }
         }
     }
 
@@ -372,5 +376,156 @@ test "verify_paid_construction_lifecycle_invariants" {
         assert v.buildings[idx].level == 1
         assert v.upgrades.len() == 0
         assert has_valid_upgrade_invariants(v)
+    }
+}
+
+@tag("verify")
+test "verify_instant_wall_upgrades_across_all_core_tiers" {
+    for core_lv in 1..=7 {
+        provide { FixedClock(1000) } {
+            let v = new_starter_village(1000)
+            let tier = core_tier_spec(core_lv.to_u8())
+            v.core_level = core_lv.to_u8()
+            v.builder_count = tier.max_builders
+            v.gold = 50_000
+            v.elixir = 50_000
+            v.buildings[0] = PlacedBuilding {
+                id: 1,
+                kind: .Core,
+                level: core_lv.to_u8(),
+                pos: GridPos { x: 18, y: 18 },
+                footprint: Footprint { w: 3, h: 3 },
+                orb_mode: .SingleRamping
+            }
+
+            place_building(mut v, PlacedBuilding {
+                id: 50,
+                kind: .Defense { kind: .Ballista },
+                level: 1,
+                pos: GridPos { x: 4, y: 4 },
+                footprint: Footprint { w: 2, h: 2 },
+                orb_mode: .SingleRamping
+            })?
+
+            if core_lv == 1 {
+                start_upgrade(mut v, 0, 1, 600)?
+            } else {
+                let target_ids: Vec<u32> = [2, 3, 4, 5, 50]
+                for b_id in 0..tier.max_builders {
+                    start_upgrade(mut v, b_id, target_ids[b_id.to_u64()], 600)?
+                }
+                assert v.upgrades.len() == tier.max_builders.to_u64()
+            }
+            let active_before = v.upgrades.len()
+
+            for expected in 2..=core_lv {
+                let cur_lv = expected - 1
+                let g_before = v.gold
+                start_upgrade_with_cost(mut v, 0, 6)?
+                assert v.gold == g_before - 80 * cur_lv
+                assert v.upgrades.len() == active_before
+                let .Some(w_idx) = find_building_index(v, 6) else {
+                    assert false
+                    return
+                }
+                assert v.buildings[w_idx].level == expected.to_u8()
+                assert has_valid_upgrade_invariants(v)
+            }
+
+            let blocked = try start_upgrade_with_cost(mut v, 0, 6)
+            assert blocked is .Err(.MaxCoreLevelReached)
+        }
+    }
+}
+
+@tag("verify")
+test "verify_apply_layout_invariants_and_rejection_matrix" {
+    provide { FixedClock(2000) } {
+        let v = new_starter_village(2000)
+        v.core_level = 6
+        v.gold = 10_000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 6,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        place_building(mut v, PlacedBuilding {
+            id: 12,
+            kind: .Defense { kind: .WrathfulOrb },
+            level: 4,
+            pos: GridPos { x: 8, y: 8 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .MultiTarget
+        })?
+        v.traps.push(PlacedTrap { id: 102, kind: .Cloud, level: 3, pos: GridPos { x: 15, y: 21 } })
+        start_upgrade_with_cost(mut v, 0, 2)?
+
+        let base_b: Vec<BuildingPlacement> = [
+            BuildingPlacement { id: 1, pos: GridPos { x: 25, y: 25 } },
+            BuildingPlacement { id: 2, pos: GridPos { x: 22, y: 18 } },
+            BuildingPlacement { id: 3, pos: GridPos { x: 15, y: 18 } },
+            BuildingPlacement { id: 4, pos: GridPos { x: 1, y: 1 } },
+            BuildingPlacement { id: 5, pos: GridPos { x: 35, y: 1 } },
+            BuildingPlacement { id: 6, pos: GridPos { x: 0, y: 39 } },
+            BuildingPlacement { id: 7, pos: GridPos { x: 1, y: 39 } },
+            BuildingPlacement { id: 8, pos: GridPos { x: 2, y: 39 } },
+            BuildingPlacement { id: 9, pos: GridPos { x: 3, y: 39 } },
+            BuildingPlacement { id: 10, pos: GridPos { x: 4, y: 39 } },
+            BuildingPlacement { id: 12, pos: GridPos { x: 38, y: 38 } }
+        ]
+        let base_t: Vec<TrapPlacement> = [
+            TrapPlacement { id: 101, pos: GridPos { x: 0, y: 0 } },
+            TrapPlacement { id: 102, pos: GridPos { x: 39, y: 0 } }
+        ]
+
+        let snapshot = v.clone()
+        apply_layout(mut v, base_b, base_t)?
+        assert has_valid_upgrade_invariants(v)
+        assert v.upgrades == snapshot.upgrades
+        assert v.gold == snapshot.gold
+        assert v.elixir == snapshot.elixir
+        assert v.buildings[10].orb_mode is .MultiTarget
+        assert v.buildings[10].level == 4
+        assert v.traps[1].level == 3
+
+        let after_valid = v.clone()
+
+        let missing_id = base_b.clone()
+        missing_id[5] = BuildingPlacement { id: 999, pos: GridPos { x: 0, y: 39 } }
+        assert (try apply_layout(mut v, missing_id, base_t)) is .Err(.InvalidLayout)
+        assert v == after_valid
+
+        let dup_id = base_b.clone()
+        dup_id[5] = BuildingPlacement { id: 7, pos: GridPos { x: 0, y: 39 } }
+        assert (try apply_layout(mut v, dup_id, base_t)) is .Err(.InvalidLayout)
+        assert v == after_valid
+
+        let col_bb = base_b.clone()
+        col_bb[1] = BuildingPlacement { id: 2, pos: GridPos { x: 26, y: 26 } }
+        assert (try apply_layout(mut v, col_bb, base_t)) is .Err(.Collision)
+        assert v == after_valid
+
+        let col_bt = base_t.clone()
+        col_bt[0] = TrapPlacement { id: 101, pos: GridPos { x: 39, y: 39 } }
+        assert (try apply_layout(mut v, base_b, col_bt)) is .Err(.Collision)
+        assert v == after_valid
+
+        let col_tt = base_t.clone()
+        col_tt[1] = TrapPlacement { id: 102, pos: GridPos { x: 0, y: 0 } }
+        assert (try apply_layout(mut v, base_b, col_tt)) is .Err(.Collision)
+        assert v == after_valid
+
+        let oob_b = base_b.clone()
+        oob_b[10] = BuildingPlacement { id: 12, pos: GridPos { x: 39, y: 38 } }
+        assert (try apply_layout(mut v, oob_b, base_t)) is .Err(.OutOfBounds)
+        assert v == after_valid
+
+        let oob_t = base_t.clone()
+        oob_t[0] = TrapPlacement { id: 101, pos: GridPos { x: 0, y: 40 } }
+        assert (try apply_layout(mut v, base_b, oob_t)) is .Err(.OutOfBounds)
+        assert v == after_valid
     }
 }

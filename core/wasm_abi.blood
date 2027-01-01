@@ -90,6 +90,13 @@ pub struct MoveBuildingRequest {
 }
 
 @derive(std.Json)
+pub struct ApplyLayoutRequest {
+    pub village: VillageState
+    pub buildings: Vec<BuildingPlacement>
+    pub traps: Vec<TrapPlacement>
+}
+
+@derive(std.Json)
 pub struct StartUpgradeRequest {
     pub village: VillageState
     pub builder_id: u8
@@ -300,7 +307,7 @@ pub fn build_catalog() -> CoreCatalog {
         TranscendentUnlockSpec { kind: .CountRaatid, unlock_core: transcendent_unlock_core(.CountRaatid) }
     ]
     CoreCatalog {
-        version: 6,
+        version: 7,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -421,7 +428,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    6
+    7
 }
 
 @export("liege_max_core_level")
@@ -577,6 +584,25 @@ pub fn liege_move_building_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
             }
             let v = req.village
             let res = try move_building(mut v, req.building_id, req.new_pos)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_apply_layout_json")
+pub fn liege_apply_layout_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<ApplyLayoutRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try apply_layout(mut v, req.buildings, req.traps)
             match res {
                 .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
                 .Err(_) => -4

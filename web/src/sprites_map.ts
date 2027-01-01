@@ -89,17 +89,21 @@ export const DISPLAY_LABELS: Record<string, string> = {
   Mist: "Totem of Mist",
 };
 
-export function spriteKeyForBuilding(kind: BuildingKindJson): string {
+export function spriteKeyForBuilding(kind: BuildingKindJson, level?: number): string {
+  let base: string;
   if (kind === "Core") {
-    return "building.core";
+    base = "building.core";
+  } else if (kind === "Wall") {
+    base = "building.wall";
+  } else if ("Defense" in kind) {
+    base = DEFENSE_KEYS[kind.Defense.kind] ?? "defense.ballista";
+  } else {
+    base = OFFENSE_KEYS[kind.Offense.kind] ?? "offense.training_center";
   }
-  if (kind === "Wall") {
-    return "building.wall";
+  if (level !== undefined && level >= 1 && level <= 7) {
+    return `${base}.lv${level}`;
   }
-  if ("Defense" in kind) {
-    return DEFENSE_KEYS[kind.Defense.kind] ?? "defense.ballista";
-  }
-  return OFFENSE_KEYS[kind.Offense.kind] ?? "offense.training_center";
+  return base;
 }
 
 export function buildingKindName(kind: BuildingKindJson): string {

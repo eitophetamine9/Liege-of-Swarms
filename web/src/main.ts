@@ -1,12 +1,14 @@
-import { loadAssetBundle, type AssetBundle } from "./assets.js";
+import { loadAssetBundle, type AssetBundle, type LoadedSprite } from "./assets.js";
 import { SoundManager } from "./audio.js";
 import {
   centerCameraOnGrid,
   clampCamera,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  pickBuildingAtScreen,
+  pickTrapAtScreen,
   renderGameCanvas,
-  screenToTile,
+  screenToTileFloat,
   zoomCameraAt,
   type GridCamera,
   type PlacementGhost,
@@ -23,6 +25,7 @@ import {
   spriteKeyForBuilding,
   spriteKeyForTotem,
   spriteKeyForTranscendent,
+  spriteKeyForTrap,
   spriteKeyForUnit,
 } from "./sprites_map.js";
 import {
@@ -41,6 +44,7 @@ import {
   type Footprint,
   type GridPos,
   type PlacedBuildingPayload,
+  type PlacedTrapPayload,
   type RaidFramePayload,
   type RaidReplayPayload,
   type UnitLevelsPayload,
@@ -67,6 +71,14 @@ type ActiveModal =
   | "core_tiers"
   | "building_info"
   | "settings";
+
+type LayoutTarget =
+  | { type: "building"; id: number }
+  | { type: "trap"; id: number };
+
+type LayoutStashBrush =
+  | { type: "building"; kindName: string; level: number }
+  | { type: "trap"; kind: string; level: number };
 
 const UNIT_LIST = ["Heretics", "Sharpshooter", "Crusader", "CavalryKnights", "Brutes", "Gryphon", "Wyrm"];
 const TRANSCENDENT_LIST = ["Krypton", "Euphenia", "Midas", "CountRaatid"];
@@ -162,22 +174,61 @@ function formatBuildCost(gold: number, elixir: number): string {
   return "Free";
 }
 
-function canPlaceLocally(
-  village: VillageStatePayload,
+function resolveBuildingSprite(
+  bundle: AssetBundle,
+  kind: BuildingKindJson,
+  level?: number
+): LoadedSprite | undefined {
+  return (
+    bundle.sprites.get(spriteKeyForBuilding(kind, level)) ??
+    bundle.sprites.get(spriteKeyForBuilding(kind))
+  );
+}
+
+function centeredTileForFootprint(
+  tileFloat: { x: number; y: number },
+  fp: Footprint,
+  gridW: number,
+  gridH: number
+): GridPos {
+  const rawX = Math.round(tileFloat.x - fp.w / 2);
+  const rawY = Math.round(tileFloat.y - fp.h / 2);
+  return {
+    x: Math.max(0, Math.min(gridW - fp.w, rawX)),
+    y: Math.max(0, Math.min(gridH - fp.h, rawY)),
+  };
+}
+
+function cloneBuilding(b: PlacedBuildingPayload): PlacedBuildingPayload {
+  return {
+    ...b,
+    pos: { x: b.pos.x, y: b.pos.y },
+    footprint: { w: b.footprint.w, h: b.footprint.h },
+  };
+}
+
+function cloneTrap(t: PlacedTrapPayload): PlacedTrapPayload {
+  return {
+    ...t,
+    pos: { x: t.pos.x, y: t.pos.y },
+  };
+}
+
+function canPlaceInLists(
+  buildings: PlacedBuildingPayload[],
+  traps: PlacedTrapPayload[],
   pos: GridPos,
   fp: Footprint,
   gridW: number,
   gridH: number,
-  ignoreId: number | null = null
+  ignoreBuildingId: number | null = null,
+  ignoreTrapId: number | null = null
 ): boolean {
-  if (ignoreId === null && village.buildings.length >= 256) {
-    return false;
-  }
   if (pos.x < 0 || pos.y < 0 || pos.x + fp.w > gridW || pos.y + fp.h > gridH) {
     return false;
   }
-  for (const b of village.buildings) {
-    if (ignoreId !== null && b.id === ignoreId) {
+  for (const b of buildings) {
+    if (ignoreBuildingId !== null && b.id === ignoreBuildingId) {
       continue;
     }
     const overlap =
@@ -189,7 +240,10 @@ function canPlaceLocally(
       return false;
     }
   }
-  for (const tr of village.traps) {
+  for (const tr of traps) {
+    if (ignoreTrapId !== null && tr.id === ignoreTrapId) {
+      continue;
+    }
     const overlap =
       pos.x < tr.pos.x + 1 &&
       pos.x + fp.w > tr.pos.x &&
@@ -200,6 +254,20 @@ function canPlaceLocally(
     }
   }
   return true;
+}
+
+function canPlaceLocally(
+  village: VillageStatePayload,
+  pos: GridPos,
+  fp: Footprint,
+  gridW: number,
+  gridH: number,
+  ignoreId: number | null = null
+): boolean {
+  if (ignoreId === null && village.buildings.length >= 256) {
+    return false;
+  }
+  return canPlaceInLists(village.buildings, village.traps, pos, fp, gridW, gridH, ignoreId, null);
 }
 
 function findBuildingAtTile(village: VillageStatePayload, tile: GridPos): PlacedBuildingPayload | null {
@@ -337,6 +405,7 @@ function collectOpenPerimeterTiles(targetMap: VillageStatePayload, gridW: number
 async function boot(): Promise<void> {
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement | null;
   const villageHud = document.getElementById("village-hud");
+  const layoutHud = document.getElementById("layout-hud");
   const raidHud = document.getElementById("raid-hud");
   const hudCoreMeta = document.getElementById("hud-core-meta");
   const hudActiveTimers = document.getElementById("hud-active-timers");
@@ -355,12 +424,25 @@ async function boot(): Promise<void> {
   const ctxSubtitle = document.getElementById("ctx-subtitle");
   const ctxActions = document.getElementById("ctx-actions");
 
+  const layoutStatusText = document.getElementById("layout-status-text");
+  const btnLayoutSave = document.getElementById("btn-layout-save") as HTMLButtonElement | null;
+  const layoutActionBanner = document.getElementById("layout-action-banner");
+  const layoutActionBannerText = document.getElementById("layout-action-banner-text");
+  const layoutSelectionDock = document.getElementById("layout-selection-dock");
+  const layoutSelSprite = document.getElementById("layout-sel-sprite") as HTMLImageElement | null;
+  const layoutSelTitle = document.getElementById("layout-sel-title");
+  const layoutSelSubtitle = document.getElementById("layout-sel-subtitle");
+  const layoutSelActions = document.getElementById("layout-sel-actions");
+  const layoutStashHint = document.getElementById("layout-stash-hint");
+  const layoutStashCards = document.getElementById("layout-stash-cards");
+
   const raidStageTitle = document.getElementById("raid-stage-title");
   const raidStageHint = document.getElementById("raid-stage-hint");
   const raidDestructionPct = document.getElementById("raid-destruction-pct");
   const raidRuneTabletHost = document.getElementById("raid-rune-tablet");
   const btnPlayPause = document.getElementById("btn-play-pause") as HTMLButtonElement | null;
   const btnSpeed = document.getElementById("btn-speed") as HTMLButtonElement | null;
+  const btnToggleTimeline = document.getElementById("btn-toggle-timeline") as HTMLButtonElement | null;
   const raidScrubberBar = document.getElementById("raid-scrubber-bar");
   const replayScrubber = document.getElementById("replay-scrubber") as HTMLInputElement | null;
   const replayReadout = document.getElementById("replay-readout");
@@ -490,13 +572,24 @@ async function boot(): Promise<void> {
   let unitStatsReport: UnitStatsReportPayload = core.unitStats(village);
   let villageLimits: VillageLimitsReportPayload = core.villageLimits(village);
 
-  let mode: "base" | "raid" = "base";
+  let mode: "base" | "layout" | "raid" = "base";
   let camera: GridCamera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
   let selectedBuildRule: BuildingRuleSpecPayload | null = null;
   let selectedBuildingId: number | null = null;
   let movingBuildingId: number | null = null;
   let hoverTile: GridPos | null = null;
+  let hoverTileFloat: { x: number; y: number } | null = null;
+  let hoveredBuildingId: number | null = null;
+  let hoveredTrapId: number | null = null;
   let activeModal: ActiveModal = null;
+
+  let draftBuildings: PlacedBuildingPayload[] = [];
+  let draftTraps: PlacedTrapPayload[] = [];
+  let stashedBuildings: PlacedBuildingPayload[] = [];
+  let stashedTraps: PlacedTrapPayload[] = [];
+  let layoutSelected: LayoutTarget | null = null;
+  let layoutMoving: LayoutTarget | null = null;
+  let layoutStashBrush: LayoutStashBrush | null = null;
 
   let raidTargetCampaignId: number | null = null;
   let raidTrayCategory: RaidBrush["category"] = "unit";
@@ -505,6 +598,7 @@ async function boot(): Promise<void> {
   let replay: RaidReplayPayload | null = null;
   let replayFrameIdx = 0;
   let playing = false;
+  let timelineVisible = false;
   let battleLocked = false;
   let raidClaimed = false;
   let lastClaimResult: CampaignClaimResultPayload | null = null;
@@ -572,7 +666,36 @@ async function boot(): Promise<void> {
     }
   }
 
+  function updateCanvasCursor(): void {
+    if (!canvas) {
+      return;
+    }
+    if (isDragging && dragMoved) {
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+    const isAimingPlacement =
+      (mode === "base" && (movingBuildingId !== null || selectedBuildRule !== null)) ||
+      (mode === "layout" && (layoutMoving !== null || layoutStashBrush !== null)) ||
+      mode === "raid";
+    if (isAimingPlacement) {
+      canvas.style.cursor = "crosshair";
+      return;
+    }
+    const isHoveringTarget =
+      (mode === "base" && hoveredBuildingId !== null) ||
+      (mode === "layout" && (hoveredBuildingId !== null || hoveredTrapId !== null));
+    canvas.style.cursor = isHoveringTarget ? "pointer" : "grab";
+  }
+
   function activeMapVillage(): VillageStatePayload {
+    if (mode === "layout") {
+      return {
+        ...village,
+        buildings: draftBuildings,
+        traps: draftTraps,
+      };
+    }
     if (mode === "raid" && raidTargetCampaignId !== null) {
       const stage = campaigns.find((c) => c.id === raidTargetCampaignId);
       if (stage) {
@@ -607,31 +730,168 @@ async function boot(): Promise<void> {
     }
     const mapVillage = activeMapVillage();
     let ghost: PlacementGhost | null = null;
-    if (mode === "base" && hoverTile) {
+    if (mode === "base" && hoverTileFloat) {
       if (movingBuildingId !== null) {
         const moving = village.buildings.find((b) => b.id === movingBuildingId);
         if (moving) {
+          const snappedPos = centeredTileForFootprint(
+            hoverTileFloat,
+            moving.footprint,
+            catalog.grid_width,
+            catalog.grid_height
+          );
           ghost = {
+            entityType: "building",
             kind: moving.kind,
+            level: moving.level,
             footprint: moving.footprint,
-            pos: hoverTile,
-            valid: canPlaceLocally(village, hoverTile, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
+            pos: snappedPos,
+            valid: canPlaceLocally(village, snappedPos, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
           };
         }
       } else if (selectedBuildRule) {
+        const snappedPos = centeredTileForFootprint(
+          hoverTileFloat,
+          selectedBuildRule.footprint,
+          catalog.grid_width,
+          catalog.grid_height
+        );
         ghost = {
+          entityType: "building",
           kind: selectedBuildRule.kind,
+          level: 1,
           footprint: selectedBuildRule.footprint,
-          pos: hoverTile,
+          pos: snappedPos,
           valid: canPlaceLocally(
             village,
-            hoverTile,
+            snappedPos,
             selectedBuildRule.footprint,
             catalog.grid_width,
             catalog.grid_height,
             null
           ),
         };
+      }
+    } else if (mode === "layout" && hoverTileFloat) {
+      if (layoutMoving !== null) {
+        if (layoutMoving.type === "building") {
+          const moving = draftBuildings.find((b) => b.id === layoutMoving?.id);
+          if (moving) {
+            const snappedPos = centeredTileForFootprint(
+              hoverTileFloat,
+              moving.footprint,
+              catalog.grid_width,
+              catalog.grid_height
+            );
+            ghost = {
+              entityType: "building",
+              kind: moving.kind,
+              level: moving.level,
+              footprint: moving.footprint,
+              pos: snappedPos,
+              valid: canPlaceInLists(
+                draftBuildings,
+                draftTraps,
+                snappedPos,
+                moving.footprint,
+                catalog.grid_width,
+                catalog.grid_height,
+                moving.id,
+                null
+              ),
+            };
+          }
+        } else {
+          const movingT = draftTraps.find((t) => t.id === layoutMoving?.id);
+          if (movingT) {
+            const fp: Footprint = { w: 1, h: 1 };
+            const snappedPos = centeredTileForFootprint(
+              hoverTileFloat,
+              fp,
+              catalog.grid_width,
+              catalog.grid_height
+            );
+            ghost = {
+              entityType: "trap",
+              trapKind: movingT.kind,
+              level: movingT.level,
+              footprint: fp,
+              pos: snappedPos,
+              valid: canPlaceInLists(
+                draftBuildings,
+                draftTraps,
+                snappedPos,
+                fp,
+                catalog.grid_width,
+                catalog.grid_height,
+                null,
+                movingT.id
+              ),
+            };
+          }
+        }
+      } else if (layoutStashBrush !== null) {
+        const activeBrush = layoutStashBrush;
+        if (activeBrush.type === "building") {
+          const sample = stashedBuildings.find(
+            (b) => buildingKindName(b.kind) === activeBrush.kindName && b.level === activeBrush.level
+          );
+          if (sample) {
+            const snappedPos = centeredTileForFootprint(
+              hoverTileFloat,
+              sample.footprint,
+              catalog.grid_width,
+              catalog.grid_height
+            );
+            ghost = {
+              entityType: "building",
+              kind: sample.kind,
+              level: sample.level,
+              footprint: sample.footprint,
+              pos: snappedPos,
+              valid: canPlaceInLists(
+                draftBuildings,
+                draftTraps,
+                snappedPos,
+                sample.footprint,
+                catalog.grid_width,
+                catalog.grid_height,
+                null,
+                null
+              ),
+            };
+          }
+        } else {
+          const sample = stashedTraps.find(
+            (t) => t.kind === activeBrush.kind && t.level === activeBrush.level
+          );
+          if (sample) {
+            const fp: Footprint = { w: 1, h: 1 };
+            const snappedPos = centeredTileForFootprint(
+              hoverTileFloat,
+              fp,
+              catalog.grid_width,
+              catalog.grid_height
+            );
+            ghost = {
+              entityType: "trap",
+              trapKind: sample.kind,
+              level: sample.level,
+              footprint: fp,
+              pos: snappedPos,
+              valid: canPlaceInLists(
+                draftBuildings,
+                draftTraps,
+                snappedPos,
+                fp,
+                catalog.grid_width,
+                catalog.grid_height,
+                null,
+                null
+              ),
+            };
+          }
+        }
       }
     }
 
@@ -648,8 +908,22 @@ async function boot(): Promise<void> {
       nowSecs,
       animTimeMs,
       reducedMotion,
-      selectedBuildingId,
-      movingBuildingId,
+      selectedBuildingId:
+        mode === "layout"
+          ? layoutSelected?.type === "building"
+            ? layoutSelected.id
+            : null
+          : selectedBuildingId,
+      movingBuildingId:
+        mode === "layout"
+          ? layoutMoving?.type === "building"
+            ? layoutMoving.id
+            : null
+          : movingBuildingId,
+      hoveredBuildingId,
+      selectedTrapId: mode === "layout" && layoutSelected?.type === "trap" ? layoutSelected.id : null,
+      movingTrapId: mode === "layout" && layoutMoving?.type === "trap" ? layoutMoving.id : null,
+      hoveredTrapId: mode === "layout" ? hoveredTrapId : null,
       hoverTile,
       placementGhost: ghost,
       raidMarkers,
@@ -755,7 +1029,7 @@ async function boot(): Promise<void> {
       return;
     }
     const kindName = buildingKindName(b.kind);
-    const sp = bundle.sprites.get(spriteKeyForBuilding(b.kind));
+    const sp = resolveBuildingSprite(bundle, b.kind, b.level);
     if (sp) {
       ctxSprite.src = `./${sp.entry.path}`;
       ctxSprite.alt = labelFor(kindName);
@@ -792,15 +1066,18 @@ async function boot(): Promise<void> {
     moveBtn.addEventListener("click", () => {
       sfx.play("ui_click", 0.04);
       movingBuildingId = b.id;
+      hoveredBuildingId = null;
       renderPlacementBanner();
       renderContextDock();
+      updateCanvasCursor();
     });
     buttons.push(moveBtn);
 
     if (!activeUp && !isConstructing) {
       const maxForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
       const preview = core.buildingUpgradeCost(b.kind, b.level);
-      const hasBuilder = freeBuilderId(village) !== null;
+      const isInstant = preview.duration_secs === 0;
+      const hasBuilder = isInstant || freeBuilderId(village) !== null;
       const canAfford = village.gold >= preview.gold && village.elixir >= preview.elixir;
       const canUp = b.level < maxForB && hasBuilder && canAfford;
       const costStr = preview.gold > 0 ? `${preview.gold}G` : `${preview.elixir}E`;
@@ -816,19 +1093,27 @@ async function boot(): Promise<void> {
             : "UPG CORE FIRST"
           : !hasBuilder
             ? "NO BUILDER"
-            : `UPGRADE (${costStr}, ${formatDuration(preview.duration_secs)})`;
+            : isInstant
+              ? `UPGRADE LV ${b.level + 1} (${costStr}, Instant)`
+              : `UPGRADE (${costStr}, ${formatDuration(preview.duration_secs)})`;
       upBtn.addEventListener("click", () => {
-        const bId = freeBuilderId(village);
+        const bId = isInstant ? 0 : freeBuilderId(village);
         if (bId === null) {
           sfx.play("ui_error", 0.02);
           showToast("No free builders available", true);
           return;
         }
+        const targetLv = b.level + 1;
         try {
           village = core.startUpgradeAuto(nowSecs, village, bId, b.id);
           saveVillageLocal(village);
-          sfx.play("upgrade_start", 0.04);
-          showToast(`Upgrading ${labelFor(kindName)} to Lv ${b.level + 1}`);
+          if (isInstant) {
+            sfx.play("upgrade_done", 0.03);
+            showToast(`Upgraded ${labelFor(kindName)} to Lv ${targetLv}!`);
+          } else {
+            sfx.play("upgrade_start", 0.04);
+            showToast(`Upgrading ${labelFor(kindName)} to Lv ${targetLv}`);
+          }
           renderVillageHud();
         } catch (err) {
           sfx.play("ui_error", 0.02);
@@ -974,7 +1259,7 @@ async function boot(): Promise<void> {
       setModalHeader(
         "Village Shop",
         `Core Lv ${village.core_level} | Free Builders ${freeBuilders}/${village.builder_count} | Walls build instantly`,
-        "building.core"
+        resolveBuildingSprite(bundle, "Core", village.core_level)?.key ?? "building.core"
       );
 
       const groups: ShopCategory[] = ["Defenses", "Offense", "Walls"];
@@ -1011,7 +1296,7 @@ async function boot(): Promise<void> {
             ? "shop-card clash-pill p-2.5 flex items-center gap-3 text-left hover:border-[#f7d66b] cursor-pointer"
             : "shop-card clash-pill p-2.5 flex items-center gap-3 text-left";
 
-          const sp = bundle.sprites.get(spriteKeyForBuilding(rule.kind));
+          const sp = resolveBuildingSprite(bundle, rule.kind, 1);
           if (sp) {
             const img = document.createElement("img");
             img.src = `./${sp.entry.path}`;
@@ -1088,8 +1373,10 @@ async function boot(): Promise<void> {
               movingBuildingId = null;
               selectedBuildingId = null;
               selectedBuildRule = rule;
+              hoveredBuildingId = null;
               closeModal(false);
               renderVillageHud();
+              updateCanvasCursor();
             });
           }
           grid.append(btn);
@@ -1443,7 +1730,7 @@ async function boot(): Promise<void> {
       setModalHeader(
         "Crystal Core Progression",
         "Core Levels 1 through 7 unlock Builders, Army Capacity, Bench Slots, Totems, and Transcendents",
-        "building.core"
+        resolveBuildingSprite(bundle, "Core", village.core_level)?.key ?? "building.core"
       );
       for (const t of catalog.core_tiers) {
         const row = document.createElement("div");
@@ -1466,7 +1753,7 @@ async function boot(): Promise<void> {
         setModalHeader(
           isConstructing ? `${labelFor(kindName)} (Constructing)` : `${labelFor(kindName)} (Lv ${b.level})`,
           `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`,
-          spriteKeyForBuilding(b.kind)
+          resolveBuildingSprite(bundle, b.kind, b.level)?.key ?? spriteKeyForBuilding(b.kind)
         );
         const card = document.createElement("div");
         card.className = "clash-pill p-4 space-y-2 font-num text-sm text-[#e6dccb]";
@@ -1485,7 +1772,7 @@ async function boot(): Promise<void> {
           } else {
             const preview = core.buildingUpgradeCost(b.kind, b.level);
             lines.push(`Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`);
-            lines.push(`Upgrade Duration: ${formatDuration(preview.duration_secs)}`);
+            lines.push(`Upgrade Duration: ${preview.duration_secs === 0 ? "Instant" : formatDuration(preview.duration_secs)}`);
           }
         }
 
@@ -1784,15 +2071,32 @@ async function boot(): Promise<void> {
       btnPlayPause.textContent = playing ? "PAUSE" : "PLAY";
     }
     if (btnSpeed) {
-      btnSpeed.textContent = `${playbackSpeed}x`;
+      btnSpeed.textContent = `SPEED ${playbackSpeed}x`;
+      btnSpeed.className =
+        playbackSpeed > 1
+          ? "clash-btn clash-btn-gold px-3.5 font-num text-xs"
+          : "clash-btn clash-btn-stone px-3.5 font-num text-xs";
+    }
+    if (btnToggleTimeline) {
+      btnToggleTimeline.textContent = timelineVisible ? "TIMELINE: ON" : "TIMELINE: OFF";
+      btnToggleTimeline.setAttribute("aria-pressed", timelineVisible ? "true" : "false");
+      btnToggleTimeline.className = timelineVisible
+        ? "clash-btn clash-btn-arcane raid-timeline-toggle px-3 font-num text-xs"
+        : "clash-btn clash-btn-stone raid-timeline-toggle px-3 font-num text-xs";
     }
 
     if (raidScrubberBar && replayScrubber && replayReadout) {
-      if (replay && replay.frames.length > 0) {
+      if (timelineVisible) {
         raidScrubberBar.classList.remove("hidden");
-        replayScrubber.max = String(replay.frames.length - 1);
-        replayScrubber.value = String(replayFrameIdx);
-        replayReadout.textContent = `Tick ${curFrame?.tick ?? 0}/${replay.total_ticks}`;
+        if (replay && replay.frames.length > 0) {
+          replayScrubber.max = String(replay.frames.length - 1);
+          replayScrubber.value = String(replayFrameIdx);
+          replayReadout.textContent = `Tick ${curFrame?.tick ?? 0}/${replay.total_ticks}`;
+        } else {
+          replayScrubber.max = "0";
+          replayScrubber.value = "0";
+          replayReadout.textContent = "Tick 0/0";
+        }
       } else {
         raidScrubberBar.classList.add("hidden");
       }
@@ -2004,6 +2308,403 @@ async function boot(): Promise<void> {
     returnBtn.focus();
   }
 
+  function renderLayoutHud(): void {
+    if (!layoutStatusText || !btnLayoutSave || !layoutStashCards || !layoutStashHint) {
+      return;
+    }
+    const totalB = draftBuildings.length + stashedBuildings.length;
+    const totalT = draftTraps.length + stashedTraps.length;
+    layoutStatusText.textContent = `Placed ${draftBuildings.length}/${totalB} Buildings | ${draftTraps.length}/${totalT} Traps`;
+    btnLayoutSave.disabled = stashedBuildings.length > 0 || stashedTraps.length > 0;
+
+    if (layoutActionBanner && layoutActionBannerText) {
+      if (layoutMoving !== null) {
+        if (layoutMoving.type === "building") {
+          const b = draftBuildings.find((item) => item.id === layoutMoving?.id);
+          if (b) {
+            layoutActionBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))} Lv ${b.level}: Click an open tile to place`;
+            layoutActionBanner.classList.remove("hidden");
+          } else {
+            layoutActionBanner.classList.add("hidden");
+          }
+        } else {
+          const tr = draftTraps.find((item) => item.id === layoutMoving?.id);
+          if (tr) {
+            layoutActionBannerText.textContent = `Moving ${labelFor(tr.kind)} Lv ${tr.level}: Click an open tile to place`;
+            layoutActionBanner.classList.remove("hidden");
+          } else {
+            layoutActionBanner.classList.add("hidden");
+          }
+        }
+      } else if (layoutStashBrush !== null) {
+        const activeBrush = layoutStashBrush;
+        if (activeBrush.type === "building") {
+          const remCount = stashedBuildings.filter(
+            (b) => buildingKindName(b.kind) === activeBrush.kindName && b.level === activeBrush.level
+          ).length;
+          const lvLabel = activeBrush.level === 0 ? "Constructing" : `Lv ${activeBrush.level}`;
+          layoutActionBannerText.textContent = `Placing ${labelFor(activeBrush.kindName)} ${lvLabel} (${remCount} left): Click open grass tiles`;
+          layoutActionBanner.classList.remove("hidden");
+        } else {
+          const remCount = stashedTraps.filter(
+            (t) => t.kind === activeBrush.kind && t.level === activeBrush.level
+          ).length;
+          layoutActionBannerText.textContent = `Placing ${labelFor(activeBrush.kind)} Lv ${activeBrush.level} (${remCount} left): Click open grass tiles`;
+          layoutActionBanner.classList.remove("hidden");
+        }
+      } else {
+        layoutActionBanner.classList.add("hidden");
+      }
+    }
+
+    if (layoutSelectionDock && layoutSelSprite && layoutSelTitle && layoutSelSubtitle && layoutSelActions) {
+      if (layoutSelected !== null && layoutMoving === null && layoutStashBrush === null) {
+        let validSelection = false;
+        if (layoutSelected.type === "building") {
+          const b = draftBuildings.find((item) => item.id === layoutSelected?.id);
+          if (b) {
+            validSelection = true;
+            const kindName = buildingKindName(b.kind);
+            const sp = resolveBuildingSprite(bundle, b.kind, b.level);
+            if (sp) {
+              layoutSelSprite.src = `./${sp.entry.path}`;
+              layoutSelSprite.alt = labelFor(kindName);
+            }
+            layoutSelTitle.textContent = b.level === 0 ? `${labelFor(kindName)} (Constructing)` : `${labelFor(kindName)} (Lv ${b.level})`;
+            layoutSelSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`;
+          }
+        } else {
+          const tr = draftTraps.find((item) => item.id === layoutSelected?.id);
+          if (tr) {
+            validSelection = true;
+            const sp = bundle.sprites.get(spriteKeyForTrap(tr.kind));
+            if (sp) {
+              layoutSelSprite.src = `./${sp.entry.path}`;
+              layoutSelSprite.alt = labelFor(tr.kind);
+            }
+            layoutSelTitle.textContent = `${labelFor(tr.kind)} (Lv ${tr.level})`;
+            layoutSelSubtitle.textContent = `Tile (${tr.pos.x}, ${tr.pos.y}) | Trap 1x1`;
+          }
+        }
+
+        if (validSelection) {
+          const target = layoutSelected;
+          const moveBtn = document.createElement("button");
+          moveBtn.type = "button";
+          moveBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
+          moveBtn.textContent = "MOVE";
+          moveBtn.addEventListener("click", () => {
+            sfx.play("ui_click", 0.04);
+            layoutMoving = target;
+            layoutStashBrush = null;
+            hoveredBuildingId = null;
+            hoveredTrapId = null;
+            renderLayoutHud();
+            updateCanvasCursor();
+          });
+
+          const stashBtn = document.createElement("button");
+          stashBtn.type = "button";
+          stashBtn.className = "clash-btn clash-btn-stone px-3 font-num text-xs";
+          stashBtn.textContent = "STASH";
+          stashBtn.addEventListener("click", () => {
+            stashLayoutTarget(target);
+          });
+
+          const deselectBtn = document.createElement("button");
+          deselectBtn.type = "button";
+          deselectBtn.className = "clash-btn clash-btn-stone px-3 font-num text-xs";
+          deselectBtn.textContent = "DESELECT";
+          deselectBtn.addEventListener("click", () => {
+            sfx.play("ui_back", 0.04);
+            layoutSelected = null;
+            renderLayoutHud();
+          });
+
+          layoutSelActions.replaceChildren(moveBtn, stashBtn, deselectBtn);
+          layoutSelectionDock.classList.remove("hidden");
+        } else {
+          layoutSelected = null;
+          layoutSelectionDock.classList.add("hidden");
+        }
+      } else {
+        layoutSelectionDock.classList.add("hidden");
+      }
+    }
+
+    const totalStashed = stashedBuildings.length + stashedTraps.length;
+    if (totalStashed === 0) {
+      layoutStashHint.textContent = "All buildings and traps placed. Ready to save!";
+      const emptyNote = document.createElement("div");
+      emptyNote.className = "font-num text-xs text-[#7be6ed] px-2 py-2";
+      emptyNote.textContent = "Stash empty. Click any building or trap to move or stash it, or click Save Layout.";
+      layoutStashCards.replaceChildren(emptyNote);
+      return;
+    }
+
+    layoutStashHint.textContent = `${totalStashed} item${totalStashed === 1 ? "" : "s"} in stash | Click a group to place`;
+
+    interface StashBuildingGroup {
+      kindName: string;
+      kind: BuildingKindJson;
+      level: number;
+      count: number;
+    }
+    const bGroupMap = new Map<string, StashBuildingGroup>();
+    for (const b of stashedBuildings) {
+      const kn = buildingKindName(b.kind);
+      const key = `${kn}::${b.level}`;
+      const existing = bGroupMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        bGroupMap.set(key, { kindName: kn, kind: b.kind, level: b.level, count: 1 });
+      }
+    }
+    const catRank = (k: BuildingKindJson): number => {
+      if (k === "Core") {
+        return 0;
+      }
+      if (typeof k === "object" && "Defense" in k) {
+        return 1;
+      }
+      if (typeof k === "object" && "Offense" in k) {
+        return 2;
+      }
+      return 3;
+    };
+    const bGroups = [...bGroupMap.values()].sort((a, b) => {
+      const ra = catRank(a.kind);
+      const rb = catRank(b.kind);
+      if (ra !== rb) {
+        return ra - rb;
+      }
+      const nameCmp = labelFor(a.kindName).localeCompare(labelFor(b.kindName));
+      if (nameCmp !== 0) {
+        return nameCmp;
+      }
+      return a.level - b.level;
+    });
+
+    interface StashTrapGroup {
+      kind: string;
+      level: number;
+      count: number;
+    }
+    const tGroupMap = new Map<string, StashTrapGroup>();
+    for (const tr of stashedTraps) {
+      const key = `${tr.kind}::${tr.level}`;
+      const existing = tGroupMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        tGroupMap.set(key, { kind: tr.kind, level: tr.level, count: 1 });
+      }
+    }
+    const tGroups = [...tGroupMap.values()].sort((a, b) => {
+      const nameCmp = labelFor(a.kind).localeCompare(labelFor(b.kind));
+      if (nameCmp !== 0) {
+        return nameCmp;
+      }
+      return a.level - b.level;
+    });
+
+    const cards: HTMLElement[] = [];
+
+    for (const grp of bGroups) {
+      const isActive =
+        layoutStashBrush !== null &&
+        layoutStashBrush.type === "building" &&
+        layoutStashBrush.kindName === grp.kindName &&
+        layoutStashBrush.level === grp.level;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = isActive ? "layout-stash-card selected" : "layout-stash-card";
+
+      const badge = document.createElement("span");
+      badge.className = "stash-count-pill";
+      badge.textContent = `x${grp.count}`;
+      card.append(badge);
+
+      const sp = resolveBuildingSprite(bundle, grp.kind, grp.level);
+      if (sp) {
+        const img = document.createElement("img");
+        img.src = `./${sp.entry.path}`;
+        img.alt = labelFor(grp.kindName);
+        img.className = "pixelated w-9 h-9 object-contain";
+        card.append(img);
+      }
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+      nameEl.textContent = labelFor(grp.kindName);
+      card.append(nameEl);
+
+      const subEl = document.createElement("div");
+      subEl.className = "font-num text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
+      subEl.textContent = grp.level === 0 ? "Building" : `Lv ${grp.level}`;
+      card.append(subEl);
+
+      card.addEventListener("click", () => {
+        sfx.play("ui_click", 0.04);
+        layoutSelected = null;
+        layoutMoving = null;
+        hoveredBuildingId = null;
+        hoveredTrapId = null;
+        if (isActive) {
+          layoutStashBrush = null;
+        } else {
+          layoutStashBrush = { type: "building", kindName: grp.kindName, level: grp.level };
+        }
+        renderLayoutHud();
+        updateCanvasCursor();
+      });
+      cards.push(card);
+    }
+
+    for (const grp of tGroups) {
+      const isActive =
+        layoutStashBrush !== null &&
+        layoutStashBrush.type === "trap" &&
+        layoutStashBrush.kind === grp.kind &&
+        layoutStashBrush.level === grp.level;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = isActive ? "layout-stash-card selected" : "layout-stash-card";
+
+      const badge = document.createElement("span");
+      badge.className = "stash-count-pill";
+      badge.textContent = `x${grp.count}`;
+      card.append(badge);
+
+      const sp = bundle.sprites.get(spriteKeyForTrap(grp.kind));
+      if (sp) {
+        const img = document.createElement("img");
+        img.src = `./${sp.entry.path}`;
+        img.alt = labelFor(grp.kind);
+        img.className = "pixelated w-9 h-9 object-contain";
+        card.append(img);
+      }
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+      nameEl.textContent = labelFor(grp.kind);
+      card.append(nameEl);
+
+      const subEl = document.createElement("div");
+      subEl.className = "font-num text-[10px] font-semibold text-[#f7d66b] leading-tight text-center";
+      subEl.textContent = `Trap Lv ${grp.level}`;
+      card.append(subEl);
+
+      card.addEventListener("click", () => {
+        sfx.play("ui_click", 0.04);
+        layoutSelected = null;
+        layoutMoving = null;
+        hoveredBuildingId = null;
+        hoveredTrapId = null;
+        if (isActive) {
+          layoutStashBrush = null;
+        } else {
+          layoutStashBrush = { type: "trap", kind: grp.kind, level: grp.level };
+        }
+        renderLayoutHud();
+        updateCanvasCursor();
+      });
+      cards.push(card);
+    }
+
+    layoutStashCards.replaceChildren(...cards);
+  }
+
+  function stashLayoutTarget(target: LayoutTarget): void {
+    if (target.type === "building") {
+      const idx = draftBuildings.findIndex((b) => b.id === target.id);
+      if (idx >= 0) {
+        const removed = draftBuildings.splice(idx, 1)[0];
+        if (removed) {
+          stashedBuildings.push(removed);
+        }
+      }
+    } else {
+      const idx = draftTraps.findIndex((t) => t.id === target.id);
+      if (idx >= 0) {
+        const removed = draftTraps.splice(idx, 1)[0];
+        if (removed) {
+          stashedTraps.push(removed);
+        }
+      }
+    }
+    sfx.play("ui_back", 0.04);
+    layoutSelected = null;
+    layoutMoving = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+    renderLayoutHud();
+    updateCanvasCursor();
+  }
+
+  function enterLayoutMode(): void {
+    closeModal(false);
+    selectedBuildingId = null;
+    movingBuildingId = null;
+    selectedBuildRule = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+
+    draftBuildings = village.buildings.map(cloneBuilding);
+    draftTraps = village.traps.map(cloneTrap);
+    stashedBuildings = [];
+    stashedTraps = [];
+    layoutSelected = null;
+    layoutMoving = null;
+    layoutStashBrush = null;
+
+    mode = "layout";
+    villageHud?.classList.add("hidden");
+    raidHud?.classList.add("hidden");
+    layoutHud?.classList.remove("hidden");
+
+    sfx.play("panel_open", 0.03);
+    renderLayoutHud();
+    updateCanvasCursor();
+  }
+
+  function exitLayoutMode(playAudio = true): void {
+    mode = "base";
+    layoutSelected = null;
+    layoutMoving = null;
+    layoutStashBrush = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+    layoutHud?.classList.add("hidden");
+    villageHud?.classList.remove("hidden");
+    if (playAudio) {
+      sfx.play("ui_back", 0.03);
+    }
+    renderVillageHud();
+    updateCanvasCursor();
+  }
+
+  function saveLayoutDraft(): void {
+    if (stashedBuildings.length > 0 || stashedTraps.length > 0) {
+      sfx.play("ui_error", 0.02);
+      showToast("Place all stashed buildings and traps before saving", true);
+      return;
+    }
+    try {
+      const buildingPlacements = draftBuildings.map((b) => ({ id: b.id, pos: b.pos }));
+      const trapPlacements = draftTraps.map((t) => ({ id: t.id, pos: t.pos }));
+      village = core.applyLayout(village, buildingPlacements, trapPlacements);
+      saveVillageLocal(village);
+      sfx.play("ui_confirm", 0.04);
+      showToast("Village layout saved!");
+      exitLayoutMode(false);
+    } catch (err) {
+      sfx.play("ui_error", 0.02);
+      showToast(err instanceof Error ? err.message : "Failed to save village layout", true);
+    }
+  }
+
   function enterRaidMode(campaignId: number | null): void {
     closeModal(false);
     resultModal?.classList.add("hidden");
@@ -2012,11 +2713,14 @@ async function boot(): Promise<void> {
     selectedBuildingId = null;
     movingBuildingId = null;
     selectedBuildRule = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
     raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
     replayFrameIdx = 0;
     frameAccumMs = 0;
     playing = false;
+    timelineVisible = false;
     battleLocked = false;
     raidClaimed = false;
     lastClaimResult = null;
@@ -2029,6 +2733,7 @@ async function boot(): Promise<void> {
     raidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? "Heretics" };
 
     villageHud?.classList.add("hidden");
+    layoutHud?.classList.add("hidden");
     raidHud?.classList.remove("hidden");
 
     const st = campaigns.find((c) => c.id === campaignId);
@@ -2044,6 +2749,7 @@ async function boot(): Promise<void> {
     sfx.play("battle_start", 0.02);
     renderRaidTray();
     updateBattleHudLive();
+    updateCanvasCursor();
   }
 
   function returnToVillage(): void {
@@ -2052,10 +2758,14 @@ async function boot(): Promise<void> {
     playing = false;
     replay = null;
     resultShown = false;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
     raidHud?.classList.add("hidden");
+    layoutHud?.classList.add("hidden");
     villageHud?.classList.remove("hidden");
     camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.2);
     renderVillageHud();
+    updateCanvasCursor();
   }
 
   function runRaidSimulation(preserveFrameTick = false): void {
@@ -2228,9 +2938,59 @@ async function boot(): Promise<void> {
     sfx.play("panel_open", 0.03);
     openModal("shop");
   });
+  document.getElementById("btn-open-layout")?.addEventListener("click", () => {
+    enterLayoutMode();
+  });
   document.getElementById("btn-open-settings")?.addEventListener("click", () => {
     sfx.play("panel_open", 0.03);
     openModal("settings");
+  });
+
+  document.getElementById("btn-layout-remove-all")?.addEventListener("click", () => {
+    if (draftBuildings.length === 0 && draftTraps.length === 0) {
+      return;
+    }
+    sfx.play("ui_back", 0.03);
+    stashedBuildings.push(...draftBuildings);
+    stashedTraps.push(...draftTraps);
+    draftBuildings = [];
+    draftTraps = [];
+    layoutSelected = null;
+    layoutMoving = null;
+    layoutStashBrush = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+    showToast("Moved all buildings and traps to stash");
+    renderLayoutHud();
+    updateCanvasCursor();
+  });
+  document.getElementById("btn-layout-reset")?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    draftBuildings = village.buildings.map(cloneBuilding);
+    draftTraps = village.traps.map(cloneTrap);
+    stashedBuildings = [];
+    stashedTraps = [];
+    layoutSelected = null;
+    layoutMoving = null;
+    layoutStashBrush = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+    showToast("Reset draft to saved village positions");
+    renderLayoutHud();
+    updateCanvasCursor();
+  });
+  document.getElementById("btn-layout-cancel")?.addEventListener("click", () => {
+    exitLayoutMode(true);
+  });
+  btnLayoutSave?.addEventListener("click", () => {
+    saveLayoutDraft();
+  });
+  document.getElementById("btn-layout-cancel-action")?.addEventListener("click", () => {
+    sfx.play("ui_back", 0.03);
+    layoutMoving = null;
+    layoutStashBrush = null;
+    renderLayoutHud();
+    updateCanvasCursor();
   });
   document.getElementById("btn-close-modal")?.addEventListener("click", () => closeModal(true));
   modalBackdrop?.addEventListener("click", (ev) => {
@@ -2255,9 +3015,10 @@ async function boot(): Promise<void> {
     selectedBuildRule = null;
     movingBuildingId = null;
     renderVillageHud();
+    updateCanvasCursor();
   });
 
-  document.getElementById("btn-zoom-in")?.addEventListener("click", () => {
+  const handleZoomIn = (): void => {
     sfx.play("ui_click", 0.04);
     camera = zoomCameraAt(
       canvas,
@@ -2268,8 +3029,8 @@ async function boot(): Promise<void> {
       catalog.grid_width,
       catalog.grid_height
     );
-  });
-  document.getElementById("btn-zoom-out")?.addEventListener("click", () => {
+  };
+  const handleZoomOut = (): void => {
     sfx.play("ui_click", 0.04);
     camera = zoomCameraAt(
       canvas,
@@ -2280,11 +3041,18 @@ async function boot(): Promise<void> {
       catalog.grid_width,
       catalog.grid_height
     );
-  });
-  document.getElementById("btn-reset-cam")?.addEventListener("click", () => {
+  };
+  const handleResetCam = (): void => {
     sfx.play("ui_click", 0.04);
     camera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
-  });
+  };
+
+  document.getElementById("btn-zoom-in")?.addEventListener("click", handleZoomIn);
+  document.getElementById("btn-zoom-out")?.addEventListener("click", handleZoomOut);
+  document.getElementById("btn-reset-cam")?.addEventListener("click", handleResetCam);
+  document.getElementById("btn-layout-zoom-in")?.addEventListener("click", handleZoomIn);
+  document.getElementById("btn-layout-zoom-out")?.addEventListener("click", handleZoomOut);
+  document.getElementById("btn-layout-reset-cam")?.addEventListener("click", handleResetCam);
 
   document.getElementById("btn-end-battle")?.addEventListener("click", () => {
     if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
@@ -2356,9 +3124,14 @@ async function boot(): Promise<void> {
   });
   btnSpeed?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
-    const speeds = [0.5, 1, 2, 4];
+    const speeds = [1, 2, 4, 8];
     const idx = speeds.indexOf(playbackSpeed);
     playbackSpeed = speeds[(idx + 1) % speeds.length] ?? 1;
+    updateBattleHudLive();
+  });
+  btnToggleTimeline?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    timelineVisible = !timelineVisible;
     updateBattleHudLive();
   });
   replayScrubber?.addEventListener("input", () => {
@@ -2387,7 +3160,11 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointermove", (ev) => {
-    hoverTile = screenToTile(canvas, camera, ev.clientX, ev.clientY);
+    hoverTileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
+    hoverTile = {
+      x: Math.floor(hoverTileFloat.x),
+      y: Math.floor(hoverTileFloat.y),
+    };
     if (isDragging) {
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
@@ -2395,6 +3172,8 @@ async function boot(): Promise<void> {
         dragMoved = true;
       }
       if (dragMoved) {
+        hoveredBuildingId = null;
+        hoveredTrapId = null;
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / Math.max(1, rect.width);
         const scaleY = canvas.height / Math.max(1, rect.height);
@@ -2410,6 +3189,38 @@ async function boot(): Promise<void> {
         );
       }
     }
+    if (!dragMoved) {
+      if (mode === "base" && movingBuildingId === null && selectedBuildRule === null) {
+        const hitB = pickBuildingAtScreen(canvas, camera, bundle, village, ev.clientX, ev.clientY);
+        hoveredBuildingId = hitB ? hitB.id : null;
+        hoveredTrapId = null;
+      } else if (mode === "layout" && layoutMoving === null && layoutStashBrush === null) {
+        const draftMap = activeMapVillage();
+        const hitB = pickBuildingAtScreen(canvas, camera, bundle, draftMap, ev.clientX, ev.clientY);
+        if (hitB) {
+          hoveredBuildingId = hitB.id;
+          hoveredTrapId = null;
+        } else {
+          hoveredBuildingId = null;
+          const hitT = pickTrapAtScreen(canvas, camera, draftMap, ev.clientX, ev.clientY);
+          hoveredTrapId = hitT ? hitT.id : null;
+        }
+      } else {
+        hoveredBuildingId = null;
+        hoveredTrapId = null;
+      }
+    }
+    updateCanvasCursor();
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    if (!isDragging) {
+      hoverTile = null;
+      hoverTileFloat = null;
+      hoveredBuildingId = null;
+      hoveredTrapId = null;
+      updateCanvasCursor();
+    }
   });
 
   canvas.addEventListener("pointercancel", (ev) => {
@@ -2418,6 +3229,7 @@ async function boot(): Promise<void> {
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
     }
+    updateCanvasCursor();
   });
 
   canvas.addEventListener("pointerup", (ev) => {
@@ -2429,38 +3241,59 @@ async function boot(): Promise<void> {
       canvas.releasePointerCapture(ev.pointerId);
     }
     if (dragMoved) {
+      updateCanvasCursor();
       return;
     }
-    const tile = screenToTile(canvas, camera, ev.clientX, ev.clientY);
-    if (tile.x < 0 || tile.y < 0 || tile.x >= catalog.grid_width || tile.y >= catalog.grid_height) {
-      if (mode === "base" && movingBuildingId === null && selectedBuildRule === null) {
-        selectedBuildingId = null;
-        renderContextDock();
-      }
-      return;
-    }
+    const tileFloat = screenToTileFloat(canvas, camera, ev.clientX, ev.clientY);
+    const tile = {
+      x: Math.floor(tileFloat.x),
+      y: Math.floor(tileFloat.y),
+    };
+    const nearGrid =
+      tileFloat.x >= -1 &&
+      tileFloat.y >= -1 &&
+      tileFloat.x <= catalog.grid_width + 1 &&
+      tileFloat.y <= catalog.grid_height + 1;
 
     if (mode === "base") {
       if (movingBuildingId !== null) {
+        if (!nearGrid) {
+          sfx.play("ui_error", 0.02);
+          showToast("Cannot move outside the village grid", true);
+          return;
+        }
         const targetB = village.buildings.find((b) => b.id === movingBuildingId);
         if (!targetB) {
           movingBuildingId = null;
           renderVillageHud();
+          updateCanvasCursor();
           return;
         }
+        const snappedPos = centeredTileForFootprint(
+          tileFloat,
+          targetB.footprint,
+          catalog.grid_width,
+          catalog.grid_height
+        );
         try {
-          village = core.moveBuilding(village, targetB.id, tile);
+          village = core.moveBuilding(village, targetB.id, snappedPos);
           saveVillageLocal(village);
           sfx.play("building_move", 0.05);
           selectedBuildingId = targetB.id;
           movingBuildingId = null;
-          showToast(`Moved ${labelFor(buildingKindName(targetB.kind))} to (${tile.x}, ${tile.y})`);
+          showToast(`Moved ${labelFor(buildingKindName(targetB.kind))} to (${snappedPos.x}, ${snappedPos.y})`);
           renderVillageHud();
+          updateCanvasCursor();
         } catch {
           sfx.play("ui_error", 0.02);
           showToast("Cannot move here (collision or out of bounds)", true);
         }
       } else if (selectedBuildRule) {
+        if (!nearGrid) {
+          sfx.play("ui_error", 0.02);
+          showToast("Place buildings inside the village grid", true);
+          return;
+        }
         const rule = selectedBuildRule;
         const isWall = rule.build_secs === 0;
         const bId = isWall ? 0 : freeBuilderId(village);
@@ -2469,13 +3302,20 @@ async function boot(): Promise<void> {
           showToast("No free builders available", true);
           selectedBuildRule = null;
           renderVillageHud();
+          updateCanvasCursor();
           return;
         }
+        const snappedPos = centeredTileForFootprint(
+          tileFloat,
+          rule.footprint,
+          catalog.grid_width,
+          catalog.grid_height
+        );
         const candidate: PlacedBuildingPayload = {
           id: nextBuildingId(village),
           kind: rule.kind,
           level: isWall ? 1 : 0,
-          pos: tile,
+          pos: snappedPos,
           footprint: rule.footprint,
           orb_mode: "SingleRamping",
         };
@@ -2498,16 +3338,17 @@ async function boot(): Promise<void> {
           const name = labelFor(buildingKindName(candidate.kind));
           showToast(
             isWall
-              ? `Built ${name} at (${tile.x}, ${tile.y})`
+              ? `Built ${name} at (${snappedPos.x}, ${snappedPos.y})`
               : `Constructing ${name} (${formatDuration(rule.build_secs)})`
           );
           renderVillageHud();
+          updateCanvasCursor();
         } catch (err) {
           sfx.play("ui_error", 0.02);
           showToast(err instanceof Error ? err.message : "Cannot build here (check tile, resources, or cap)", true);
         }
       } else {
-        const hit = findBuildingAtTile(village, tile);
+        const hit = pickBuildingAtScreen(canvas, camera, bundle, village, ev.clientX, ev.clientY);
         if (hit) {
           selectedBuildingId = hit.id;
           sfx.play("building_select", 0.06);
@@ -2515,8 +3356,199 @@ async function boot(): Promise<void> {
           selectedBuildingId = null;
         }
         renderContextDock();
+        updateCanvasCursor();
+      }
+    } else if (mode === "layout") {
+      if (layoutMoving !== null) {
+        if (!nearGrid) {
+          sfx.play("ui_error", 0.02);
+          showToast("Cannot move outside the village grid", true);
+          return;
+        }
+        if (layoutMoving.type === "building") {
+          const targetB = draftBuildings.find((b) => b.id === layoutMoving?.id);
+          if (!targetB) {
+            layoutMoving = null;
+            renderLayoutHud();
+            updateCanvasCursor();
+            return;
+          }
+          const snappedPos = centeredTileForFootprint(
+            tileFloat,
+            targetB.footprint,
+            catalog.grid_width,
+            catalog.grid_height
+          );
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            targetB.footprint,
+            catalog.grid_width,
+            catalog.grid_height,
+            targetB.id,
+            null
+          );
+          if (!valid) {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot move here (collision or out of bounds)", true);
+            return;
+          }
+          targetB.pos = snappedPos;
+          layoutSelected = { type: "building", id: targetB.id };
+          layoutMoving = null;
+          sfx.play("building_move", 0.05);
+          renderLayoutHud();
+          updateCanvasCursor();
+        } else {
+          const targetT = draftTraps.find((t) => t.id === layoutMoving?.id);
+          if (!targetT) {
+            layoutMoving = null;
+            renderLayoutHud();
+            updateCanvasCursor();
+            return;
+          }
+          const fp: Footprint = { w: 1, h: 1 };
+          const snappedPos = centeredTileForFootprint(tileFloat, fp, catalog.grid_width, catalog.grid_height);
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            fp,
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            targetT.id
+          );
+          if (!valid) {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot move trap here (collision or out of bounds)", true);
+            return;
+          }
+          targetT.pos = snappedPos;
+          layoutSelected = { type: "trap", id: targetT.id };
+          layoutMoving = null;
+          sfx.play("building_move", 0.05);
+          renderLayoutHud();
+          updateCanvasCursor();
+        }
+      } else if (layoutStashBrush !== null) {
+        if (!nearGrid) {
+          sfx.play("ui_error", 0.02);
+          showToast("Place stashed items inside the village grid", true);
+          return;
+        }
+        if (layoutStashBrush.type === "building") {
+          const brush = layoutStashBrush;
+          const idx = stashedBuildings.findIndex(
+            (b) => buildingKindName(b.kind) === brush.kindName && b.level === brush.level
+          );
+          if (idx < 0) {
+            layoutStashBrush = null;
+            renderLayoutHud();
+            updateCanvasCursor();
+            return;
+          }
+          const candidate = stashedBuildings[idx];
+          if (!candidate) {
+            return;
+          }
+          const snappedPos = centeredTileForFootprint(
+            tileFloat,
+            candidate.footprint,
+            catalog.grid_width,
+            catalog.grid_height
+          );
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            candidate.footprint,
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            null
+          );
+          if (!valid) {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot place here (collision or out of bounds)", true);
+            return;
+          }
+          stashedBuildings.splice(idx, 1);
+          candidate.pos = snappedPos;
+          draftBuildings.push(candidate);
+          sfx.play("building_place", 0.05);
+          const stillHasMore = stashedBuildings.some(
+            (b) => buildingKindName(b.kind) === brush.kindName && b.level === brush.level
+          );
+          if (!stillHasMore) {
+            layoutStashBrush = null;
+          }
+          renderLayoutHud();
+          updateCanvasCursor();
+        } else {
+          const brush = layoutStashBrush;
+          const idx = stashedTraps.findIndex((t) => t.kind === brush.kind && t.level === brush.level);
+          if (idx < 0) {
+            layoutStashBrush = null;
+            renderLayoutHud();
+            updateCanvasCursor();
+            return;
+          }
+          const candidate = stashedTraps[idx];
+          if (!candidate) {
+            return;
+          }
+          const fp: Footprint = { w: 1, h: 1 };
+          const snappedPos = centeredTileForFootprint(tileFloat, fp, catalog.grid_width, catalog.grid_height);
+          const valid = canPlaceInLists(
+            draftBuildings,
+            draftTraps,
+            snappedPos,
+            fp,
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            null
+          );
+          if (!valid) {
+            sfx.play("ui_error", 0.02);
+            showToast("Cannot place trap here (collision or out of bounds)", true);
+            return;
+          }
+          stashedTraps.splice(idx, 1);
+          candidate.pos = snappedPos;
+          draftTraps.push(candidate);
+          sfx.play("building_place", 0.05);
+          const stillHasMore = stashedTraps.some((t) => t.kind === brush.kind && t.level === brush.level);
+          if (!stillHasMore) {
+            layoutStashBrush = null;
+          }
+          renderLayoutHud();
+          updateCanvasCursor();
+        }
+      } else {
+        const draftMap = activeMapVillage();
+        const hitB = pickBuildingAtScreen(canvas, camera, bundle, draftMap, ev.clientX, ev.clientY);
+        if (hitB) {
+          layoutSelected = { type: "building", id: hitB.id };
+          sfx.play("building_select", 0.06);
+        } else {
+          const hitT = pickTrapAtScreen(canvas, camera, draftMap, ev.clientX, ev.clientY);
+          if (hitT) {
+            layoutSelected = { type: "trap", id: hitT.id };
+            sfx.play("building_select", 0.06);
+          } else {
+            layoutSelected = null;
+          }
+        }
+        renderLayoutHud();
+        updateCanvasCursor();
       }
     } else if (mode === "raid") {
+      if (tile.x < 0 || tile.y < 0 || tile.x >= catalog.grid_width || tile.y >= catalog.grid_height) {
+        return;
+      }
       if (resultShown || battleLocked) {
         if (battleLocked) {
           showToast("Watching locked replay. Click Reset or Retry to start a new raid.", true);
@@ -2643,11 +3675,27 @@ async function boot(): Promise<void> {
         closeModal(true);
         return;
       }
+      if (mode === "layout") {
+        if (layoutMoving !== null || layoutStashBrush !== null) {
+          sfx.play("ui_back", 0.03);
+          layoutMoving = null;
+          layoutStashBrush = null;
+          renderLayoutHud();
+          updateCanvasCursor();
+          return;
+        }
+        if (layoutSelected !== null) {
+          layoutSelected = null;
+          renderLayoutHud();
+          return;
+        }
+      }
       if (movingBuildingId !== null || selectedBuildRule !== null) {
         sfx.play("ui_back", 0.03);
         movingBuildingId = null;
         selectedBuildRule = null;
         renderVillageHud();
+        updateCanvasCursor();
         return;
       }
       if (selectedBuildingId !== null && mode === "base") {
@@ -2667,7 +3715,24 @@ async function boot(): Promise<void> {
       sfx.play("ui_click", 0.04);
       selectedBuildRule = null;
       movingBuildingId = selectedBuildingId;
+      hoveredBuildingId = null;
       renderVillageHud();
+      updateCanvasCursor();
+      return;
+    }
+    if ((ev.key === "m" || ev.key === "M") && mode === "layout" && layoutSelected !== null) {
+      sfx.play("ui_click", 0.04);
+      layoutMoving = layoutSelected;
+      layoutStashBrush = null;
+      hoveredBuildingId = null;
+      hoveredTrapId = null;
+      renderLayoutHud();
+      updateCanvasCursor();
+      return;
+    }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && mode === "layout" && layoutSelected !== null && layoutMoving === null) {
+      ev.preventDefault();
+      stashLayoutTarget(layoutSelected);
       return;
     }
     const panStep = 28;
@@ -2711,6 +3776,22 @@ async function boot(): Promise<void> {
           showToast(researchDone ? "Unit Awakening complete!" : "Construction or upgrade complete!");
         }
         renderVillageHud();
+        if (mode === "layout") {
+          const levelById = new Map(village.buildings.map((b) => [b.id, b.level]));
+          for (const db of draftBuildings) {
+            const nextLv = levelById.get(db.id);
+            if (nextLv !== undefined) {
+              db.level = nextLv;
+            }
+          }
+          for (const sb of stashedBuildings) {
+            const nextLv = levelById.get(sb.id);
+            if (nextLv !== undefined) {
+              sb.level = nextLv;
+            }
+          }
+          renderLayoutHud();
+        }
         if (mode === "raid") {
           renderRaidTray();
         }
