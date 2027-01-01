@@ -34,6 +34,13 @@ pub struct PlaceBuildingRequest {
 }
 
 @derive(std.Json)
+pub struct MoveBuildingRequest {
+    pub village: VillageState
+    pub building_id: u32
+    pub new_pos: GridPos
+}
+
+@derive(std.Json)
 pub struct StartUpgradeRequest {
     pub village: VillageState
     pub builder_id: u8
@@ -188,7 +195,7 @@ pub fn build_catalog() -> CoreCatalog {
         transcendent_def(.CountRaatid, 1)
     ]
     CoreCatalog {
-        version: 4,
+        version: 5,
         max_core_level: MAX_CORE_LEVEL,
         grid_width: GRID_WIDTH,
         grid_height: GRID_HEIGHT,
@@ -245,7 +252,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
 
 @export("liege_core_version")
 pub fn liege_core_version() -> u32 {
-    4
+    5
 }
 
 @export("liege_max_core_level")
@@ -346,6 +353,25 @@ pub fn liege_place_building_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
             }
             let v = req.village
             let res = try place_building(mut v, req.building)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_move_building_json")
+pub fn liege_move_building_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<MoveBuildingRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try move_building(mut v, req.building_id, req.new_pos)
             match res {
                 .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
                 .Err(_) => -4

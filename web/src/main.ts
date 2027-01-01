@@ -1,4 +1,5 @@
 import { loadAssetBundle, type AssetBundle } from "./assets.js";
+import { SoundManager } from "./audio.js";
 import {
   centerCameraOnGrid,
   clampCamera,
@@ -28,11 +29,13 @@ import {
 import {
   LiegeCoreWasm,
   type BuildingKindJson,
+  type CampaignClaimResultPayload,
   type CampaignStagePayload,
   type CoreCatalogPayload,
   type Footprint,
   type GridPos,
   type PlacedBuildingPayload,
+  type RaidFramePayload,
   type RaidReplayPayload,
   type UnitLevelsPayload,
   type UnitStatsReportPayload,
@@ -42,6 +45,7 @@ import {
 interface BuildPaletteItem {
   id: string;
   label: string;
+  category: "Defenses" | "Offense" | "Walls";
   kind: BuildingKindJson;
   footprint: Footprint;
   spriteKey: string;
@@ -52,25 +56,63 @@ type RaidBrush =
   | { category: "transcendent"; kind: string }
   | { category: "totem"; kind: string };
 
+type ActiveModal =
+  | null
+  | "shop"
+  | "attack"
+  | "awakening"
+  | "bench"
+  | "shrine"
+  | "forge"
+  | "core_tiers"
+  | "building_info"
+  | "settings";
+
 const BUILD_PALETTE: BuildPaletteItem[] = [
-  { id: "wall", label: "Stone Wall", kind: "Wall", footprint: { w: 1, h: 1 }, spriteKey: "building.wall" },
-  { id: "ballista", label: "Ballista", kind: { Defense: { kind: "Ballista" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.ballista" },
-  { id: "sharpshooter_tower", label: "Sharpshooter Tower", kind: { Defense: { kind: "SharpshooterTower" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.sharpshooter_tower" },
-  { id: "rocketeer", label: "Rocketeer's Exp.", kind: { Defense: { kind: "RocketeersExperiment" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.rocketeers_experiment" },
-  { id: "anti_air", label: "Anti-Air Artillery", kind: { Defense: { kind: "AntiAirArtillery" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.anti_air_artillery" },
-  { id: "mythical_thorns", label: "Mythical Thorns", kind: { Defense: { kind: "MythicalThorns" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.mythical_thorns" },
-  { id: "watchtower", label: "Elve's Watchtower", kind: { Defense: { kind: "MysticalElvesWatchtower" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.mystical_elves_watchtower" },
-  { id: "wrathful_orb", label: "Wrathful Orb", kind: { Defense: { kind: "WrathfulOrb" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.wrathful_orb" },
-  { id: "awakening", label: "Awakening Chamber", kind: { Offense: { kind: "AwakeningChamber" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.awakening_chamber" },
-  { id: "training", label: "Training Center", kind: { Offense: { kind: "TrainingCenter" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.training_center" },
-  { id: "hub", label: "Hub", kind: { Offense: { kind: "Hub" } }, footprint: { w: 4, h: 4 }, spriteKey: "offense.hub" },
-  { id: "shrine", label: "Transcendent Shrine", kind: { Offense: { kind: "TranscendentShrine" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.transcendent_shrine" },
-  { id: "forge", label: "Totem Forge", kind: { Offense: { kind: "TotemForge" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.totem_forge" },
+  { id: "ballista", label: "Ballista", category: "Defenses", kind: { Defense: { kind: "Ballista" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.ballista" },
+  { id: "sharpshooter_tower", label: "Sharpshooter Tower", category: "Defenses", kind: { Defense: { kind: "SharpshooterTower" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.sharpshooter_tower" },
+  { id: "rocketeer", label: "Rocketeer's Exp.", category: "Defenses", kind: { Defense: { kind: "RocketeersExperiment" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.rocketeers_experiment" },
+  { id: "anti_air", label: "Anti-Air Artillery", category: "Defenses", kind: { Defense: { kind: "AntiAirArtillery" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.anti_air_artillery" },
+  { id: "mythical_thorns", label: "Mythical Thorns", category: "Defenses", kind: { Defense: { kind: "MythicalThorns" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.mythical_thorns" },
+  { id: "watchtower", label: "Elve's Watchtower", category: "Defenses", kind: { Defense: { kind: "MysticalElvesWatchtower" } }, footprint: { w: 3, h: 3 }, spriteKey: "defense.mystical_elves_watchtower" },
+  { id: "wrathful_orb", label: "Wrathful Orb", category: "Defenses", kind: { Defense: { kind: "WrathfulOrb" } }, footprint: { w: 2, h: 2 }, spriteKey: "defense.wrathful_orb" },
+  { id: "awakening", label: "Awakening Chamber", category: "Offense", kind: { Offense: { kind: "AwakeningChamber" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.awakening_chamber" },
+  { id: "training", label: "Training Center", category: "Offense", kind: { Offense: { kind: "TrainingCenter" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.training_center" },
+  { id: "hub", label: "Hub", category: "Offense", kind: { Offense: { kind: "Hub" } }, footprint: { w: 4, h: 4 }, spriteKey: "offense.hub" },
+  { id: "shrine", label: "Transcendent Shrine", category: "Offense", kind: { Offense: { kind: "TranscendentShrine" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.transcendent_shrine" },
+  { id: "forge", label: "Totem Forge", category: "Offense", kind: { Offense: { kind: "TotemForge" } }, footprint: { w: 3, h: 3 }, spriteKey: "offense.totem_forge" },
+  { id: "wall", label: "Stone Wall", category: "Walls", kind: "Wall", footprint: { w: 1, h: 1 }, spriteKey: "building.wall" },
 ];
 
 const UNIT_LIST = ["Heretics", "Sharpshooter", "Crusader", "CavalryKnights", "Brutes", "Gryphon", "Wyrm"];
 const TRANSCENDENT_LIST = ["Krypton", "Euphenia", "Midas", "CountRaatid"];
 const TOTEM_LIST = ["Power", "Endurance", "Immortality", "Focus", "Redemption", "Mist"];
+
+const UNIT_AI_LABEL: Record<string, string> = {
+  Heretics: "Any Building",
+  Sharpshooter: "Ranged Any",
+  Crusader: "Defenses First",
+  CavalryKnights: "Wall Breaker",
+  Brutes: "Defenses First",
+  Gryphon: "Air Defenses First",
+  Wyrm: "Air Ranged",
+};
+
+const TRANSCENDENT_DESC: Record<string, string> = {
+  Krypton: "Ground glass-cannon. Gains major damage and haste when HP drops below 60%.",
+  Euphenia: "Airborne guardian. Passively buffs all Unit HP and ATK while drawing defense aggro.",
+  Midas: "Ground tactician. Stuns targeted buildings briefly on hit with a short cooldown.",
+  CountRaatid: "Airborne lord. Boosts airborne Unit ATK and enrages when 80% of air units fall.",
+};
+
+const TOTEM_DESC: Record<string, string> = {
+  Power: "Boosts Unit attack power and movement haste inside the aura.",
+  Endurance: "Restores Unit and Transcendent HP continuously inside the aura.",
+  Immortality: "Grants brief total invulnerability to Units and Transcendents.",
+  Focus: "Forces all Units in range to lock directly onto Defenses.",
+  Redemption: "Revives a fallen Unit or Transcendent in range at partial HP.",
+  Mist: "Cloaks player Units in range so enemy Defenses cannot target them.",
+};
 
 function unitLevelFromVillage(levels: UnitLevelsPayload, kind: string): number {
   switch (kind) {
@@ -91,11 +133,24 @@ function unitLevelFromVillage(levels: UnitLevelsPayload, kind: string): number {
   }
 }
 
-function canPlaceLocally(village: VillageStatePayload, pos: GridPos, fp: Footprint, gridW: number, gridH: number): boolean {
-  if (village.buildings.length >= 256 || pos.x < 0 || pos.y < 0 || pos.x + fp.w > gridW || pos.y + fp.h > gridH) {
+function canPlaceLocally(
+  village: VillageStatePayload,
+  pos: GridPos,
+  fp: Footprint,
+  gridW: number,
+  gridH: number,
+  ignoreId: number | null = null
+): boolean {
+  if (ignoreId === null && village.buildings.length >= 256) {
+    return false;
+  }
+  if (pos.x < 0 || pos.y < 0 || pos.x + fp.w > gridW || pos.y + fp.h > gridH) {
     return false;
   }
   for (const b of village.buildings) {
+    if (ignoreId !== null && b.id === ignoreId) {
+      continue;
+    }
     const overlap =
       pos.x < b.pos.x + b.footprint.w &&
       pos.x + fp.w > b.pos.x &&
@@ -163,32 +218,90 @@ function loadAndAdvanceVillage(core: LiegeCoreWasm, nowSecs: number): VillageSta
   return core.starterVillage(nowSecs);
 }
 
+function frameCoreDestroyed(targetMap: VillageStatePayload, frame: RaidFramePayload | null): boolean {
+  if (!frame) {
+    return false;
+  }
+  const coreBuilding = targetMap.buildings.find((b) => b.kind === "Core");
+  if (!coreBuilding) {
+    return false;
+  }
+  const snap = frame.buildings.find((b) => b.id === coreBuilding.id);
+  return snap ? snap.destroyed : false;
+}
+
+function computeMilestonesLocal(pct: number, coreDown: boolean): number {
+  let count = 0;
+  if (pct >= 50) {
+    count += 1;
+  }
+  if (coreDown) {
+    count += 1;
+  }
+  if (pct >= 100) {
+    count += 1;
+  }
+  return count;
+}
+
 async function boot(): Promise<void> {
-  const statusEl = document.getElementById("core-status");
-  const hudResourcesEl = document.getElementById("hud-resources");
-  const canvasTitleEl = document.getElementById("canvas-title");
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement | null;
-  const tabBaseBtn = document.getElementById("tab-base") as HTMLButtonElement | null;
-  const tabCampaignBtn = document.getElementById("tab-campaign") as HTMLButtonElement | null;
-  const tabRaidBtn = document.getElementById("tab-raid") as HTMLButtonElement | null;
-  const basePanel = document.getElementById("panel-base");
-  const campaignPanel = document.getElementById("panel-campaign");
-  const raidPanel = document.getElementById("panel-raid");
-  const buildPaletteEl = document.getElementById("build-palette");
-  const inspectorEl = document.getElementById("building-inspector");
-  const awakeningEl = document.getElementById("awakening-panel");
-  const benchEl = document.getElementById("bench-panel");
-  const campaignListEl = document.getElementById("campaign-list");
-  const raidTargetBannerEl = document.getElementById("raid-target-banner");
-  const raidPaletteEl = document.getElementById("raid-palette");
-  const raidSummaryEl = document.getElementById("raid-summary");
-  const playbackBar = document.getElementById("playback-bar");
+  const villageHud = document.getElementById("village-hud");
+  const raidHud = document.getElementById("raid-hud");
+  const hudCoreMeta = document.getElementById("hud-core-meta");
+  const hudActiveTimers = document.getElementById("hud-active-timers");
+  const hudGold = document.getElementById("hud-gold");
+  const hudElixir = document.getElementById("hud-elixir");
+  const hudMilestonesTotal = document.getElementById("hud-milestones-total");
+  const btnToggleSfx = document.getElementById("btn-toggle-sfx") as HTMLButtonElement | null;
+  const btnRaidSfx = document.getElementById("btn-raid-sfx") as HTMLButtonElement | null;
+  const toastEl = document.getElementById("toast-banner");
+
+  const placementBanner = document.getElementById("placement-banner");
+  const placementBannerText = document.getElementById("placement-banner-text");
+  const contextDock = document.getElementById("context-dock");
+  const ctxSprite = document.getElementById("ctx-sprite") as HTMLImageElement | null;
+  const ctxTitle = document.getElementById("ctx-title");
+  const ctxSubtitle = document.getElementById("ctx-subtitle");
+  const ctxActions = document.getElementById("ctx-actions");
+
+  const raidStageTitle = document.getElementById("raid-stage-title");
+  const raidStageHint = document.getElementById("raid-stage-hint");
+  const raidDestructionPct = document.getElementById("raid-destruction-pct");
+  const msBadge50 = document.getElementById("ms-badge-50");
+  const msBadgeCore = document.getElementById("ms-badge-core");
+  const msBadgeFull = document.getElementById("ms-badge-full");
+  const btnPlayPause = document.getElementById("btn-play-pause") as HTMLButtonElement | null;
+  const btnSpeed = document.getElementById("btn-speed") as HTMLButtonElement | null;
+  const raidScrubberBar = document.getElementById("raid-scrubber-bar");
   const replayScrubber = document.getElementById("replay-scrubber") as HTMLInputElement | null;
   const replayReadout = document.getElementById("replay-readout");
+  const raidTrayCards = document.getElementById("raid-tray-cards");
+  const raidBenchPill = document.getElementById("raid-bench-pill");
+  const trayTabUnits = document.getElementById("tray-tab-units") as HTMLButtonElement | null;
+  const trayTabTranscendents = document.getElementById("tray-tab-transcendents") as HTMLButtonElement | null;
+  const trayTabTotems = document.getElementById("tray-tab-totems") as HTMLButtonElement | null;
   const seedInput = document.getElementById("raid-seed") as HTMLInputElement | null;
-  const saveModal = document.getElementById("save-modal");
-  const saveTextarea = document.getElementById("save-base64") as HTMLTextAreaElement | null;
-  const toastEl = document.getElementById("toast-banner");
+
+  const modalBackdrop = document.getElementById("modal-backdrop");
+  const modalIcon = document.getElementById("modal-icon") as HTMLImageElement | null;
+  const modalTitle = document.getElementById("modal-title");
+  const modalSubtitle = document.getElementById("modal-subtitle");
+  const modalBody = document.getElementById("modal-body");
+
+  const resultModal = document.getElementById("result-modal");
+  const resultKicker = document.getElementById("result-kicker");
+  const resultTitle = document.getElementById("result-title");
+  const resultStageName = document.getElementById("result-stage-name");
+  const resMs50 = document.getElementById("res-ms-50");
+  const resMsCore = document.getElementById("res-ms-core");
+  const resMsFull = document.getElementById("res-ms-full");
+  const resMs50State = document.getElementById("res-ms-50-state");
+  const resMsCoreState = document.getElementById("res-ms-core-state");
+  const resMsFullState = document.getElementById("res-ms-full-state");
+  const resultStats = document.getElementById("result-stats");
+  const resultLoot = document.getElementById("result-loot");
+  const resultActions = document.getElementById("result-actions");
 
   if (!canvas) {
     return;
@@ -207,61 +320,98 @@ async function boot(): Promise<void> {
     }
     toastEl.textContent = msg;
     toastEl.className = isError
-      ? "font-terminal text-lg px-3 py-1 border-2 border-[#dc2626] bg-[#3b1515] text-[#fecaca]"
-      : "font-terminal text-lg px-3 py-1 border-2 border-[#c8962e] bg-[#2c251a] text-[#f7df86]";
+      ? "clash-pill px-4 py-2 text-xs sm:text-sm font-bold border-[#ef4444] text-[#fecaca]"
+      : "clash-pill px-4 py-2 text-xs sm:text-sm font-bold border-[#f7d66b] text-[#fff2c2]";
     if (toastTimer !== null) {
       window.clearTimeout(toastTimer);
     }
     toastTimer = window.setTimeout(() => {
       toastEl.textContent = "";
       toastEl.className = "hidden";
-    }, 3500);
+    }, 3200);
   }
 
   let core: LiegeCoreWasm;
   let bundle: AssetBundle;
+  let sfx: SoundManager;
   let catalog: CoreCatalogPayload;
   let campaigns: CampaignStagePayload[];
   try {
-    [core, bundle] = await Promise.all([
+    [core, bundle, sfx] = await Promise.all([
       LiegeCoreWasm.load("./wasm/liege_core.wasm"),
       loadAssetBundle("./assets/manifest.json"),
+      SoundManager.load("./assets/sfx/manifest.json"),
     ]);
     catalog = core.catalog();
     campaigns = core.campaigns();
   } catch (err) {
-    if (statusEl) {
-      statusEl.textContent = err instanceof Error ? err.message : "Failed to initialize";
-    }
+    showToast(err instanceof Error ? err.message : "Failed to initialize simulation", true);
     return;
   }
+
+  function resizeCanvas(preserveView = true): void {
+    if (!canvas) {
+      return;
+    }
+    const oldW = canvas.width;
+    const oldH = canvas.height;
+    const nextW = Math.max(640, Math.floor(window.innerWidth));
+    const nextH = Math.max(480, Math.floor(window.innerHeight));
+    if (oldW === nextW && oldH === nextH) {
+      return;
+    }
+    canvas.width = nextW;
+    canvas.height = nextH;
+    if (preserveView && camera) {
+      camera = clampCamera(
+        canvas,
+        {
+          ...camera,
+          offsetX: Math.round(camera.offsetX + (nextW - oldW) / 2),
+          offsetY: Math.round(camera.offsetY + (nextH - oldH) / 2),
+        },
+        catalog.grid_width,
+        catalog.grid_height
+      );
+    }
+  }
+
+  canvas.width = Math.max(640, Math.floor(window.innerWidth));
+  canvas.height = Math.max(480, Math.floor(window.innerHeight));
 
   let nowSecs = Math.floor(Date.now() / 1000);
   let village = loadAndAdvanceVillage(core, nowSecs);
   saveVillageLocal(village);
   let unitStatsReport: UnitStatsReportPayload = core.unitStats(village);
 
-  let mode: "base" | "campaign" | "raid" = "base";
-  let camera: GridCamera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.15);
+  let mode: "base" | "raid" = "base";
+  let camera: GridCamera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
   let selectedPalette: BuildPaletteItem | null = null;
-  let selectedBuildingId: number | null = 1;
+  let selectedBuildingId: number | null = null;
+  let movingBuildingId: number | null = null;
   let hoverTile: GridPos | null = null;
+  let activeModal: ActiveModal = null;
 
-  let activeCampaignId: number | null = campaigns[0]?.id ?? null;
   let raidTargetCampaignId: number | null = null;
-
+  let raidTrayCategory: RaidBrush["category"] = "unit";
   let raidBrush: RaidBrush = { category: "unit", kind: "Heretics" };
   let raidMarkers: RaidMarkers = { units: [], transcendents: [], totems: [] };
   let replay: RaidReplayPayload | null = null;
   let replayFrameIdx = 0;
   let playing = false;
   let raidClaimed = false;
+  let lastClaimResult: CampaignClaimResultPayload | null = null;
+  let resultShown = false;
   let playbackSpeed = 1;
   let lastAnimTs = 0;
   let frameAccumMs = 0;
   let lastDrawTs = 0;
-  let inspectorTimerEl: HTMLElement | null = null;
-  let labTimerEl: HTMLElement | null = null;
+
+  let prevDestroyedCount = 0;
+  let prevMs50 = false;
+  let prevMsCore = false;
+  let prevMsFull = false;
+  let awakeningTimerBannerEl: HTMLElement | null = null;
 
   let isDragging = false;
   let dragMoved = false;
@@ -270,13 +420,17 @@ async function boot(): Promise<void> {
   let camStartX = 0;
   let camStartY = 0;
 
-  function activeMapVillage(): VillageStatePayload {
-    if (mode === "campaign" && activeCampaignId !== null) {
-      const stage = campaigns.find((c) => c.id === activeCampaignId);
-      if (stage) {
-        return stage.village;
-      }
+  function syncSfxButtons(): void {
+    const label = sfx.isMuted() ? "SFX OFF" : "SFX ON";
+    if (btnToggleSfx) {
+      btnToggleSfx.textContent = label;
     }
+    if (btnRaidSfx) {
+      btnRaidSfx.textContent = label;
+    }
+  }
+
+  function activeMapVillage(): VillageStatePayload {
     if (mode === "raid" && raidTargetCampaignId !== null) {
       const stage = campaigns.find((c) => c.id === raidTargetCampaignId);
       if (stage) {
@@ -286,20 +440,51 @@ async function boot(): Promise<void> {
     return village;
   }
 
+  function totalArmyCapacity(v: VillageStatePayload): number {
+    const tier = catalog.core_tiers.find((t) => t.level === v.core_level);
+    let total = tier?.max_housing ?? 30;
+    for (const b of v.buildings) {
+      if (typeof b.kind === "object" && "Offense" in b.kind && b.kind.Offense.kind === "Hub") {
+        total += 25 + Math.max(0, b.level - 1) * 15;
+      }
+    }
+    return total;
+  }
+
+  function resetMilestoneTrackers(): void {
+    prevDestroyedCount = 0;
+    prevMs50 = false;
+    prevMsCore = false;
+    prevMsFull = false;
+  }
+
   function redraw(animTimeMs: number): void {
     if (!canvas) {
       return;
     }
     const mapVillage = activeMapVillage();
     let ghost: PlacementGhost | null = null;
-    if (mode === "base" && selectedPalette && hoverTile) {
-      ghost = {
-        kind: selectedPalette.kind,
-        footprint: selectedPalette.footprint,
-        pos: hoverTile,
-        valid: canPlaceLocally(village, hoverTile, selectedPalette.footprint, catalog.grid_width, catalog.grid_height),
-      };
+    if (mode === "base" && hoverTile) {
+      if (movingBuildingId !== null) {
+        const moving = village.buildings.find((b) => b.id === movingBuildingId);
+        if (moving) {
+          ghost = {
+            kind: moving.kind,
+            footprint: moving.footprint,
+            pos: hoverTile,
+            valid: canPlaceLocally(village, hoverTile, moving.footprint, catalog.grid_width, catalog.grid_height, moving.id),
+          };
+        }
+      } else if (selectedPalette) {
+        ghost = {
+          kind: selectedPalette.kind,
+          footprint: selectedPalette.footprint,
+          pos: hoverTile,
+          valid: canPlaceLocally(village, hoverTile, selectedPalette.footprint, catalog.grid_width, catalog.grid_height, null),
+        };
+      }
     }
+
     const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
     const nextFrame = replay && replay.frames[replayFrameIdx + 1] ? replay.frames[replayFrameIdx + 1] ?? null : null;
     const frameIntervalMs = 200;
@@ -314,6 +499,7 @@ async function boot(): Promise<void> {
       animTimeMs,
       reducedMotion,
       selectedBuildingId,
+      movingBuildingId,
       hoverTile,
       placementGhost: ghost,
       raidMarkers,
@@ -323,595 +509,1132 @@ async function boot(): Promise<void> {
     });
   }
 
-  function renderHud(): void {
+  function renderVillageHud(): void {
     unitStatsReport = core.unitStats(village);
-    if (statusEl) {
-      statusEl.textContent = `WASM v${core.version()} | Core ${village.core_level}/${catalog.max_core_level}`;
+    const freeBuilders = Math.max(0, village.builder_count - village.upgrades.length);
+    const totalMilestones = village.campaign_stars.reduce((acc, s) => acc + s, 0);
+
+    if (hudCoreMeta) {
+      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Builders ${freeBuilders}/${village.builder_count} | Capacity ${totalArmyCapacity(village)}`;
     }
-    if (hudResourcesEl) {
-      const freeBuilders = Math.max(0, village.builder_count - village.upgrades.length);
-      const totalStars = village.campaign_stars.reduce((acc, s) => acc + s, 0);
-      const labText = village.active_research
-        ? `Lab: ${labelFor(village.active_research.unit)} -> Lv ${village.active_research.target_level}`
-        : `Lab: Lv ${unitStatsReport.chamber_level} Idle`;
-      const items = [
-        `Core Lv ${village.core_level}`,
-        `Builders ${freeBuilders}/${village.builder_count}`,
-        `Gold ${village.gold}`,
-        `Elixir ${village.elixir}`,
-        labText,
-        `Campaign Stars ${totalStars}/21`,
-      ];
-      const badges = items.map((txt) => {
-        const span = document.createElement("span");
-        span.className = "px-2 py-1 bg-[#1b1917] border-2 border-[#3a3631] text-[#f5efe6] font-terminal text-lg";
-        span.textContent = txt;
-        return span;
-      });
-      hudResourcesEl.replaceChildren(...badges);
+    if (hudGold) {
+      hudGold.textContent = String(village.gold);
     }
-    if (canvasTitleEl) {
-      if (mode === "base") {
-        canvasTitleEl.textContent = "YOUR VILLAGE (DRAG TO PAN, WHEEL TO ZOOM, CLICK TO BUILD OR UPGRADE)";
-      } else if (mode === "campaign") {
-        const st = campaigns.find((c) => c.id === activeCampaignId);
-        canvasTitleEl.textContent = st
-          ? `CAMPAIGN STAGE ${st.id}: ${st.name.toUpperCase()} (CORE ${st.recommended_core})`
-          : "SINGLEPLAYER CAMPAIGNS";
+    if (hudElixir) {
+      hudElixir.textContent = String(village.elixir);
+    }
+    if (hudMilestonesTotal) {
+      hudMilestonesTotal.textContent = `Milestones ${totalMilestones}/21`;
+    }
+
+    if (hudActiveTimers) {
+      const parts: string[] = [];
+      for (const up of village.upgrades) {
+        const b = village.buildings.find((x) => x.id === up.building_id);
+        const rem = Math.max(0, up.started_at_secs + up.duration_secs - nowSecs);
+        if (b) {
+          parts.push(`${labelFor(buildingKindName(b.kind))} Lv${up.target_level}: ${formatDuration(rem)}`);
+        }
+      }
+      if (village.active_research) {
+        const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+        parts.push(`Awakening ${labelFor(village.active_research.unit)} Lv${village.active_research.target_level}: ${formatDuration(rem)}`);
+      }
+      if (parts.length > 0) {
+        hudActiveTimers.textContent = parts.join(" | ");
+        hudActiveTimers.classList.remove("hidden");
       } else {
-        const st = campaigns.find((c) => c.id === raidTargetCampaignId);
-        canvasTitleEl.textContent = st
-          ? `RAIDING CAMPAIGN STAGE ${st.id}: ${st.name.toUpperCase()}`
-          : "PRACTICE RAID ON YOUR OWN VILLAGE";
+        hudActiveTimers.classList.add("hidden");
       }
     }
+
+    renderPlacementBanner();
+    renderContextDock();
   }
 
-  function renderBuildPalette(): void {
-    if (!buildPaletteEl) {
+  function renderPlacementBanner(): void {
+    if (!placementBanner || !placementBannerText) {
       return;
     }
+    if (mode !== "base") {
+      placementBanner.classList.add("hidden");
+      return;
+    }
+    if (movingBuildingId !== null) {
+      const b = village.buildings.find((x) => x.id === movingBuildingId);
+      if (b) {
+        placementBannerText.textContent = `Moving ${labelFor(buildingKindName(b.kind))}: Click any valid grass tile to place`;
+        placementBanner.classList.remove("hidden");
+        return;
+      }
+    }
+    if (selectedPalette) {
+      placementBannerText.textContent = `Placing ${selectedPalette.label} (${selectedPalette.footprint.w}x${selectedPalette.footprint.h}): Click any valid grass tile`;
+      placementBanner.classList.remove("hidden");
+      return;
+    }
+    placementBanner.classList.add("hidden");
+  }
+
+  function renderContextDock(): void {
+    if (!contextDock || !ctxTitle || !ctxSubtitle || !ctxActions || !ctxSprite) {
+      return;
+    }
+    if (mode !== "base" || movingBuildingId !== null || selectedPalette !== null || selectedBuildingId === null) {
+      contextDock.classList.add("hidden");
+      return;
+    }
+    const b = village.buildings.find((item) => item.id === selectedBuildingId);
+    if (!b) {
+      contextDock.classList.add("hidden");
+      return;
+    }
+    const kindName = buildingKindName(b.kind);
+    const sp = bundle.sprites.get(spriteKeyForBuilding(b.kind));
+    if (sp) {
+      ctxSprite.src = `./${sp.entry.path}`;
+      ctxSprite.alt = labelFor(kindName);
+    }
+    ctxTitle.textContent = `${labelFor(kindName)} (Lv ${b.level})`;
+
+    const activeUp = village.upgrades.find((u) => u.building_id === b.id);
+    if (activeUp) {
+      const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
+      ctxSubtitle.textContent = `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+    } else {
+      ctxSubtitle.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`;
+    }
+
     const buttons: HTMLElement[] = [];
 
-    const inspectBtn = document.createElement("button");
-    inspectBtn.type = "button";
-    inspectBtn.className =
-      selectedPalette === null
-        ? "min-h-[44px] px-2 py-1 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-terminal text-base text-left"
-        : "min-h-[44px] px-2 py-1 border-2 border-[#3a3631] bg-[#1b1917] text-[#d6cec0] font-terminal text-base text-left hover:border-[#878075]";
-    inspectBtn.textContent = "Inspect / Select Building";
-    inspectBtn.addEventListener("click", () => {
-      selectedPalette = null;
-      renderBuildPalette();
+    const infoBtn = document.createElement("button");
+    infoBtn.type = "button";
+    infoBtn.className = "clash-btn clash-btn-stone px-3 text-xs";
+    infoBtn.textContent = "INFO";
+    infoBtn.addEventListener("click", () => {
+      sfx.play("panel_open", 0.03);
+      openModal("building_info");
     });
-    buttons.push(inspectBtn);
+    buttons.push(infoBtn);
 
-    for (const item of BUILD_PALETTE) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      const active = selectedPalette?.id === item.id;
-      btn.className = active
-        ? "min-h-[44px] px-2 py-1 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-terminal text-base flex items-center gap-2 text-left"
-        : "min-h-[44px] px-2 py-1 border-2 border-[#3a3631] bg-[#1b1917] text-[#f5efe6] font-terminal text-base flex items-center gap-2 text-left hover:border-[#878075]";
-      const sprite = bundle.sprites.get(item.spriteKey);
-      if (sprite) {
-        const img = document.createElement("img");
-        img.src = `./${sprite.entry.path}`;
-        img.alt = item.label;
-        img.className = "pixelated w-7 h-7 object-contain shrink-0";
-        btn.append(img);
-      }
-      const lbl = document.createElement("span");
-      lbl.textContent = `${item.label} (${item.footprint.w}x${item.footprint.h})`;
-      btn.append(lbl);
-      btn.addEventListener("click", () => {
-        selectedPalette = item;
-        renderBuildPalette();
-      });
-      buttons.push(btn);
-    }
-    buildPaletteEl.replaceChildren(...buttons);
-  }
+    const moveBtn = document.createElement("button");
+    moveBtn.type = "button";
+    moveBtn.className = "clash-btn clash-btn-gold px-3 text-xs";
+    moveBtn.textContent = "MOVE";
+    moveBtn.addEventListener("click", () => {
+      sfx.play("ui_click", 0.04);
+      movingBuildingId = b.id;
+      renderPlacementBanner();
+      renderContextDock();
+    });
+    buttons.push(moveBtn);
 
-  function renderInspector(): void {
-    if (!inspectorEl) {
-      return;
-    }
-    const b = village.buildings.find((item) => item.id === selectedBuildingId) ?? null;
-    if (!b) {
-      const p = document.createElement("p");
-      p.className = "font-terminal text-lg text-[#b7ae9e]";
-      p.textContent = "Click any building on the grid to inspect stats or start a timed upgrade.";
-      inspectorEl.replaceChildren(p);
-      return;
-    }
-
-    const kindName = buildingKindName(b.kind);
-    const wrap = document.createElement("div");
-    wrap.className = "space-y-2";
-
-    const header = document.createElement("div");
-    header.className = "flex items-center gap-3";
-    const sprite = bundle.sprites.get(spriteKeyForBuilding(b.kind));
-    if (sprite) {
-      const img = document.createElement("img");
-      img.src = `./${sprite.entry.path}`;
-      img.alt = labelFor(kindName);
-      img.className = "pixelated w-10 h-10 border-2 border-[#3a3631] bg-[#141210]";
-      header.append(img);
-    }
-    const titleBox = document.createElement("div");
-    const title = document.createElement("div");
-    title.className = "font-pixel text-[11px] text-[#e8bc4c]";
-    title.textContent = `${labelFor(kindName)} (Lv ${b.level})`;
-    const coords = document.createElement("div");
-    coords.className = "font-terminal text-base text-[#b7ae9e]";
-    coords.textContent = `Tile (${b.pos.x}, ${b.pos.y}) | Size ${b.footprint.w}x${b.footprint.h}`;
-    titleBox.append(title, coords);
-    header.append(titleBox);
-    wrap.append(header);
-
-    if (typeof b.kind === "object" && "Defense" in b.kind) {
-      const dSpec = catalog.defenses.find((d) => d.kind === (b.kind as { Defense: { kind: string } }).Defense.kind);
-      if (dSpec) {
-        const statsLine = document.createElement("div");
-        statsLine.className = "font-terminal text-base text-[#d6cec0] bg-[#141210] p-2 border border-[#3a3631]";
-        const mythTag = dSpec.is_mythical ? " | MYTHICAL (1.75x vs Brutes)" : "";
-        const deadZone = dSpec.min_range_tiles > 0 ? ` | Min Range ${dSpec.min_range_tiles}` : "";
-        statsLine.textContent = `Domain: ${dSpec.target_domain} | Range: ${dSpec.max_range_tiles}${deadZone}${mythTag}`;
-        wrap.append(statsLine);
-      }
-    }
-
-    inspectorTimerEl = null;
-    const activeUpgrade = village.upgrades.find((u) => u.building_id === b.id);
-    if (activeUpgrade) {
-      const rem = Math.max(0, activeUpgrade.started_at_secs + activeUpgrade.duration_secs - nowSecs);
-      const status = document.createElement("div");
-      status.className = "font-terminal text-lg text-[#7be6ed]";
-      status.textContent = `Upgrading to Lv ${activeUpgrade.target_level} (Builder #${activeUpgrade.builder_id + 1}, ${formatDuration(rem)} left)`;
-      inspectorTimerEl = status;
-      wrap.append(status);
-    } else {
-      const upBtn = document.createElement("button");
-      upBtn.type = "button";
+    if (!activeUp) {
       const maxForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
       const preview = core.buildingUpgradeCost(b.kind, b.level);
       const hasBuilder = freeBuilderId(village) !== null;
       const canAfford = village.gold >= preview.gold && village.elixir >= preview.elixir;
       const canUp = b.level < maxForB && hasBuilder && canAfford;
-      upBtn.disabled = !canUp;
-      upBtn.className = canUp
-        ? "min-h-[44px] w-full px-3 py-2 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px] hover:bg-[#493b24]"
-        : "min-h-[44px] w-full px-3 py-2 border-2 border-[#3a3631] bg-[#1b1917] text-[#7d7463] font-pixel text-[10px] cursor-not-allowed";
       const costStr = preview.gold > 0 ? `${preview.gold}G` : `${preview.elixir}E`;
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.disabled = !canUp;
+      upBtn.className = "clash-btn clash-btn-emerald px-3 text-xs";
       upBtn.textContent =
         b.level >= maxForB
           ? b.kind === "Core"
-            ? "MAX CORE LEVEL (7)"
-            : "UPGRADE CORE FIRST"
-          : !canAfford
-            ? `NEED ${costStr} (${formatDuration(preview.duration_secs)})`
-            : !hasBuilder
-              ? "NO FREE BUILDER"
-              : `UPGRADE LV ${b.level + 1} (${costStr}, ${formatDuration(preview.duration_secs)})`;
+            ? "MAX LV 7"
+            : "UPG CORE FIRST"
+          : !hasBuilder
+            ? "NO BUILDER"
+            : `UPGRADE (${costStr}, ${formatDuration(preview.duration_secs)})`;
       upBtn.addEventListener("click", () => {
         const bId = freeBuilderId(village);
         if (bId === null) {
+          sfx.play("ui_error", 0.02);
           showToast("No free builders available", true);
           return;
         }
         try {
           village = core.startUpgradeAuto(nowSecs, village, bId, b.id);
           saveVillageLocal(village);
-          showToast(`Started timed upgrade for ${labelFor(kindName)}`);
-          refreshAll();
+          sfx.play("upgrade_start", 0.04);
+          showToast(`Upgrading ${labelFor(kindName)} to Lv ${b.level + 1}`);
+          renderVillageHud();
         } catch (err) {
+          sfx.play("ui_error", 0.02);
           showToast(err instanceof Error ? err.message : "Upgrade rejected", true);
         }
       });
-      wrap.append(upBtn);
+      buttons.push(upBtn);
     }
 
-    if (typeof b.kind === "object" && "Defense" in b.kind && b.kind.Defense.kind === "WrathfulOrb") {
-      const modeBtn = document.createElement("button");
-      modeBtn.type = "button";
-      modeBtn.className =
-        "min-h-[44px] w-full px-3 py-2 border-2 border-[#a855f7] bg-[#2a1a38] text-[#e9d5ff] font-terminal text-lg";
-      modeBtn.textContent = `Orb Mode: ${b.orb_mode} (Click to Toggle)`;
-      modeBtn.addEventListener("click", () => {
+    if (b.kind === "Core") {
+      const tiersBtn = document.createElement("button");
+      tiersBtn.type = "button";
+      tiersBtn.className = "clash-btn clash-btn-gold px-3 text-xs";
+      tiersBtn.textContent = "CORE TIERS";
+      tiersBtn.addEventListener("click", () => {
+        sfx.play("panel_open", 0.03);
+        openModal("core_tiers");
+      });
+      buttons.push(tiersBtn);
+    } else if (typeof b.kind === "object" && "Offense" in b.kind) {
+      const ok = b.kind.Offense.kind;
+      if (ok === "AwakeningChamber") {
+        const labBtn = document.createElement("button");
+        labBtn.type = "button";
+        labBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
+        labBtn.textContent = "AWAKEN UNITS";
+        labBtn.addEventListener("click", () => {
+          sfx.play("panel_open", 0.03);
+          openModal("awakening");
+        });
+        buttons.push(labBtn);
+      } else if (ok === "Hub" || ok === "TrainingCenter") {
+        const benchBtn = document.createElement("button");
+        benchBtn.type = "button";
+        benchBtn.className = "clash-btn clash-btn-gold px-3.5 text-xs";
+        benchBtn.textContent = "ARMY & BENCH";
+        benchBtn.addEventListener("click", () => {
+          sfx.play("panel_open", 0.03);
+          openModal("bench");
+        });
+        buttons.push(benchBtn);
+      } else if (ok === "TranscendentShrine") {
+        const shrineBtn = document.createElement("button");
+        shrineBtn.type = "button";
+        shrineBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
+        shrineBtn.textContent = "TRANSCENDENTS";
+        shrineBtn.addEventListener("click", () => {
+          sfx.play("panel_open", 0.03);
+          openModal("shrine");
+        });
+        buttons.push(shrineBtn);
+      } else if (ok === "TotemForge") {
+        const forgeBtn = document.createElement("button");
+        forgeBtn.type = "button";
+        forgeBtn.className = "clash-btn clash-btn-arcane px-3.5 text-xs";
+        forgeBtn.textContent = "TOTEMS";
+        forgeBtn.addEventListener("click", () => {
+          sfx.play("panel_open", 0.03);
+          openModal("forge");
+        });
+        buttons.push(forgeBtn);
+      }
+    } else if (typeof b.kind === "object" && "Defense" in b.kind && b.kind.Defense.kind === "WrathfulOrb") {
+      const orbBtn = document.createElement("button");
+      orbBtn.type = "button";
+      orbBtn.className = "clash-btn clash-btn-arcane px-3 text-xs";
+      orbBtn.textContent = b.orb_mode === "SingleRamping" ? "MODE: SINGLE" : "MODE: MULTI";
+      orbBtn.addEventListener("click", () => {
         try {
           village = core.toggleOrbMode(village, b.id);
           saveVillageLocal(village);
-          showToast("Toggled Wrathful Orb mode");
-          refreshAll();
+          sfx.play("ui_confirm", 0.05);
+          showToast("Switched Wrathful Orb mode");
+          renderVillageHud();
         } catch (err) {
-          showToast(err instanceof Error ? err.message : "Mode toggle failed", true);
+          sfx.play("ui_error", 0.02);
+          showToast(err instanceof Error ? err.message : "Toggle failed", true);
         }
       });
-      wrap.append(modeBtn);
+      buttons.push(orbBtn);
     }
 
-    inspectorEl.replaceChildren(wrap);
+    ctxActions.replaceChildren(...buttons);
+    contextDock.classList.remove("hidden");
   }
 
-  function renderAwakeningChamber(): void {
-    if (!awakeningEl) {
+  function closeModal(playAudio = true): void {
+    if (activeModal === null) {
       return;
     }
+    activeModal = null;
+    modalBackdrop?.classList.add("hidden");
+    if (playAudio) {
+      sfx.play("panel_close", 0.03);
+    }
+  }
+
+  function setModalHeader(title: string, subtitle: string, spriteKey: string | null): void {
+    if (modalTitle) {
+      modalTitle.textContent = title;
+    }
+    if (modalSubtitle) {
+      modalSubtitle.textContent = subtitle;
+    }
+    if (modalIcon) {
+      const sp = spriteKey ? bundle.sprites.get(spriteKey) : null;
+      if (sp) {
+        modalIcon.src = `./${sp.entry.path}`;
+        modalIcon.alt = title;
+        modalIcon.classList.remove("hidden");
+      } else {
+        modalIcon.classList.add("hidden");
+      }
+    }
+  }
+
+  function openModal(kind: Exclude<ActiveModal, null>): void {
+    activeModal = kind;
+    renderActiveModal();
+    modalBackdrop?.classList.remove("hidden");
+  }
+
+  function renderActiveModal(): void {
+    if (!modalBody || activeModal === null) {
+      return;
+    }
+    unitStatsReport = core.unitStats(village);
     const nodes: HTMLElement[] = [];
 
-    labTimerEl = null;
-    const header = document.createElement("div");
-    header.className = "bg-[#1b1917] border-2 border-[#5b21b6] p-2 font-terminal text-lg text-[#e9d5ff]";
-    if (unitStatsReport.chamber_level === 0) {
-      header.textContent = "Place an Awakening Chamber from the Build Palette to level up Units.";
-    } else if (village.active_research) {
-      const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
-      header.textContent = `Awakening ${labelFor(village.active_research.unit)} -> Lv ${village.active_research.target_level} (${formatDuration(rem)} left)`;
-      labTimerEl = header;
-    } else {
-      header.textContent = `Awakening Chamber Lv ${unitStatsReport.chamber_level} (Max Unit Lv ${Math.min(unitStatsReport.chamber_level, village.core_level)})`;
+    if (activeModal === "shop") {
+      setModalHeader("VILLAGE SHOP", "Select any structure to place on open grass tiles", "building.core");
+      const groups: BuildPaletteItem["category"][] = ["Defenses", "Offense", "Walls"];
+      for (const grp of groups) {
+        const heading = document.createElement("div");
+        heading.className = "font-crest text-xs font-bold text-[#f7d66b] pt-1";
+        heading.textContent = grp.toUpperCase();
+        nodes.push(heading);
+
+        const grid = document.createElement("div");
+        grid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
+        for (const item of BUILD_PALETTE.filter((x) => x.category === grp)) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "clash-pill p-2.5 flex items-center gap-3 text-left hover:border-[#f7d66b] transition-colors cursor-pointer";
+          const sp = bundle.sprites.get(item.spriteKey);
+          if (sp) {
+            const img = document.createElement("img");
+            img.src = `./${sp.entry.path}`;
+            img.alt = item.label;
+            img.className = "pixelated w-11 h-11 object-contain shrink-0";
+            btn.append(img);
+          }
+          const info = document.createElement("div");
+          const nm = document.createElement("div");
+          nm.className = "text-sm font-bold text-[#f6efe4]";
+          nm.textContent = item.label;
+          const meta = document.createElement("div");
+          meta.className = "text-xs text-[#bfb4a3]";
+          meta.textContent = `Footprint ${item.footprint.w}x${item.footprint.h} | Free Build`;
+          info.append(nm, meta);
+          btn.append(info);
+          btn.addEventListener("click", () => {
+            sfx.play("ui_click", 0.04);
+            movingBuildingId = null;
+            selectedBuildingId = null;
+            selectedPalette = item;
+            closeModal(false);
+            renderVillageHud();
+          });
+          grid.append(btn);
+        }
+        nodes.push(grid);
+      }
+    } else if (activeModal === "attack") {
+      setModalHeader("CAMPAIGNS & PRACTICE", "Earn 3 Milestones per fortress: 50% Damage, Core Down, and Full Clear", "defense.ballista");
+
+      const practiceCard = document.createElement("div");
+      practiceCard.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3 border-[#7be6ed]/50";
+      const pText = document.createElement("div");
+      const pTitle = document.createElement("div");
+      pTitle.className = "font-crest text-sm font-bold text-[#7be6ed]";
+      pTitle.textContent = "Practice Raid on Your Own Village";
+      const pSub = document.createElement("div");
+      pSub.className = "text-xs text-[#bfb4a3]";
+      pSub.textContent = "Test your current layout and defense coverage with zero risk.";
+      pText.append(pTitle, pSub);
+      const pBtn = document.createElement("button");
+      pBtn.type = "button";
+      pBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+      pBtn.textContent = "ATTACK OWN BASE";
+      pBtn.addEventListener("click", () => {
+        sfx.play("ui_confirm", 0.04);
+        enterRaidMode(null);
+      });
+      practiceCard.append(pText, pBtn);
+      nodes.push(practiceCard);
+
+      for (const st of campaigns) {
+        const earned = village.campaign_stars[st.id - 1] ?? 0;
+        const card = document.createElement("div");
+        card.className = "clash-pill p-3.5 space-y-2";
+
+        const top = document.createElement("div");
+        top.className = "flex flex-wrap items-center justify-between gap-2";
+        const title = document.createElement("div");
+        title.className = "font-crest text-sm font-bold text-[#f7d66b]";
+        title.textContent = `${st.id}. ${st.name} (Core ${st.recommended_core})`;
+
+        const msRow = document.createElement("div");
+        msRow.className = "flex items-center gap-1";
+        const msLabels = ["50%", "CORE", "FULL CLEAR"];
+        for (let i = 0; i < 3; i += 1) {
+          const pill = document.createElement("span");
+          pill.className = earned > i ? "milestone-badge achieved" : "milestone-badge";
+          pill.textContent = msLabels[i] ?? "";
+          msRow.append(pill);
+        }
+        top.append(title, msRow);
+
+        const hint = document.createElement("p");
+        hint.className = "text-xs text-[#d6ccb9]";
+        hint.textContent = st.strategy_hint;
+
+        const bot = document.createElement("div");
+        bot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
+        const loot = document.createElement("span");
+        loot.className = "text-xs font-bold text-[#fff2c2]";
+        loot.textContent = `Loot: ${st.reward_gold} Gold / ${st.reward_elixir} Elixir`;
+
+        const attackBtn = document.createElement("button");
+        attackBtn.type = "button";
+        attackBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+        attackBtn.textContent = "ATTACK STAGE";
+        attackBtn.addEventListener("click", () => {
+          sfx.play("ui_confirm", 0.04);
+          enterRaidMode(st.id);
+        });
+        bot.append(loot, attackBtn);
+
+        card.append(top, hint, bot);
+        nodes.push(card);
+      }
+    } else if (activeModal === "awakening") {
+      const maxLv = Math.min(unitStatsReport.chamber_level, village.core_level);
+      setModalHeader(
+        `AWAKENING CHAMBER (LV ${unitStatsReport.chamber_level})`,
+        `Research higher Unit levels up to Lv ${maxLv} (single active queue)`,
+        "offense.awakening_chamber"
+      );
+
+      awakeningTimerBannerEl = null;
+      if (village.active_research) {
+        const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+        const banner = document.createElement("div");
+        banner.className = "clash-pill p-3 border-[#c084fc] text-sm font-bold text-[#f3e8ff]";
+        banner.textContent = `Currently Awakening ${labelFor(village.active_research.unit)} to Lv ${village.active_research.target_level} (${formatDuration(rem)} remaining)`;
+        awakeningTimerBannerEl = banner;
+        nodes.push(banner);
+      }
+
+      for (const u of unitStatsReport.units) {
+        const row = document.createElement("div");
+        row.className = "clash-pill p-3 flex items-center justify-between gap-3";
+
+        const left = document.createElement("div");
+        left.className = "flex items-center gap-3 min-w-0";
+        const sp = bundle.sprites.get(spriteKeyForUnit(u.kind));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(u.kind);
+          img.className = "pixelated w-10 h-10 object-contain shrink-0";
+          left.append(img);
+        }
+        const info = document.createElement("div");
+        const nm = document.createElement("div");
+        nm.className = "text-sm font-bold text-[#f6efe4]";
+        nm.textContent = `${labelFor(u.kind)} Lv ${u.level} | Capacity ${u.housing_space}`;
+        const stats = document.createElement("div");
+        stats.className = "text-xs text-[#7be6ed]";
+        const hpStr = u.buffed_hp > u.base_hp ? `${u.base_hp}->${u.buffed_hp}` : `${u.base_hp}`;
+        const dpsStr = u.buffed_dps > u.base_dps ? `${u.base_dps}->${u.buffed_dps}` : `${u.base_dps}`;
+        stats.textContent = `HP ${hpStr} | DPS ${dpsStr} | AI: ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
+        info.append(nm, stats);
+        left.append(info);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const canAfford = village.elixir >= u.awakening_elixir_cost;
+        const enabled = u.can_awaken_next && canAfford;
+        btn.disabled = !enabled;
+        btn.className = "clash-btn clash-btn-arcane px-3 text-xs shrink-0";
+        btn.textContent =
+          u.level >= catalog.max_core_level
+            ? "MAX LV 7"
+            : !u.can_awaken_next
+              ? village.active_research
+                ? "BUSY"
+                : "UPGRADE LAB"
+              : `${u.awakening_elixir_cost}E / ${formatDuration(u.awakening_secs)}`;
+        btn.addEventListener("click", () => {
+          try {
+            village = core.startAwakening(nowSecs, village, u.kind);
+            saveVillageLocal(village);
+            sfx.play("upgrade_start", 0.04);
+            showToast(`Awakening ${labelFor(u.kind)} to Lv ${u.level + 1}`);
+            renderVillageHud();
+            renderActiveModal();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Awakening failed", true);
+          }
+        });
+
+        row.append(left, btn);
+        nodes.push(row);
+      }
+    } else if (activeModal === "bench") {
+      const buffs = unitStatsReport.bench_buffs;
+      setModalHeader(
+        "ARMY CAPACITY & THE BENCH",
+        `Total Army Capacity: ${totalArmyCapacity(village)} | Benched Units grant capped passive buffs`,
+        "offense.hub"
+      );
+
+      const summary = document.createElement("div");
+      summary.className = "clash-pill p-3 text-sm font-bold text-[#7be6ed] flex flex-wrap justify-between gap-2";
+      summary.textContent = `Bench Slots ${buffs.used_slots}/${buffs.max_slots} | +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP | +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK (Cap 12.0%)`;
+      nodes.push(summary);
+
+      const assignedWrap = document.createElement("div");
+      assignedWrap.className = "flex flex-wrap gap-2";
+      if (village.bench.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "text-xs text-[#bfb4a3]";
+        empty.textContent = "No Units assigned to the Bench yet. Add Units below for passive raid buffs.";
+        assignedWrap.append(empty);
+      } else {
+        for (let i = 0; i < village.bench.length; i += 1) {
+          const slot = village.bench[i];
+          if (!slot) {
+            continue;
+          }
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "clash-btn clash-btn-gold px-3 text-xs";
+          chip.textContent = `${labelFor(slot.unit)} Lv ${slot.level} x${slot.count} (Remove)`;
+          chip.addEventListener("click", () => {
+            village.bench.splice(i, 1);
+            saveVillageLocal(village);
+            sfx.play("ui_back", 0.04);
+            renderVillageHud();
+            renderActiveModal();
+          });
+          assignedWrap.append(chip);
+        }
+      }
+      nodes.push(assignedWrap);
+
+      const addRow = document.createElement("div");
+      addRow.className = "flex flex-wrap gap-2 pt-1";
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "Choose unit to bench");
+      select.className = "flex-1 min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 text-sm text-[#f6efe4]";
+      for (const u of UNIT_LIST) {
+        const opt = document.createElement("option");
+        opt.value = u;
+        opt.textContent = `${labelFor(u)} (Lv ${unitLevelFromVillage(village.unit_levels, u)})`;
+        select.append(opt);
+      }
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      addBtn.textContent = "ASSIGN TO BENCH";
+      addBtn.addEventListener("click", () => {
+        if (village.bench.length >= buffs.max_slots) {
+          sfx.play("ui_error", 0.02);
+          showToast(`Bench full (${buffs.max_slots} max slots at Core Lv ${village.core_level})`, true);
+          return;
+        }
+        const chosen = select.value;
+        village.bench.push({ unit: chosen, level: unitLevelFromVillage(village.unit_levels, chosen), count: 6 });
+        saveVillageLocal(village);
+        sfx.play("ui_confirm", 0.04);
+        renderVillageHud();
+        renderActiveModal();
+      });
+      addRow.append(select, addBtn);
+      nodes.push(addRow);
+
+      const rosterTitle = document.createElement("div");
+      rosterTitle.className = "font-crest text-xs font-bold text-[#f7d66b] pt-2";
+      rosterTitle.textContent = "UNIT ROSTER & TARGETING AI";
+      nodes.push(rosterTitle);
+
+      const rosterGrid = document.createElement("div");
+      rosterGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
+      for (const u of unitStatsReport.units) {
+        const c = document.createElement("div");
+        c.className = "clash-pill p-2.5 flex items-center gap-2.5";
+        const sp = bundle.sprites.get(spriteKeyForUnit(u.kind));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(u.kind);
+          img.className = "pixelated w-9 h-9 object-contain shrink-0";
+          c.append(img);
+        }
+        const box = document.createElement("div");
+        const l1 = document.createElement("div");
+        l1.className = "text-xs font-bold text-[#f6efe4]";
+        l1.textContent = `${labelFor(u.kind)} Lv ${u.level} | Capacity ${u.housing_space}`;
+        const l2 = document.createElement("div");
+        l2.className = "text-[11px] text-[#7be6ed]";
+        l2.textContent = `HP ${u.buffed_hp} | DPS ${u.buffed_dps} | ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
+        box.append(l1, l2);
+        c.append(box);
+        rosterGrid.append(c);
+      }
+      nodes.push(rosterGrid);
+    } else if (activeModal === "shrine") {
+      setModalHeader("TRANSCENDENT SHRINE", "Strictly 1 Transcendent can be deployed per raid", "offense.transcendent_shrine");
+      for (const tk of TRANSCENDENT_LIST) {
+        const spec = catalog.transcendents.find((t) => t.kind === tk);
+        const card = document.createElement("div");
+        card.className = "clash-pill p-3 flex items-center gap-3";
+        const sp = bundle.sprites.get(spriteKeyForTranscendent(tk));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(tk);
+          img.className = "pixelated w-12 h-12 object-contain shrink-0";
+          card.append(img);
+        }
+        const info = document.createElement("div");
+        const nm = document.createElement("div");
+        nm.className = "font-crest text-sm font-bold text-[#f7d66b]";
+        nm.textContent = `${labelFor(tk)} (${spec?.is_airborne ? "Airborne" : "Ground"})`;
+        const desc = document.createElement("div");
+        desc.className = "text-xs text-[#d6ccb9] mt-0.5";
+        desc.textContent = TRANSCENDENT_DESC[tk] ?? "";
+        const stats = document.createElement("div");
+        stats.className = "text-xs font-bold text-[#7be6ed] mt-1";
+        stats.textContent = spec ? `Base HP ${spec.hp} | Base DPS ${spec.dps} | Scales with Core Lv ${village.core_level}` : "";
+        info.append(nm, desc, stats);
+        card.append(info);
+        nodes.push(card);
+      }
+    } else if (activeModal === "forge") {
+      const tier = catalog.core_tiers.find((t) => t.level === village.core_level);
+      setModalHeader(
+        "TOTEM FORGE",
+        `Totem Capacity at Core Lv ${village.core_level}: ${tier?.max_totem_capacity ?? 1} | Deploy Totems live during raids`,
+        "offense.totem_forge"
+      );
+      for (const tm of TOTEM_LIST) {
+        const card = document.createElement("div");
+        card.className = "clash-pill p-3 flex items-center gap-3";
+        const sp = bundle.sprites.get(spriteKeyForTotem(tm));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(tm);
+          img.className = "pixelated w-10 h-10 object-contain shrink-0";
+          card.append(img);
+        }
+        const info = document.createElement("div");
+        const nm = document.createElement("div");
+        nm.className = "font-crest text-sm font-bold text-[#f7d66b]";
+        nm.textContent = labelFor(tm);
+        const desc = document.createElement("div");
+        desc.className = "text-xs text-[#d6ccb9] mt-0.5";
+        desc.textContent = TOTEM_DESC[tm] ?? "";
+        info.append(nm, desc);
+        card.append(info);
+        nodes.push(card);
+      }
+    } else if (activeModal === "core_tiers") {
+      setModalHeader("CITADEL CORE PROGRESSION", "Core Levels 1 through 7 unlock Builders, Capacity, Bench Slots, and Totem Capacity", "building.core");
+      for (const t of catalog.core_tiers) {
+        const row = document.createElement("div");
+        row.className =
+          t.level === village.core_level
+            ? "clash-pill p-3 border-[#f7d66b] flex flex-wrap justify-between gap-2 text-xs font-bold text-[#fff2c2]"
+            : "clash-pill p-2.5 flex flex-wrap justify-between gap-2 text-xs text-[#d6ccb9]";
+        const left = document.createElement("span");
+        left.textContent = `Core Lv ${t.level}${t.level === village.core_level ? " (CURRENT)" : ""} | HP ${t.core_hp}`;
+        const right = document.createElement("span");
+        right.textContent = `Builders ${t.max_builders} | Capacity ${t.max_housing} | Bench ${t.max_bench_slots} | Totems ${t.max_totem_capacity}`;
+        row.append(left, right);
+        nodes.push(row);
+      }
+    } else if (activeModal === "building_info") {
+      const b = village.buildings.find((x) => x.id === selectedBuildingId);
+      if (b) {
+        const kindName = buildingKindName(b.kind);
+        setModalHeader(`${labelFor(kindName)} (Lv ${b.level})`, `Tile (${b.pos.x}, ${b.pos.y}) | Footprint ${b.footprint.w}x${b.footprint.h}`, spriteKeyForBuilding(b.kind));
+        const preview = core.buildingUpgradeCost(b.kind, b.level);
+        const card = document.createElement("div");
+        card.className = "clash-pill p-4 space-y-2 text-sm text-[#e6dccb]";
+        const lines: string[] = [
+          `Level: ${b.level} / ${b.kind === "Core" ? catalog.max_core_level : village.core_level}`,
+          `Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Gold` : `${preview.elixir} Elixir`}`,
+          `Upgrade Duration: ${formatDuration(preview.duration_secs)}`,
+        ];
+        if (typeof b.kind === "object" && "Defense" in b.kind) {
+          const dSpec = catalog.defenses.find((d) => d.kind === (b.kind as { Defense: { kind: string } }).Defense.kind);
+          if (dSpec) {
+            lines.push(`Target Domain: ${dSpec.target_domain}`);
+            lines.push(`Range: ${dSpec.min_range_tiles > 0 ? `${dSpec.min_range_tiles} to ${dSpec.max_range_tiles}` : `${dSpec.max_range_tiles}`} tiles`);
+            if (dSpec.is_mythical) {
+              lines.push("Mythical Defense: Deals 1.75x damage to Brutes.");
+            }
+          }
+        }
+        for (const line of lines) {
+          const div = document.createElement("div");
+          div.textContent = line;
+          card.append(div);
+        }
+        nodes.push(card);
+      }
+    } else if (activeModal === "settings") {
+      setModalHeader("SAVE & AUDIO SETTINGS", "Local progression stored in browser with portable Base64 export/import", null);
+
+      const volRow = document.createElement("div");
+      volRow.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3";
+      const volLabel = document.createElement("label");
+      volLabel.className = "text-sm font-bold text-[#f6efe4]";
+      volLabel.textContent = `Sound Volume (${Math.round(sfx.getVolume() * 100)}%)`;
+      const volSlider = document.createElement("input");
+      volSlider.type = "range";
+      volSlider.min = "0";
+      volSlider.max = "100";
+      volSlider.value = String(Math.round(sfx.getVolume() * 100));
+      volSlider.className = "w-44 accent-[#f7d66b]";
+      volSlider.addEventListener("input", () => {
+        const pct = Number(volSlider.value);
+        sfx.setVolume(pct / 100);
+        volLabel.textContent = `Sound Volume (${pct}%)`;
+      });
+      volSlider.addEventListener("change", () => {
+        sfx.play("ui_click", 0.03);
+      });
+      volRow.append(volLabel, volSlider);
+      nodes.push(volRow);
+
+      const ta = document.createElement("textarea");
+      ta.rows = 5;
+      ta.setAttribute("aria-label", "Base64 village save data");
+      ta.className = "w-full bg-[#14110e] border-2 border-[#594b3b] rounded-lg p-2.5 font-mono text-xs text-[#f6efe4]";
+      ta.value = exportVillageBase64(village);
+      nodes.push(ta);
+
+      const actions = document.createElement("div");
+      actions.className = "flex flex-wrap gap-2";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+      copyBtn.textContent = "COPY SAVE";
+      copyBtn.addEventListener("click", async () => {
+        sfx.play("ui_confirm", 0.03);
+        try {
+          await navigator.clipboard.writeText(ta.value);
+          showToast("Copied base64 save string");
+        } catch {
+          ta.select();
+          showToast("Select and copy the base64 text");
+        }
+      });
+
+      const importBtn = document.createElement("button");
+      importBtn.type = "button";
+      importBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      importBtn.textContent = "IMPORT SAVE";
+      importBtn.addEventListener("click", () => {
+        try {
+          const imported = importVillageBase64(ta.value);
+          village = core.advanceVillage(nowSecs, imported).village;
+          saveVillageLocal(village);
+          sfx.play("ui_confirm", 0.04);
+          closeModal(false);
+          showToast("Imported village save successfully");
+          renderVillageHud();
+        } catch (err) {
+          sfx.play("ui_error", 0.02);
+          showToast(err instanceof Error ? err.message : "Invalid base64 save", true);
+        }
+      });
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+      resetBtn.textContent = "RESET VILLAGE";
+      resetBtn.addEventListener("click", () => {
+        village = core.starterVillage(nowSecs);
+        saveVillageLocal(village);
+        selectedBuildingId = null;
+        movingBuildingId = null;
+        selectedPalette = null;
+        sfx.play("ui_back", 0.02);
+        closeModal(false);
+        showToast("Reset to starter village");
+        renderVillageHud();
+      });
+
+      actions.append(copyBtn, importBtn, resetBtn);
+      nodes.push(actions);
     }
-    nodes.push(header);
 
-    for (const u of unitStatsReport.units) {
-      const row = document.createElement("div");
-      row.className = "bg-[#1b1917] border-2 border-[#3a3631] p-2 flex items-center justify-between gap-2";
+    modalBody.replaceChildren(...nodes);
+  }
 
-      const left = document.createElement("div");
-      left.className = "flex items-center gap-2 min-w-0";
-      const sp = bundle.sprites.get(spriteKeyForUnit(u.kind));
+  function renderRaidTray(): void {
+    if (!raidTrayCards) {
+      return;
+    }
+    if (raidBenchPill) {
+      const buffs = unitStatsReport.bench_buffs;
+      raidBenchPill.textContent = `Bench +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP / +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK`;
+    }
+    const activeTabCls = "clash-btn clash-btn-gold px-3 min-h-[34px] text-xs";
+    const idleTabCls = "clash-btn clash-btn-stone px-3 min-h-[34px] text-xs";
+    if (trayTabUnits) {
+      trayTabUnits.className = raidTrayCategory === "unit" ? activeTabCls : idleTabCls;
+    }
+    if (trayTabTranscendents) {
+      trayTabTranscendents.className = raidTrayCategory === "transcendent" ? activeTabCls : idleTabCls;
+    }
+    if (trayTabTotems) {
+      trayTabTotems.className = raidTrayCategory === "totem" ? activeTabCls : idleTabCls;
+    }
+
+    const cards: HTMLElement[] = [];
+    const items =
+      raidTrayCategory === "unit"
+        ? UNIT_LIST
+        : raidTrayCategory === "transcendent"
+          ? TRANSCENDENT_LIST
+          : TOTEM_LIST;
+
+    for (const kind of items) {
+      const selected = raidBrush.category === raidTrayCategory && raidBrush.kind === kind;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = selected ? "raid-card selected" : "raid-card";
+
+      const spriteKey =
+        raidTrayCategory === "unit"
+          ? spriteKeyForUnit(kind)
+          : raidTrayCategory === "transcendent"
+            ? spriteKeyForTranscendent(kind)
+            : spriteKeyForTotem(kind);
+      const sp = bundle.sprites.get(spriteKey);
       if (sp) {
         const img = document.createElement("img");
         img.src = `./${sp.entry.path}`;
-        img.alt = labelFor(u.kind);
-        img.className = "pixelated w-7 h-7 shrink-0";
-        left.append(img);
+        img.alt = labelFor(kind);
+        img.className = "pixelated w-9 h-9 object-contain";
+        card.append(img);
       }
-      const info = document.createElement("div");
-      const nameRow = document.createElement("div");
-      nameRow.className = "font-terminal text-lg text-[#f5efe6] leading-tight";
-      nameRow.textContent = `${labelFor(u.kind)} Lv ${u.level} (Space ${u.housing_space})`;
-      const statRow = document.createElement("div");
-      statRow.className = "font-terminal text-sm text-[#7be6ed] leading-tight";
-      const hpStr = u.buffed_hp > u.base_hp ? `${u.base_hp}->${u.buffed_hp}` : `${u.base_hp}`;
-      const dpsStr = u.buffed_dps > u.base_dps ? `${u.base_dps}->${u.buffed_dps}` : `${u.base_dps}`;
-      statRow.textContent = `HP ${hpStr} | DPS ${dpsStr}`;
-      info.append(nameRow, statRow);
-      left.append(info);
 
-      const btn = document.createElement("button");
-      btn.type = "button";
-      const canAfford = village.elixir >= u.awakening_elixir_cost;
-      const enabled = u.can_awaken_next && canAfford;
-      btn.disabled = !enabled;
-      btn.className = enabled
-        ? "min-h-[44px] px-2 border-2 border-[#c084fc] bg-[#2a1a38] text-[#f3e8ff] font-terminal text-base shrink-0"
-        : "min-h-[44px] px-2 border-2 border-[#3a3631] bg-[#141210] text-[#7d7463] font-terminal text-base shrink-0 cursor-not-allowed";
-      btn.textContent =
-        u.level >= catalog.max_core_level
-          ? "MAX"
-          : !u.can_awaken_next
-            ? village.active_research
-              ? "BUSY"
-              : "UPG LAB"
-            : `${u.awakening_elixir_cost}E / ${formatDuration(u.awakening_secs)}`;
-      btn.addEventListener("click", () => {
-        try {
-          village = core.startAwakening(nowSecs, village, u.kind);
-          saveVillageLocal(village);
-          showToast(`Started awakening ${labelFor(u.kind)} to Lv ${u.level + 1}`);
-          refreshAll();
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : "Awakening failed", true);
-        }
-      });
+      const nameEl = document.createElement("div");
+      nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+      nameEl.textContent = labelFor(kind);
+      card.append(nameEl);
 
-      row.append(left, btn);
-      nodes.push(row);
-    }
-
-    awakeningEl.replaceChildren(...nodes);
-  }
-
-  function renderBench(): void {
-    if (!benchEl) {
-      return;
-    }
-    const buffs = unitStatsReport.bench_buffs;
-    const wrap = document.createElement("div");
-    wrap.className = "space-y-2";
-
-    const summary = document.createElement("div");
-    summary.className = "font-terminal text-lg text-[#7be6ed] bg-[#1b1917] p-2 border-2 border-[#3a3631]";
-    summary.textContent = `Slots ${buffs.used_slots}/${buffs.max_slots} | +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP | +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK (Cap 12.0%)`;
-    wrap.append(summary);
-
-    const list = document.createElement("div");
-    list.className = "flex flex-wrap gap-1";
-    for (let i = 0; i < village.bench.length; i += 1) {
-      const slot = village.bench[i];
-      if (!slot) {
-        continue;
+      const subEl = document.createElement("div");
+      subEl.className = "text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
+      if (raidTrayCategory === "unit") {
+        const uStat = unitStatsReport.units.find((u) => u.kind === kind);
+        const cap = uStat ? `Cap ${uStat.housing_space}` : "";
+        const tag = kind === "Crusader" || kind === "Brutes" || kind === "Gryphon" ? "Def" : "";
+        subEl.textContent = uStat ? `L${uStat.level} ${cap}${tag ? " | " + tag : ""}` : "";
+      } else if (raidTrayCategory === "transcendent") {
+        subEl.textContent = `Core L${village.core_level}`;
+      } else {
+        subEl.textContent = `Totem L${village.core_level}`;
       }
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "min-h-[44px] px-2 py-1 border-2 border-[#c8962e] bg-[#2c251a] text-[#f7df86] font-terminal text-base";
-      chip.textContent = `${labelFor(slot.unit)} Lv ${slot.level} x${slot.count} (Remove)`;
-      chip.addEventListener("click", () => {
-        village.bench.splice(i, 1);
-        saveVillageLocal(village);
-        refreshAll();
+      card.append(subEl);
+
+      card.addEventListener("click", () => {
+        sfx.play("ui_click", 0.05);
+        raidBrush = { category: raidTrayCategory, kind };
+        renderRaidTray();
       });
-      list.append(chip);
-    }
-    wrap.append(list);
-
-    const controls = document.createElement("div");
-    controls.className = "flex gap-2";
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", "Select unit to assign to Bench");
-    select.className = "min-h-[44px] flex-1 bg-[#1b1917] border-2 border-[#3a3631] px-2 font-terminal text-lg text-[#f5efe6]";
-    for (const u of UNIT_LIST) {
-      const opt = document.createElement("option");
-      opt.value = u;
-      opt.textContent = `${labelFor(u)} (Lv ${unitLevelFromVillage(village.unit_levels, u)})`;
-      select.append(opt);
-    }
-    const addBtn = document.createElement("button");
-    addBtn.type = "button";
-    addBtn.className = "min-h-[44px] px-3 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]";
-    addBtn.textContent = "BENCH";
-    addBtn.addEventListener("click", () => {
-      if (village.bench.length >= buffs.max_slots) {
-        showToast(`Bench full (${buffs.max_slots} max slots at Core Lv ${village.core_level})`, true);
-        return;
-      }
-      const chosen = select.value;
-      const lv = unitLevelFromVillage(village.unit_levels, chosen);
-      village.bench.push({ unit: chosen, level: lv, count: 6 });
-      saveVillageLocal(village);
-      refreshAll();
-    });
-    controls.append(select, addBtn);
-    wrap.append(controls);
-
-    benchEl.replaceChildren(wrap);
-  }
-
-  function renderCampaignList(): void {
-    if (!campaignListEl) {
-      return;
-    }
-    const cards: HTMLElement[] = [];
-    for (const st of campaigns) {
-      const earned = village.campaign_stars[st.id - 1] ?? 0;
-      const starsStr = "*".repeat(earned) + "-".repeat(3 - earned);
-      const selected = activeCampaignId === st.id;
-
-      const card = document.createElement("div");
-      card.className = selected
-        ? "bg-[#2c251a] border-2 border-[#e8bc4c] p-3 space-y-2"
-        : "bg-[#1b1917] border-2 border-[#3a3631] p-3 space-y-2";
-
-      const top = document.createElement("div");
-      top.className = "flex items-center justify-between gap-2";
-      const title = document.createElement("div");
-      title.className = "font-pixel text-[10px] text-[#e8bc4c]";
-      title.textContent = `${st.id}. ${st.name}`;
-      const badge = document.createElement("span");
-      badge.className = "font-terminal text-lg text-[#7be6ed]";
-      badge.textContent = `[${starsStr}] Core ${st.recommended_core}`;
-      top.append(title, badge);
-
-      const hint = document.createElement("p");
-      hint.className = "font-terminal text-base text-[#d6cec0] leading-snug";
-      hint.textContent = st.strategy_hint;
-
-      const reward = document.createElement("div");
-      reward.className = "font-terminal text-base text-[#f7df86]";
-      reward.textContent = `Rewards: ${st.reward_gold} Gold / ${st.reward_elixir} Elixir`;
-
-      const actions = document.createElement("div");
-      actions.className = "flex gap-2";
-
-      const previewBtn = document.createElement("button");
-      previewBtn.type = "button";
-      previewBtn.className = "min-h-[44px] flex-1 px-2 border-2 border-[#534f49] bg-[#24201c] text-[#f5efe6] font-terminal text-lg";
-      previewBtn.textContent = "Preview Base";
-      previewBtn.addEventListener("click", () => {
-        activeCampaignId = st.id;
-        renderCampaignList();
-        renderHud();
-      });
-
-      const raidBtn = document.createElement("button");
-      raidBtn.type = "button";
-      raidBtn.className = "min-h-[44px] flex-1 px-2 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-pixel text-[10px]";
-      raidBtn.textContent = "RAID STAGE";
-      raidBtn.addEventListener("click", () => {
-        activeCampaignId = st.id;
-        raidTargetCampaignId = st.id;
-        raidMarkers = { units: [], transcendents: [], totems: [] };
-        replay = null;
-        playing = false;
-        raidClaimed = false;
-        setMode("raid");
-      });
-
-      actions.append(previewBtn, raidBtn);
-      card.append(top, hint, reward, actions);
       cards.push(card);
     }
-    campaignListEl.replaceChildren(...cards);
+
+    raidTrayCards.replaceChildren(...cards);
   }
 
-  function renderRaidPalette(): void {
-    if (!raidPaletteEl) {
-      return;
+  function updateBattleHudLive(): void {
+    const targetMap = activeMapVillage();
+    const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
+    const pct = curFrame ? curFrame.destruction_pct : 0;
+    const coreDown = frameCoreDestroyed(targetMap, curFrame);
+    const fullClear = pct >= 100;
+
+    if (raidDestructionPct) {
+      raidDestructionPct.textContent = `${pct}%`;
     }
-    const sections: HTMLElement[] = [];
+    msBadge50?.classList.toggle("achieved", pct >= 50);
+    msBadgeCore?.classList.toggle("achieved", coreDown);
+    msBadgeFull?.classList.toggle("achieved", fullClear);
 
-    function addGroup(
-      titleText: string,
-      category: RaidBrush["category"],
-      items: string[],
-      spriteFn: (k: string) => string
-    ): void {
-      const title = document.createElement("div");
-      title.className = "font-pixel text-[10px] text-[#e8bc4c] mt-2 mb-1";
-      title.textContent = titleText;
-      sections.push(title);
-
-      const grid = document.createElement("div");
-      grid.className = "grid grid-cols-2 gap-1";
-      for (const k of items) {
-        const active = raidBrush.category === category && raidBrush.kind === k;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = active
-          ? "min-h-[44px] px-2 py-1 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-terminal text-base flex items-center gap-2 text-left"
-          : "min-h-[44px] px-2 py-1 border-2 border-[#3a3631] bg-[#1b1917] text-[#f5efe6] font-terminal text-base flex items-center gap-2 text-left hover:border-[#878075]";
-        const sprite = bundle.sprites.get(spriteFn(k));
-        if (sprite) {
-          const img = document.createElement("img");
-          img.src = `./${sprite.entry.path}`;
-          img.alt = labelFor(k);
-          img.className = "pixelated w-6 h-6 object-contain shrink-0";
-          btn.append(img);
-        }
-        const lbl = document.createElement("span");
-        if (category === "unit") {
-          const uStat = unitStatsReport.units.find((x) => x.kind === k);
-          lbl.textContent = uStat
-            ? `${labelFor(k)} L${uStat.level} (${uStat.buffed_hp}HP/${uStat.buffed_dps}DPS)`
-            : labelFor(k);
-        } else {
-          lbl.textContent = labelFor(k);
-        }
-        btn.append(lbl);
-        btn.addEventListener("click", () => {
-          raidBrush = { category, kind: k };
-          renderRaidPalette();
-        });
-        grid.append(btn);
-      }
-      sections.push(grid);
+    if (btnPlayPause) {
+      btnPlayPause.textContent = playing ? "PAUSE" : "PLAY";
+    }
+    if (btnSpeed) {
+      btnSpeed.textContent = `${playbackSpeed}x`;
     }
 
-    addGroup("UNITS (AWAKENED + BENCH STATS)", "unit", UNIT_LIST, spriteKeyForUnit);
-    addGroup("TRANSCENDENT (STRICTLY 1 PER RAID)", "transcendent", TRANSCENDENT_LIST, spriteKeyForTranscendent);
-    addGroup("TOTEMS (SPELLS)", "totem", TOTEM_LIST, spriteKeyForTotem);
-    raidPaletteEl.replaceChildren(...sections);
-  }
-
-  function renderRaidSummary(): void {
-    if (raidTargetBannerEl) {
-      const stage = campaigns.find((c) => c.id === raidTargetCampaignId);
-      raidTargetBannerEl.textContent = stage
-        ? `Campaign Stage ${stage.id}: ${stage.name} | Hint: ${stage.strategy_hint}`
-        : "Practice Mode: Attacking Your Own Village (Pick a Stage in Campaigns for Loot)";
-    }
-    if (!raidSummaryEl) {
-      return;
-    }
-    const buffs = unitStatsReport.bench_buffs;
-    const transLabel = raidMarkers.transcendents[0]
-      ? labelFor(raidMarkers.transcendents[0].kind)
-      : "None selected";
-    const lines = [
-      `Bench Passives Active: +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP / +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK`,
-      `Planned Units: ${raidMarkers.units.length} | Totems: ${raidMarkers.totems.length}`,
-      `Active Transcendent: ${transLabel}`,
-    ];
-    if (replay) {
-      const starText = "*".repeat(replay.stars) + "-".repeat(3 - replay.stars);
-      lines.push(
-        `Result: ${replay.destruction_pct}% Destruction | Stars [${starText}] | Seed ${replay.seed}`,
-        `Core Destroyed: ${replay.core_destroyed ? "YES" : "NO"} | Units Survived: ${replay.units_survived}/${replay.units_deployed}`
-      );
-    }
-    const nodes = lines.map((line) => {
-      const row = document.createElement("div");
-      row.textContent = line;
-      return row;
-    });
-    raidSummaryEl.replaceChildren(...nodes);
-
-    if (playbackBar && replayScrubber && replayReadout) {
+    if (raidScrubberBar && replayScrubber && replayReadout) {
       if (replay && replay.frames.length > 0) {
-        playbackBar.classList.remove("hidden");
+        raidScrubberBar.classList.remove("hidden");
         replayScrubber.max = String(replay.frames.length - 1);
         replayScrubber.value = String(replayFrameIdx);
-        const cur = replay.frames[replayFrameIdx];
-        replayReadout.textContent = `Tick ${cur?.tick ?? 0}/${replay.total_ticks} | ${cur?.destruction_pct ?? 0}% | ${playbackSpeed}x`;
+        replayReadout.textContent = `Tick ${curFrame?.tick ?? 0}/${replay.total_ticks}`;
       } else {
-        playbackBar.classList.add("hidden");
+        raidScrubberBar.classList.add("hidden");
       }
     }
   }
 
-  function setMode(next: "base" | "campaign" | "raid"): void {
-    mode = next;
-    playing = false;
-    basePanel?.classList.toggle("hidden", mode !== "base");
-    campaignPanel?.classList.toggle("hidden", mode !== "campaign");
-    raidPanel?.classList.toggle("hidden", mode !== "raid");
+  function triggerFrameCombatAudio(frame: RaidFramePayload): void {
+    const targetMap = activeMapVillage();
+    const destroyedCount = frame.buildings.reduce((acc, b) => acc + (b.destroyed ? 1 : 0), 0);
+    if (destroyedCount > prevDestroyedCount) {
+      sfx.play("building_destroy", 0.08);
+    }
+    prevDestroyedCount = destroyedCount;
 
-    const activeCls = "min-h-[44px] px-3 border-2 border-[#e8bc4c] bg-[#362c1c] text-[#f7df86] font-pixel text-[10px]";
-    const raidActiveCls = "min-h-[44px] px-3 border-2 border-[#7be6ed] bg-[#163136] text-[#e0faff] font-pixel text-[10px]";
-    const idleCls = "min-h-[44px] px-3 border-2 border-[#3a3631] bg-[#1b1917] text-[#b7ae9e] font-pixel text-[10px]";
+    const ms50 = frame.destruction_pct >= 50;
+    const msCore = frameCoreDestroyed(targetMap, frame);
+    const msFull = frame.destruction_pct >= 100;
+    if ((ms50 && !prevMs50) || (msCore && !prevMsCore) || (msFull && !prevMsFull)) {
+      sfx.play("milestone", 0.02);
+    }
+    prevMs50 = ms50;
+    prevMsCore = msCore;
+    prevMsFull = msFull;
 
-    if (tabBaseBtn) {
-      tabBaseBtn.className = mode === "base" ? activeCls : idleCls;
+    let playedMelee = false;
+    let playedRanged = false;
+    let playedSplash = false;
+    let playedBeam = false;
+    for (const shot of frame.shots) {
+      if (shot.style === 4 && !playedMelee) {
+        sfx.play("hit_melee", 0.1);
+        playedMelee = true;
+      } else if ((shot.style === 0 || shot.style === 1) && !playedRanged) {
+        sfx.play("hit_ranged", 0.1);
+        playedRanged = true;
+      } else if (shot.style === 2 && !playedSplash) {
+        sfx.play("hit_splash", 0.08);
+        playedSplash = true;
+      } else if (shot.style === 3 && !playedBeam) {
+        sfx.play("hit_beam", 0.06);
+        playedBeam = true;
+      }
     }
-    if (tabCampaignBtn) {
-      tabCampaignBtn.className = mode === "campaign" ? activeCls : idleCls;
-    }
-    if (tabRaidBtn) {
-      tabRaidBtn.className = mode === "raid" ? raidActiveCls : idleCls;
-    }
-    refreshAll();
   }
 
-  function refreshAll(): void {
-    renderHud();
-    renderBuildPalette();
-    renderInspector();
-    renderAwakeningChamber();
-    renderBench();
-    renderCampaignList();
-    renderRaidPalette();
-    renderRaidSummary();
-  }
-
-  function claimCampaignIfEligible(): void {
-    if (raidClaimed || raidTargetCampaignId === null || !replay || replay.stars <= 0) {
+  function claimCampaignIfEligible(milestonesEarned: number): void {
+    if (raidClaimed || raidTargetCampaignId === null || milestonesEarned <= 0) {
       return;
     }
     raidClaimed = true;
     try {
-      const claimed = core.claimCampaign(village, raidTargetCampaignId, replay.stars);
+      const claimed = core.claimCampaign(village, raidTargetCampaignId, milestonesEarned);
       village = claimed.village;
+      lastClaimResult = claimed;
       saveVillageLocal(village);
-      showToast(
-        `Campaign Stage ${raidTargetCampaignId}: ${replay.stars} Stars! +${claimed.gold_awarded} Gold / +${claimed.elixir_awarded} Elixir`
-      );
-      refreshAll();
     } catch {
     }
   }
 
+  function showBattleResultModal(forcedByEndButton = false): void {
+    if (!resultModal || !resultTitle || !resultKicker || !resultStageName || !resultStats || !resultLoot || !resultActions) {
+      return;
+    }
+    if (resultShown) {
+      return;
+    }
+    const targetMap = activeMapVillage();
+    const curFrame = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx] ?? null : null;
+    const pct = forcedByEndButton && curFrame ? curFrame.destruction_pct : replay?.destruction_pct ?? 0;
+    const coreDown = forcedByEndButton && curFrame ? frameCoreDestroyed(targetMap, curFrame) : replay?.core_destroyed ?? false;
+    const fullClear = pct >= 100;
+    const milestonesEarned = computeMilestonesLocal(pct, coreDown);
+    const isVictory = milestonesEarned >= 1;
+
+    claimCampaignIfEligible(milestonesEarned);
+    resultShown = true;
+    playing = false;
+    updateBattleHudLive();
+
+    sfx.play(isVictory ? "victory" : "defeat", 0);
+
+    resultKicker.textContent = fullClear ? "PERFECT RAID" : isVictory ? "RAID COMPLETE" : "RAID FAILED";
+    resultTitle.textContent = fullClear ? "FULL CLEAR!" : isVictory ? "VICTORY!" : "DEFEAT";
+    resultTitle.className = isVictory
+      ? "font-crest text-3xl sm:text-4xl font-extrabold text-[#f7d66b] mt-1"
+      : "font-crest text-3xl sm:text-4xl font-extrabold text-[#f87171] mt-1";
+
+    const st = campaigns.find((c) => c.id === raidTargetCampaignId);
+    resultStageName.textContent = st ? `Campaign Stage ${st.id}: ${st.name}` : "Practice Raid on Your Village";
+
+    const setCard = (box: HTMLElement | null, label: HTMLElement | null, ok: boolean): void => {
+      if (!box || !label) {
+        return;
+      }
+      box.className = ok
+        ? "clash-pill p-3 flex flex-col items-center gap-1 border-[#f7d66b] bg-[#362910] text-[#fff2c2]"
+        : "clash-pill p-3 flex flex-col items-center gap-1 border-[#433a30] text-[#8c8070]";
+      label.textContent = ok ? "ACHIEVED" : "MISSED";
+      label.className = ok ? "text-[11px] font-extrabold text-[#86efac]" : "text-[11px] font-bold text-[#7d7463]";
+    };
+
+    setCard(resMs50, resMs50State, pct >= 50);
+    setCard(resMsCore, resMsCoreState, coreDown);
+    setCard(resMsFull, resMsFullState, fullClear);
+
+    const unitsDeployed = replay?.units_deployed ?? raidMarkers.units.length;
+    const unitsSurvived = forcedByEndButton && curFrame
+      ? curFrame.actors.filter((a) => !a.is_transcendent && a.alive).length
+      : replay?.units_survived ?? 0;
+
+    const statPairs: [string, string][] = [
+      ["Destruction", `${pct}%`],
+      ["Milestones", `${milestonesEarned} / 3`],
+      ["Units Survived", `${unitsSurvived} / ${unitsDeployed}`],
+      ["Replay Seed", `${replay?.seed ?? 0}`],
+    ];
+    resultStats.replaceChildren(
+      ...statPairs.map(([k, v]) => {
+        const div = document.createElement("div");
+        const kEl = document.createElement("div");
+        kEl.className = "text-[11px] font-bold uppercase text-[#bfb4a3]";
+        kEl.textContent = k;
+        const vEl = document.createElement("div");
+        vEl.className = "text-base font-extrabold text-[#f6efe4]";
+        vEl.textContent = v;
+        div.append(kEl, vEl);
+        return div;
+      })
+    );
+
+    if (lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
+      resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Gold | +${lastClaimResult.elixir_awarded} Elixir`;
+      resultLoot.classList.remove("hidden");
+    } else if (st && !isVictory) {
+      resultLoot.textContent = "Reach 50% Destruction or destroy the Core for a Victory Milestone and loot.";
+      resultLoot.classList.remove("hidden");
+    } else {
+      resultLoot.classList.add("hidden");
+    }
+
+    const actionBtns: HTMLElement[] = [];
+
+    const returnBtn = document.createElement("button");
+    returnBtn.type = "button";
+    returnBtn.className = "clash-btn clash-btn-gold px-4 text-xs";
+    returnBtn.textContent = "RETURN TO VILLAGE";
+    returnBtn.addEventListener("click", () => {
+      sfx.play("ui_back", 0.03);
+      returnToVillage();
+    });
+    actionBtns.push(returnBtn);
+
+    const replayBtn = document.createElement("button");
+    replayBtn.type = "button";
+    replayBtn.className = "clash-btn clash-btn-stone px-4 text-xs";
+    replayBtn.textContent = "WATCH REPLAY";
+    replayBtn.addEventListener("click", () => {
+      sfx.play("ui_click", 0.03);
+      resultModal.classList.add("hidden");
+      resultShown = false;
+      replayFrameIdx = 0;
+      frameAccumMs = 0;
+      resetMilestoneTrackers();
+      playing = true;
+      lastAnimTs = performance.now();
+      updateBattleHudLive();
+    });
+    actionBtns.push(replayBtn);
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "clash-btn clash-btn-crimson px-4 text-xs";
+    retryBtn.textContent = "RETRY";
+    retryBtn.addEventListener("click", () => {
+      sfx.play("ui_click", 0.04);
+      enterRaidMode(raidTargetCampaignId);
+    });
+    actionBtns.push(retryBtn);
+
+    if (isVictory && st && st.id < campaigns.length) {
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "clash-btn clash-btn-emerald px-4 text-xs";
+      nextBtn.textContent = `NEXT STAGE (${st.id + 1})`;
+      nextBtn.addEventListener("click", () => {
+        sfx.play("ui_confirm", 0.04);
+        enterRaidMode(st.id + 1);
+      });
+      actionBtns.push(nextBtn);
+    }
+
+    resultActions.replaceChildren(...actionBtns);
+    resultModal.classList.remove("hidden");
+  }
+
+  function enterRaidMode(campaignId: number | null): void {
+    closeModal(false);
+    resultModal?.classList.add("hidden");
+    mode = "raid";
+    raidTargetCampaignId = campaignId;
+    selectedBuildingId = null;
+    movingBuildingId = null;
+    selectedPalette = null;
+    raidMarkers = { units: [], transcendents: [], totems: [] };
+    replay = null;
+    replayFrameIdx = 0;
+    frameAccumMs = 0;
+    playing = false;
+    raidClaimed = false;
+    lastClaimResult = null;
+    resultShown = false;
+    resetMilestoneTrackers();
+
+    villageHud?.classList.add("hidden");
+    raidHud?.classList.remove("hidden");
+
+    const st = campaigns.find((c) => c.id === campaignId);
+    if (raidStageTitle) {
+      raidStageTitle.textContent = st ? `STAGE ${st.id}: ${st.name.toUpperCase()}` : "PRACTICE RAID ON YOUR VILLAGE";
+    }
+    if (raidStageHint) {
+      raidStageHint.textContent = st
+        ? st.strategy_hint
+        : "Click anywhere outside buildings to deploy Units, 1 Transcendent, or Totems live.";
+    }
+    camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.18);
+    unitStatsReport = core.unitStats(village);
+    renderRaidTray();
+    updateBattleHudLive();
+  }
+
+  function returnToVillage(): void {
+    resultModal?.classList.add("hidden");
+    mode = "base";
+    playing = false;
+    replay = null;
+    resultShown = false;
+    raidHud?.classList.add("hidden");
+    villageHud?.classList.remove("hidden");
+    camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.2);
+    renderVillageHud();
+  }
+
   function runRaidSimulation(preserveFrameTick = false): void {
     if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
-      showToast("Drop at least one Unit or Transcendent on the map first", true);
+      sfx.play("ui_error", 0.02);
+      showToast("Drop at least one Unit or Transcendent on the battlefield first", true);
       return;
     }
     const parsedSeed = Number(seedInput?.value ?? "4242");
     const seed = Number.isFinite(parsedSeed) && parsedSeed >= 0 ? Math.floor(parsedSeed) : 4242;
     const targetMap = activeMapVillage();
     const prevIdx = preserveFrameTick ? replayFrameIdx : 0;
+    const prevAccum = preserveFrameTick ? frameAccumMs : 0;
     try {
       replay = core.simulateRaid({
         seed,
@@ -924,37 +1647,43 @@ async function boot(): Promise<void> {
         max_ticks: 600,
       });
       replayFrameIdx = Math.max(0, Math.min(replay.frames.length - 1, prevIdx));
+      frameAccumMs = prevAccum;
       playing = true;
-      frameAccumMs = 0;
+      resultShown = false;
       if (!preserveFrameTick) {
-        showToast(`Raid live: ${replay.destruction_pct}% projected (${replay.stars} Stars, Seed ${seed})`);
+        resetMilestoneTrackers();
       }
-      refreshAll();
+      lastAnimTs = performance.now();
+      updateBattleHudLive();
     } catch (err) {
+      sfx.play("ui_error", 0.02);
       showToast(err instanceof Error ? err.message : "Raid simulation failed", true);
     }
   }
 
   function populateQuickSwarm(): void {
+    sfx.play("transcendent_deploy", 0.03);
     replay = null;
     playing = false;
     raidClaimed = false;
+    lastClaimResult = null;
+    resultShown = false;
     const lvOf = (k: string): number => unitLevelFromVillage(village.unit_levels, k);
     raidMarkers = {
       units: [
-        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 12, y: 17 } },
-        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 12, y: 19 } },
-        { tick: 2, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 12, y: 21 } },
-        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 11, y: 18 } },
-        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 11, y: 20 } },
-        { tick: 6, kind: "Crusader", level: lvOf("Crusader"), pos: { x: 15, y: 12 } },
-        { tick: 6, kind: "CavalryKnights", level: lvOf("CavalryKnights"), pos: { x: 18, y: 11 } },
-        { tick: 8, kind: "Brutes", level: lvOf("Brutes"), pos: { x: 19, y: 27 } },
-        { tick: 10, kind: "Gryphon", level: lvOf("Gryphon"), pos: { x: 27, y: 18 } },
-        { tick: 12, kind: "Wyrm", level: lvOf("Wyrm"), pos: { x: 27, y: 20 } },
+        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 17 } },
+        { tick: 0, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 19 } },
+        { tick: 2, kind: "Heretics", level: lvOf("Heretics"), pos: { x: 11, y: 21 } },
+        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 10, y: 18 } },
+        { tick: 4, kind: "Sharpshooter", level: lvOf("Sharpshooter"), pos: { x: 10, y: 20 } },
+        { tick: 6, kind: "Crusader", level: lvOf("Crusader"), pos: { x: 15, y: 11 } },
+        { tick: 6, kind: "CavalryKnights", level: lvOf("CavalryKnights"), pos: { x: 18, y: 10 } },
+        { tick: 8, kind: "Brutes", level: lvOf("Brutes"), pos: { x: 19, y: 28 } },
+        { tick: 10, kind: "Gryphon", level: lvOf("Gryphon"), pos: { x: 28, y: 18 } },
+        { tick: 12, kind: "Wyrm", level: lvOf("Wyrm"), pos: { x: 28, y: 20 } },
       ],
       transcendents: [
-        { tick: 2, kind: "Euphenia", level: village.core_level, pos: { x: 12, y: 18 } },
+        { tick: 2, kind: "Euphenia", level: village.core_level, pos: { x: 11, y: 18 } },
       ],
       totems: [
         { tick: 14, kind: "Power", level: village.core_level, pos: { x: 17, y: 19 } },
@@ -964,20 +1693,45 @@ async function boot(): Promise<void> {
     runRaidSimulation(false);
   }
 
-  tabBaseBtn?.addEventListener("click", () => setMode("base"));
-  tabCampaignBtn?.addEventListener("click", () => setMode("campaign"));
-  tabRaidBtn?.addEventListener("click", () => setMode("raid"));
+  document.getElementById("btn-open-attack")?.addEventListener("click", () => {
+    sfx.play("panel_open", 0.03);
+    openModal("attack");
+  });
+  document.getElementById("btn-open-shop")?.addEventListener("click", () => {
+    sfx.play("panel_open", 0.03);
+    openModal("shop");
+  });
+  document.getElementById("btn-open-settings")?.addEventListener("click", () => {
+    sfx.play("panel_open", 0.03);
+    openModal("settings");
+  });
+  document.getElementById("btn-close-modal")?.addEventListener("click", () => closeModal(true));
+  modalBackdrop?.addEventListener("click", (ev) => {
+    if (ev.target === modalBackdrop) {
+      closeModal(true);
+    }
+  });
 
-  document.getElementById("btn-target-own")?.addEventListener("click", () => {
-    raidTargetCampaignId = null;
-    raidMarkers = { units: [], transcendents: [], totems: [] };
-    replay = null;
-    playing = false;
-    raidClaimed = false;
-    refreshAll();
+  const handleToggleSfx = (): void => {
+    sfx.unlock();
+    const muted = sfx.toggleMute();
+    syncSfxButtons();
+    if (!muted) {
+      sfx.play("ui_confirm", 0.03);
+    }
+  };
+  btnToggleSfx?.addEventListener("click", handleToggleSfx);
+  btnRaidSfx?.addEventListener("click", handleToggleSfx);
+
+  document.getElementById("btn-cancel-placement")?.addEventListener("click", () => {
+    sfx.play("ui_back", 0.03);
+    selectedPalette = null;
+    movingBuildingId = null;
+    renderVillageHud();
   });
 
   document.getElementById("btn-zoom-in")?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
     camera = zoomCameraAt(
       canvas,
       camera,
@@ -989,6 +1743,7 @@ async function boot(): Promise<void> {
     );
   });
   document.getElementById("btn-zoom-out")?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
     camera = zoomCameraAt(
       canvas,
       camera,
@@ -1000,39 +1755,78 @@ async function boot(): Promise<void> {
     );
   });
   document.getElementById("btn-reset-cam")?.addEventListener("click", () => {
-    camera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.15);
+    sfx.play("ui_click", 0.04);
+    camera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
   });
 
+  document.getElementById("btn-end-battle")?.addEventListener("click", () => {
+    if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
+      sfx.play("ui_back", 0.03);
+      returnToVillage();
+      return;
+    }
+    showBattleResultModal(true);
+  });
   document.getElementById("btn-quick-swarm")?.addEventListener("click", populateQuickSwarm);
   document.getElementById("btn-clear-raid")?.addEventListener("click", () => {
+    sfx.play("ui_back", 0.03);
     raidMarkers = { units: [], transcendents: [], totems: [] };
     replay = null;
+    replayFrameIdx = 0;
+    frameAccumMs = 0;
     playing = false;
     raidClaimed = false;
-    refreshAll();
+    lastClaimResult = null;
+    resultShown = false;
+    resetMilestoneTrackers();
+    updateBattleHudLive();
   });
-  document.getElementById("btn-simulate-raid")?.addEventListener("click", () => runRaidSimulation(false));
   document.getElementById("btn-random-seed")?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.06);
     if (seedInput) {
       seedInput.value = String(Math.floor(Math.random() * 900000) + 100000);
     }
   });
 
-  document.getElementById("btn-play-pause")?.addEventListener("click", () => {
+  trayTabUnits?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    raidTrayCategory = "unit";
+    raidBrush = { category: "unit", kind: UNIT_LIST[0] ?? "Heretics" };
+    renderRaidTray();
+  });
+  trayTabTranscendents?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    raidTrayCategory = "transcendent";
+    raidBrush = { category: "transcendent", kind: TRANSCENDENT_LIST[0] ?? "Krypton" };
+    renderRaidTray();
+  });
+  trayTabTotems?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    raidTrayCategory = "totem";
+    raidBrush = { category: "totem", kind: TOTEM_LIST[0] ?? "Power" };
+    renderRaidTray();
+  });
+
+  btnPlayPause?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
     if (!replay) {
       return;
     }
     if (replayFrameIdx >= replay.frames.length - 1) {
       replayFrameIdx = 0;
+      frameAccumMs = 0;
+      resetMilestoneTrackers();
     }
     playing = !playing;
-    renderRaidSummary();
+    lastAnimTs = performance.now();
+    updateBattleHudLive();
   });
-  document.getElementById("btn-speed")?.addEventListener("click", () => {
+  btnSpeed?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
     const speeds = [0.5, 1, 2, 4];
     const idx = speeds.indexOf(playbackSpeed);
     playbackSpeed = speeds[(idx + 1) % speeds.length] ?? 1;
-    renderRaidSummary();
+    updateBattleHudLive();
   });
   replayScrubber?.addEventListener("input", () => {
     if (!replay) {
@@ -1041,57 +1835,14 @@ async function boot(): Promise<void> {
     playing = false;
     replayFrameIdx = Math.max(0, Math.min(replay.frames.length - 1, Number(replayScrubber.value)));
     frameAccumMs = 0;
-    renderRaidSummary();
+    updateBattleHudLive();
   });
 
-  document.getElementById("btn-open-save")?.addEventListener("click", () => {
-    if (saveTextarea) {
-      saveTextarea.value = exportVillageBase64(village);
-    }
-    saveModal?.classList.remove("hidden");
-  });
-  document.getElementById("btn-close-save")?.addEventListener("click", () => {
-    saveModal?.classList.add("hidden");
-  });
-  document.getElementById("btn-copy-save")?.addEventListener("click", async () => {
-    if (!saveTextarea) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(saveTextarea.value);
-      showToast("Copied base64 save string");
-    } catch {
-      saveTextarea.select();
-      showToast("Select and copy the base64 text");
-    }
-  });
-  document.getElementById("btn-import-save")?.addEventListener("click", () => {
-    if (!saveTextarea) {
-      return;
-    }
-    try {
-      const imported = importVillageBase64(saveTextarea.value);
-      const advanced = core.advanceVillage(nowSecs, imported);
-      village = advanced.village;
-      saveVillageLocal(village);
-      saveModal?.classList.add("hidden");
-      showToast("Imported village save successfully");
-      refreshAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Invalid base64 save", true);
-    }
-  });
-  document.getElementById("btn-reset-save")?.addEventListener("click", () => {
-    village = core.starterVillage(nowSecs);
-    saveVillageLocal(village);
-    selectedBuildingId = 1;
-    replay = null;
-    saveModal?.classList.add("hidden");
-    showToast("Reset to starter village");
-    refreshAll();
-  });
+  window.addEventListener("pointerdown", () => sfx.unlock(), { once: true });
+  window.addEventListener("resize", () => resizeCanvas(true));
 
   canvas.addEventListener("pointerdown", (ev) => {
+    sfx.unlock();
     isDragging = true;
     dragMoved = false;
     dragStartX = ev.clientX;
@@ -1106,7 +1857,7 @@ async function boot(): Promise<void> {
     if (isDragging) {
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
         dragMoved = true;
       }
       if (dragMoved) {
@@ -1148,11 +1899,34 @@ async function boot(): Promise<void> {
     }
     const tile = screenToTile(canvas, camera, ev.clientX, ev.clientY);
     if (tile.x < 0 || tile.y < 0 || tile.x >= catalog.grid_width || tile.y >= catalog.grid_height) {
+      if (mode === "base" && movingBuildingId === null && selectedPalette === null) {
+        selectedBuildingId = null;
+        renderContextDock();
+      }
       return;
     }
 
     if (mode === "base") {
-      if (selectedPalette) {
+      if (movingBuildingId !== null) {
+        const targetB = village.buildings.find((b) => b.id === movingBuildingId);
+        if (!targetB) {
+          movingBuildingId = null;
+          renderVillageHud();
+          return;
+        }
+        try {
+          village = core.moveBuilding(village, targetB.id, tile);
+          saveVillageLocal(village);
+          sfx.play("building_move", 0.05);
+          selectedBuildingId = targetB.id;
+          movingBuildingId = null;
+          showToast(`Moved ${labelFor(buildingKindName(targetB.kind))} to (${tile.x}, ${tile.y})`);
+          renderVillageHud();
+        } catch {
+          sfx.play("ui_error", 0.02);
+          showToast("Cannot move here (collision or out of bounds)", true);
+        }
+      } else if (selectedPalette) {
         const candidate: PlacedBuildingPayload = {
           id: nextBuildingId(village),
           kind: selectedPalette.kind,
@@ -1164,62 +1938,81 @@ async function boot(): Promise<void> {
         try {
           village = core.placeBuilding(village, candidate);
           saveVillageLocal(village);
+          sfx.play("building_place", 0.05);
           selectedBuildingId = candidate.id;
-          showToast(`Placed ${selectedPalette.label} at (${tile.x}, ${tile.y})`);
-          refreshAll();
+          if (selectedPalette.kind !== "Wall") {
+            selectedPalette = null;
+          }
+          showToast(`Built ${labelFor(buildingKindName(candidate.kind))} at (${tile.x}, ${tile.y})`);
+          renderVillageHud();
         } catch {
+          sfx.play("ui_error", 0.02);
           showToast("Cannot place here (collision or out of bounds)", true);
         }
       } else {
         const hit = findBuildingAtTile(village, tile);
-        selectedBuildingId = hit ? hit.id : null;
-        renderInspector();
+        if (hit) {
+          selectedBuildingId = hit.id;
+          sfx.play("building_select", 0.06);
+        } else {
+          selectedBuildingId = null;
+        }
+        renderContextDock();
       }
     } else if (mode === "raid") {
+      if (resultShown) {
+        return;
+      }
       const targetMap = activeMapVillage();
       const currentTick = replay && replay.frames[replayFrameIdx] ? replay.frames[replayFrameIdx]?.tick ?? 0 : 0;
       const hadReplay = replay !== null;
+      const nextDropTick = hadReplay ? Math.min(598, currentTick + 2) : 0;
+
       if (raidBrush.category !== "totem" && findBuildingAtTile(targetMap, tile) !== null) {
-        showToast("Deploy units outside building footprints", true);
+        sfx.play("ui_error", 0.02);
+        showToast("Deploy units on open grass outside building footprints", true);
         return;
       }
       if (raidBrush.category === "unit") {
         if (raidMarkers.units.length >= 200) {
+          sfx.play("ui_error", 0.02);
           showToast("Unit deployment cap reached (200 max)", true);
           return;
         }
         raidMarkers.units.push({
-          tick: hadReplay ? currentTick : 0,
+          tick: nextDropTick,
           kind: raidBrush.kind,
           level: unitLevelFromVillage(village.unit_levels, raidBrush.kind),
           pos: tile,
         });
+        sfx.play("unit_deploy", 0.08);
         runRaidSimulation(hadReplay);
       } else if (raidBrush.category === "transcendent") {
-        if (hadReplay && raidMarkers.transcendents.length >= 1) {
+        if (raidMarkers.transcendents.length >= 1) {
+          sfx.play("ui_error", 0.02);
           showToast("Strictly 1 Transcendent can be deployed per raid", true);
           return;
         }
         raidMarkers.transcendents = [
-          { tick: hadReplay ? currentTick : 0, kind: raidBrush.kind, level: village.core_level, pos: tile },
+          { tick: nextDropTick, kind: raidBrush.kind, level: village.core_level, pos: tile },
         ];
+        sfx.play("transcendent_deploy", 0.03);
         runRaidSimulation(hadReplay);
-        showToast(`Deployed ${labelFor(raidBrush.kind)} (1 max per raid)`);
       } else {
         if (raidMarkers.totems.length >= 32) {
+          sfx.play("ui_error", 0.02);
           showToast("Totem deployment cap reached (32 max)", true);
           return;
         }
         raidMarkers.totems.push({
-          tick: hadReplay ? currentTick : 4,
+          tick: hadReplay ? nextDropTick : 4,
           kind: raidBrush.kind,
           level: village.core_level,
           pos: tile,
         });
+        sfx.play("totem_cast", 0.05);
         if (raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0) {
           runRaidSimulation(hadReplay);
-        } else {
-          renderRaidSummary();
         }
       }
     }
@@ -1240,15 +2033,35 @@ async function boot(): Promise<void> {
   );
 
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && saveModal && !saveModal.classList.contains("hidden")) {
-      saveModal.classList.add("hidden");
-      return;
+    if (ev.key === "Escape") {
+      if (activeModal !== null) {
+        closeModal(true);
+        return;
+      }
+      if (movingBuildingId !== null || selectedPalette !== null) {
+        sfx.play("ui_back", 0.03);
+        movingBuildingId = null;
+        selectedPalette = null;
+        renderVillageHud();
+        return;
+      }
+      if (selectedBuildingId !== null && mode === "base") {
+        selectedBuildingId = null;
+        renderContextDock();
+        return;
+      }
     }
-    if (saveModal && !saveModal.classList.contains("hidden")) {
+    if (activeModal !== null || resultShown) {
       return;
     }
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      return;
+    }
+    if ((ev.key === "m" || ev.key === "M") && mode === "base" && selectedBuildingId !== null) {
+      sfx.play("ui_click", 0.04);
+      movingBuildingId = selectedBuildingId;
+      renderVillageHud();
       return;
     }
     const panStep = 28;
@@ -1287,22 +2100,46 @@ async function boot(): Promise<void> {
       try {
         village = core.advanceVillage(nowSecs, village).village;
         saveVillageLocal(village);
-        refreshAll();
+        if (anyUpgradeDone || researchDone) {
+          sfx.play("upgrade_done", 0.02);
+          showToast(researchDone ? "Unit Awakening complete!" : "Building upgrade complete!");
+        }
+        renderVillageHud();
+        if (activeModal === "awakening" || activeModal === "bench" || activeModal === "core_tiers") {
+          renderActiveModal();
+        }
       } catch {
       }
       return;
     }
 
-    if (inspectorTimerEl && selectedBuildingId !== null) {
-      const activeUp = village.upgrades.find((u) => u.building_id === selectedBuildingId);
-      if (activeUp) {
-        const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
-        inspectorTimerEl.textContent = `Upgrading to Lv ${activeUp.target_level} (Builder #${activeUp.builder_id + 1}, ${formatDuration(rem)} left)`;
+    if (mode === "base" && (village.upgrades.length > 0 || village.active_research !== null)) {
+      if (hudActiveTimers) {
+        const parts: string[] = [];
+        for (const up of village.upgrades) {
+          const b = village.buildings.find((x) => x.id === up.building_id);
+          const rem = Math.max(0, up.started_at_secs + up.duration_secs - nowSecs);
+          if (b) {
+            parts.push(`${labelFor(buildingKindName(b.kind))} Lv${up.target_level}: ${formatDuration(rem)}`);
+          }
+        }
+        if (village.active_research) {
+          const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+          parts.push(`Awakening ${labelFor(village.active_research.unit)} Lv${village.active_research.target_level}: ${formatDuration(rem)}`);
+        }
+        hudActiveTimers.textContent = parts.join(" | ");
       }
-    }
-    if (labTimerEl && village.active_research) {
-      const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
-      labTimerEl.textContent = `Awakening ${labelFor(village.active_research.unit)} -> Lv ${village.active_research.target_level} (${formatDuration(rem)} left)`;
+      if (ctxSubtitle && selectedBuildingId !== null) {
+        const activeUp = village.upgrades.find((u) => u.building_id === selectedBuildingId);
+        if (activeUp) {
+          const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
+          ctxSubtitle.textContent = `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+        }
+      }
+      if (activeModal === "awakening" && awakeningTimerBannerEl && village.active_research) {
+        const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
+        awakeningTimerBannerEl.textContent = `Currently Awakening ${labelFor(village.active_research.unit)} to Lv ${village.active_research.target_level} (${formatDuration(rem)} remaining)`;
+      }
     }
   }, 1000);
 
@@ -1310,7 +2147,7 @@ async function boot(): Promise<void> {
     if (lastAnimTs === 0) {
       lastAnimTs = ts;
     }
-    const dt = Math.min(100, ts - lastAnimTs);
+    const dt = Math.min(60, Math.max(0, ts - lastAnimTs));
     lastAnimTs = ts;
 
     if (playing && replay && replay.frames.length > 0) {
@@ -1319,12 +2156,19 @@ async function boot(): Promise<void> {
       if (frameAccumMs >= frameIntervalMs) {
         const advance = Math.floor(frameAccumMs / frameIntervalMs);
         frameAccumMs %= frameIntervalMs;
-        replayFrameIdx = Math.min(replay.frames.length - 1, replayFrameIdx + advance);
+        const nextIdx = Math.min(replay.frames.length - 1, replayFrameIdx + advance);
+        if (nextIdx !== replayFrameIdx) {
+          replayFrameIdx = nextIdx;
+          const fr = replay.frames[replayFrameIdx];
+          if (fr) {
+            triggerFrameCombatAudio(fr);
+          }
+          updateBattleHudLive();
+        }
         if (replayFrameIdx >= replay.frames.length - 1) {
           playing = false;
-          claimCampaignIfEligible();
+          showBattleResultModal(false);
         }
-        renderRaidSummary();
       }
     }
 
@@ -1335,7 +2179,8 @@ async function boot(): Promise<void> {
     window.requestAnimationFrame(tickAnimation);
   }
 
-  setMode("base");
+  syncSfxButtons();
+  renderVillageHud();
   window.requestAnimationFrame(tickAnimation);
 }
 

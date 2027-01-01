@@ -47,6 +47,7 @@ export interface RenderState {
   animTimeMs: number;
   reducedMotion: boolean;
   selectedBuildingId: number | null;
+  movingBuildingId: number | null;
   hoverTile: GridPos | null;
   placementGhost: PlacementGhost | null;
   raidMarkers: RaidMarkers;
@@ -455,8 +456,7 @@ export function renderGameCanvas(
     ctx.fill();
   }
 
-  drawIsoDiamond(ctx, 0, 0, state.gridWidth, state.gridHeight, camera, null, "#c8962e", 2);
-  drawIsoDiamond(ctx, 14, 14, 12, 12, camera, null, "rgba(232, 188, 76, 0.45)", 1);
+  drawIsoDiamond(ctx, 0, 0, state.gridWidth, state.gridHeight, camera, null, "rgba(232, 188, 76, 0.55)", 2);
 
   const buildingSnapMap = new Map<
     number,
@@ -561,17 +561,22 @@ export function renderGameCanvas(
       draw: () => {
         const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
         const span = Math.max(b.footprint.w, b.footprint.h);
-        const plinthH = Math.max(4, Math.round((b.kind === "Wall" ? 5 : 7) * camera.zoom));
+        const isMovingSelf = state.mode === "base" && state.movingBuildingId === b.id;
+        if (isMovingSelf) {
+          ctx.globalAlpha = 0.32;
+        }
+        const plinthH = Math.max(3, Math.round((b.kind === "Wall" ? 3 : 5) * camera.zoom));
         const topC = b.kind === "Core" ? "#8c8273" : b.kind === "Wall" ? "#91897c" : "#787166";
         const leftC = "#47423c";
         const rightC = "#5e574f";
         drawExtrudedBase(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, plinthH, topC, leftC, rightC);
 
         const sprite = bundle.sprites.get(spriteKeyForBuilding(b.kind))?.image;
-        const spriteW = Math.round(span * 24 * camera.zoom);
-        const spriteH = Math.round(span * 24 * camera.zoom);
+        const spriteW = Math.round(span * 28 * camera.zoom);
+        const aspect = sprite && sprite.width > 0 ? sprite.height / sprite.width : 1;
+        const spriteH = Math.round(spriteW * aspect);
         const drawX = Math.round(center.x - spriteW / 2);
-        const drawY = Math.round(center.y - spriteH * 0.68);
+        const drawY = Math.round(center.y + hh * span * 0.48 - spriteH);
         if (sprite) {
           ctx.drawImage(sprite, drawX, drawY, spriteW, spriteH);
         }
@@ -587,8 +592,11 @@ export function renderGameCanvas(
         if (stunned) {
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 223, 134, 0.25)", "#f7df86", 2);
         }
-        if (state.mode === "base" && state.selectedBuildingId === b.id) {
+        if (state.mode === "base" && state.selectedBuildingId === b.id && !isMovingSelf) {
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(232, 188, 76, 0.22)", "#e8bc4c", 2);
+        }
+        if (isMovingSelf) {
+          ctx.globalAlpha = 1;
         }
 
         const barW = Math.max(22, Math.round(spriteW * 0.72));
@@ -661,19 +669,20 @@ export function renderGameCanvas(
 
           const ax = Math.round(groundPt.x + lungeX);
           const ay = Math.round(groundPt.y - flyLift + bob + lungeY);
-          const spriteSize = actor.is_transcendent ? Math.round(30 * camera.zoom) : Math.round(20 * camera.zoom);
+          const spriteW = actor.is_transcendent ? Math.round(28 * camera.zoom) : Math.round(20 * camera.zoom);
           const key = actor.is_transcendent
             ? spriteKeyForTranscendent(actor.transcendent_kind ?? "Krypton")
             : spriteKeyForUnit(actor.unit_kind ?? "Heretics");
           const img = bundle.sprites.get(key)?.image;
+          const spriteH = img && img.width > 0 ? Math.round(spriteW * (img.height / img.width)) : spriteW;
 
           ctx.fillStyle = actor.is_airborne ? "rgba(18, 16, 14, 0.42)" : "rgba(18, 16, 14, 0.5)";
           ctx.beginPath();
           ctx.ellipse(
             Math.round(groundPt.x),
             Math.round(groundPt.y + 2),
-            Math.max(4, Math.round(spriteSize * 0.34)),
-            Math.max(2, Math.round(spriteSize * 0.16)),
+            Math.max(4, Math.round(spriteW * 0.34)),
+            Math.max(2, Math.round(spriteW * 0.16)),
             0,
             0,
             Math.PI * 2
@@ -683,21 +692,21 @@ export function renderGameCanvas(
           if (actor.invulnerable) {
             ctx.strokeStyle = "#f7df86";
             ctx.lineWidth = 2;
-            ctx.strokeRect(Math.round(ax - spriteSize / 2) - 2, Math.round(ay - spriteSize * 0.78) - 2, spriteSize + 4, spriteSize + 4);
+            ctx.strokeRect(Math.round(ax - spriteW / 2) - 2, Math.round(ay - spriteH * 0.85) - 2, spriteW + 4, spriteH + 4);
           } else if (actor.enraged) {
             ctx.strokeStyle = "#ef4444";
             ctx.lineWidth = 2;
-            ctx.strokeRect(Math.round(ax - spriteSize / 2) - 2, Math.round(ay - spriteSize * 0.78) - 2, spriteSize + 4, spriteSize + 4);
+            ctx.strokeRect(Math.round(ax - spriteW / 2) - 2, Math.round(ay - spriteH * 0.85) - 2, spriteW + 4, spriteH + 4);
           }
 
           ctx.globalAlpha = actor.cloaked ? 0.45 : 1;
           if (img) {
-            ctx.drawImage(img, Math.round(ax - spriteSize / 2), Math.round(ay - spriteSize * 0.78), spriteSize, spriteSize);
+            ctx.drawImage(img, Math.round(ax - spriteW / 2), Math.round(ay - spriteH * 0.85), spriteW, spriteH);
           }
           ctx.globalAlpha = 1;
 
           const hpColor = actor.is_transcendent ? "#7be6ed" : "#6ec44e";
-          drawHealthBar(ctx, ax, ay - spriteSize * 0.82 - 6, Math.max(16, spriteSize), actor.hp, actor.max_hp, hpColor);
+          drawHealthBar(ctx, ax, ay - spriteH * 0.88 - 6, Math.max(16, spriteW), actor.hp, actor.max_hp, hpColor);
         },
       });
     }
@@ -756,11 +765,12 @@ export function renderGameCanvas(
     drawIsoDiamond(ctx, ghost.pos.x, ghost.pos.y, ghost.footprint.w, ghost.footprint.h, camera, fill, stroke, 2);
     const center = gridToIso(ghost.pos.x + ghost.footprint.w / 2, ghost.pos.y + ghost.footprint.h / 2, camera);
     const span = Math.max(ghost.footprint.w, ghost.footprint.h);
-    const sz = Math.round(span * 24 * camera.zoom);
     const img = bundle.sprites.get(spriteKeyForBuilding(ghost.kind))?.image;
+    const sw = Math.round(span * 28 * camera.zoom);
+    const sh = img && img.width > 0 ? Math.round(sw * (img.height / img.width)) : sw;
     if (img) {
-      ctx.globalAlpha = 0.7;
-      ctx.drawImage(img, Math.round(center.x - sz / 2), Math.round(center.y - sz * 0.68), sz, sz);
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(img, Math.round(center.x - sw / 2), Math.round(center.y + hh * span * 0.48 - sh), sw, sh);
       ctx.globalAlpha = 1;
     }
   } else if (state.mode === "raid" && state.hoverTile) {
