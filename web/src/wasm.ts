@@ -362,6 +362,8 @@ export interface RaidReplayPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export const EXPECTED_WASM_ABI = 7;
+
 export class LiegeCoreWasm {
   private readonly exports: WasmExports;
 
@@ -370,12 +372,20 @@ export class LiegeCoreWasm {
   }
 
   static async load(wasmUrl: string): Promise<LiegeCoreWasm> {
-    const response = await fetch(wasmUrl);
+    const response = await fetch(wasmUrl, { cache: "no-cache" });
     if (!response.ok) {
       throw new Error(`Failed to fetch WASM module: ${response.status}`);
     }
-    const bytes = await response.arrayBuffer();
-    return LiegeCoreWasm.fromBytes(bytes);
+    const core = await LiegeCoreWasm.fromBytes(await response.arrayBuffer());
+    if (core.hasLayoutExport() && core.version() >= EXPECTED_WASM_ABI) {
+      return core;
+    }
+    const sep = wasmUrl.includes("?") ? "&" : "?";
+    const freshResponse = await fetch(`${wasmUrl}${sep}t=${Date.now()}`, { cache: "reload" });
+    if (!freshResponse.ok) {
+      throw new Error(`Failed to fetch fresh WASM module: ${freshResponse.status}`);
+    }
+    return LiegeCoreWasm.fromBytes(await freshResponse.arrayBuffer());
   }
 
   static async fromBytes(bytes: BufferSource): Promise<LiegeCoreWasm> {
@@ -389,6 +399,10 @@ export class LiegeCoreWasm {
 
   version(): number {
     return this.exports.liege_core_version() >>> 0;
+  }
+
+  hasLayoutExport(): boolean {
+    return typeof this.exports.liege_apply_layout_json === "function";
   }
 
   maxCoreLevel(): number {
@@ -526,6 +540,9 @@ export class LiegeCoreWasm {
     buildings: BuildingPlacementPayload[],
     traps: TrapPlacementPayload[]
   ): VillageStatePayload {
+    if (!this.hasLayoutExport()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
     const raw = this.callJsonInOut({ village, buildings, traps }, 65536, (inPtr, inLen, outPtr, cap) =>
       this.exports.liege_apply_layout_json(inPtr, inLen, outPtr, cap)
     );
