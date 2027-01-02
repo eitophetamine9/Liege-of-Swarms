@@ -1,4 +1,4 @@
-import type { UnitLevelsPayload, VillageStatePayload } from "./wasm.js";
+import type { QueuedUpgradeOrderPayload, UnitLevelsPayload, VillageStatePayload } from "./wasm.js";
 
 const STORAGE_KEY = "liege_of_swarms_save_v3";
 const CAMPAIGN_STAGE_COUNT = 12;
@@ -36,6 +36,35 @@ function normalizeUnitLevels(raw: unknown): UnitLevelsPayload {
     gryphon: pick("gryphon"),
     wyrm: pick("wyrm"),
   };
+}
+
+function normalizeQueuedUpgrades(raw: unknown): QueuedUpgradeOrderPayload[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const result: QueuedUpgradeOrderPayload[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) {
+      continue;
+    }
+    const q = item as Record<string, unknown>;
+    const buildingId = typeof q.building_id === "number" && Number.isFinite(q.building_id) ? Math.floor(q.building_id) : -1;
+    const targetLevel = typeof q.target_level === "number" && Number.isFinite(q.target_level) ? Math.floor(q.target_level) : 0;
+    const durationSecs = typeof q.duration_secs === "number" && Number.isFinite(q.duration_secs) ? Math.max(0, Math.floor(q.duration_secs)) : 0;
+    const goldCost = typeof q.gold_cost === "number" && Number.isFinite(q.gold_cost) ? Math.max(0, Math.floor(q.gold_cost)) : 0;
+    const elixirCost = typeof q.elixir_cost === "number" && Number.isFinite(q.elixir_cost) ? Math.max(0, Math.floor(q.elixir_cost)) : 0;
+    if (buildingId <= 0 || targetLevel < 1 || targetLevel > 7) {
+      continue;
+    }
+    result.push({
+      building_id: buildingId,
+      target_level: targetLevel,
+      duration_secs: durationSecs,
+      gold_cost: goldCost,
+      elixir_cost: elixirCost,
+    });
+  }
+  return result;
 }
 
 function normalizeVillage(value: unknown): VillageStatePayload | null {
@@ -84,6 +113,7 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
     buildings: normalizedBuildings as unknown as VillageStatePayload["buildings"],
     traps: traps as VillageStatePayload["traps"],
     upgrades: v.upgrades as VillageStatePayload["upgrades"],
+    queued_upgrades: normalizeQueuedUpgrades(v.queued_upgrades),
     bench: v.bench as VillageStatePayload["bench"],
     unit_levels: normalizeUnitLevels(v.unit_levels),
     active_research:

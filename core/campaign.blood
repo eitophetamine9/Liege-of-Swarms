@@ -48,6 +48,7 @@ priv fn make_campaign_village(core_lv: u8, move buildings: Vec<PlacedBuilding>, 
         buildings,
         traps,
         upgrades: [],
+        queued_upgrades: [],
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
@@ -470,5 +471,6 @@ pub fn claim_campaign_stars(mut player: VillageState, stage_id: u8, earned_stars
     player.gold = g_res.0
     let e_res = add_capped_resource(player.elixir, elixir_gain, max_essence_storage(player))
     player.elixir = e_res.0
+    player.builder_count = effective_builder_count(player)
     (g_res.1, e_res.1, player.campaign_stars[idx])
 }

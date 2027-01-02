@@ -887,6 +887,36 @@ body.tutorial-modal-active #modal-backdrop > .clash-panel {
   padding-right: 12px;
 }
 
+.builders-queue-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #8b48c7 0%, #522280 100%);
+  border: 1px solid #d9b4fa;
+  color: #faf3ff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+}
+
+.builder-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #4e4235;
+  background: linear-gradient(180deg, rgba(35, 30, 26, 0.94) 0%, rgba(19, 16, 14, 0.96) 100%);
+}
+
+.builder-item-row.is-queued {
+  border-color: rgba(192, 132, 252, 0.45);
+}
+
 .modal-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;

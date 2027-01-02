@@ -450,13 +450,14 @@ test "paid_building_construction_limits_and_completion" {
     }
 }
 
-test "abi_v8_catalog_and_village_limits_report" {
-    assert liege_core_version() == 8
+test "abi_v9_catalog_and_village_limits_report" {
+    assert liege_core_version() == 9
     let cat = build_catalog()
-    assert cat.version == 8
+    assert cat.version == 9
     assert cat.defenses.len() == 9
+    assert cat.offense_buildings.len() == 6
     assert cat.storage_buildings.len() == 2
-    assert cat.building_rules.len() == 18
+    assert cat.building_rules.len() == 19
     assert cat.unit_unlocks.len() == 7
     assert cat.totem_unlocks.len() == 6
     assert cat.transcendent_unlocks.len() == 4
@@ -476,6 +477,12 @@ test "abi_v8_catalog_and_village_limits_report" {
     assert lim1.totem_capacity == 1
     assert lim1.max_gold == 1_500
     assert lim1.max_elixir == 1_500
+    assert lim1.max_builders == 2
+    assert lim1.core_builders == 2
+    assert lim1.workshop_builders == 0
+    assert lim1.rune_builders == 0
+    assert lim1.total_runes == 0
+    assert lim1.next_rune_builder_at == 18
     assert lim1.unlocked_units.len() == 2
     assert lim1.unlocked_totems.len() == 1
     assert lim1.unlocked_transcendents.len() == 0
@@ -487,6 +494,8 @@ test "abi_v8_catalog_and_village_limits_report" {
     assert lim4.totem_capacity == 4
     assert lim4.max_gold == 8_000
     assert lim4.max_elixir == 8_000
+    assert lim4.max_builders == 3
+    assert lim4.core_builders == 3
     assert lim4.unlocked_units.len() == 5
     assert lim4.unlocked_totems.len() == 4
     assert lim4.unlocked_transcendents.len() == 1
@@ -497,6 +506,8 @@ test "abi_v8_catalog_and_village_limits_report" {
     let lim7 = build_village_limits_report(v7)
     assert lim7.max_gold == 25_000
     assert lim7.max_elixir == 25_000
+    assert lim7.max_builders == 5
+    assert lim7.core_builders == 5
     assert lim7.unlocked_units.len() == 7
     assert lim7.unlocked_totems.len() == 6
     assert lim7.unlocked_transcendents.len() == 4
@@ -773,5 +784,431 @@ test "storage_buildings_caps_and_legacy_migration" {
         assert cl.2 == 3
         assert legacy.gold == 9_999
         assert legacy.elixir == 8_888
+    }
+}
+
+test "builders_workshop_build_limits_and_bonus_builders" {
+    let ws_kind = BuildingKind.Offense { kind: .BuildersWorkshop }
+    assert building_unlock_core(ws_kind) == 3
+    assert building_footprint(ws_kind) == Footprint { w: 2, h: 2 }
+    let bc = building_build_cost(ws_kind)
+    assert bc.gold == 650 && bc.elixir == 0 && bc.duration_secs == 300
+    let expected_counts: Vec<u32> = [0, 0, 1, 1, 2, 2, 2]
+    for lv in 1..=7 {
+        assert max_building_count(ws_kind, lv.to_u8()) == expected_counts[lv - 1]
+        let uc = building_upgrade_cost(ws_kind, lv.to_u8())
+        assert uc.gold > 0 && uc.elixir == 0
+        assert uc.duration_secs > 0 && uc.duration_secs <= MAX_UPGRADE_SECS
+    }
+
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        v.gold = 5_000
+        let locked = try start_build_building(mut v, 0, PlacedBuilding {
+            id: 60,
+            kind: ws_kind,
+            level: 0,
+            pos: GridPos { x: 4, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })
+        assert locked is .Err(.BuildingLocked)
+
+        v.core_level = 3
+        v.builder_count = effective_builder_count(v)
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 3,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        assert v.builder_count == 3
+
+        start_build_building(mut v, 0, PlacedBuilding {
+            id: 60,
+            kind: ws_kind,
+            level: 0,
+            pos: GridPos { x: 4, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        assert v.gold == 4_350
+        assert effective_builder_count(v) == 3
+        assert workshop_builder_bonus(v) == 0
+
+        let second_at_c3 = try start_build_building(mut v, 1, PlacedBuilding {
+            id: 61,
+            kind: ws_kind,
+            level: 0,
+            pos: GridPos { x: 8, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })
+        assert second_at_c3 is .Err(.BuildingCountLimitReached)
+
+        MockClockControl.advance_secs(300)
+        let _ = advance_offline_progression(mut v)
+        assert workshop_builder_bonus(v) == 1
+        assert v.builder_count == 4
+        assert effective_builder_count(v) == 4
+        assert has_valid_upgrade_invariants(v)
+
+        v.core_level = 5
+        v.builder_count = effective_builder_count(v)
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 5,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        assert v.builder_count == 5
+
+        start_build_building(mut v, 4, PlacedBuilding {
+            id: 61,
+            kind: ws_kind,
+            level: 0,
+            pos: GridPos { x: 8, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        MockClockControl.advance_secs(300)
+        let _ = advance_offline_progression(mut v)
+        assert workshop_builder_bonus(v) == 2
+        assert v.builder_count == 6
+        assert has_valid_upgrade_invariants(v)
+    }
+}
+
+test "campaign_rune_milestone_builders_at_18_and_30" {
+    let v = new_starter_village(100)
+    assert v.builder_count == 2
+    let lim0 = build_village_limits_report(v)
+    assert lim0.total_runes == 0
+    assert lim0.rune_builders == 0
+    assert lim0.next_rune_builder_at == 18
+
+    for s in 1..=5 {
+        let _ = claim_campaign_stars(mut v, s.to_u8(), 3)?
+    }
+    let _ = claim_campaign_stars(mut v, 6, 2)?
+    assert total_campaign_runes(v) == 17
+    assert v.builder_count == 2
+    let lim17 = build_village_limits_report(v)
+    assert lim17.rune_builders == 0
+    assert lim17.next_rune_builder_at == 18
+
+    let _ = claim_campaign_stars(mut v, 6, 3)?
+    assert total_campaign_runes(v) == 18
+    assert v.builder_count == 3
+    let lim18 = build_village_limits_report(v)
+    assert lim18.max_builders == 3
+    assert lim18.rune_builders == 1
+    assert lim18.next_rune_builder_at == 30
+    assert has_valid_upgrade_invariants(v)
+
+    for s in 7..=9 {
+        let _ = claim_campaign_stars(mut v, s.to_u8(), 3)?
+    }
+    let _ = claim_campaign_stars(mut v, 10, 2)?
+    assert total_campaign_runes(v) == 29
+    assert v.builder_count == 3
+
+    let _ = claim_campaign_stars(mut v, 10, 3)?
+    assert total_campaign_runes(v) == 30
+    assert v.builder_count == 4
+    let lim30 = build_village_limits_report(v)
+    assert lim30.max_builders == 4
+    assert lim30.rune_builders == 2
+    assert lim30.next_rune_builder_at == 0
+    assert has_valid_upgrade_invariants(v)
+
+    v.core_level = 7
+    place_building(mut v, PlacedBuilding {
+        id: 70,
+        kind: .Offense { kind: .BuildersWorkshop },
+        level: 1,
+        pos: GridPos { x: 4, y: 4 },
+        footprint: Footprint { w: 2, h: 2 },
+        orb_mode: .SingleRamping
+    })?
+    place_building(mut v, PlacedBuilding {
+        id: 71,
+        kind: .Offense { kind: .BuildersWorkshop },
+        level: 1,
+        pos: GridPos { x: 8, y: 4 },
+        footprint: Footprint { w: 2, h: 2 },
+        orb_mode: .SingleRamping
+    })?
+    let _ = claim_campaign_stars(mut v, 11, 3)?
+    assert v.builder_count == 7
+    let lim_cap = build_village_limits_report(v)
+    assert lim_cap.core_builders == 5
+    assert lim_cap.workshop_builders == 2
+    assert lim_cap.rune_builders == 2
+    assert lim_cap.max_builders == 7
+    assert has_valid_upgrade_invariants(v)
+}
+
+test "upgrade_queue_lifecycle_refund_and_rejections" {
+    provide { FixedClock(2000) } {
+        let v = new_starter_village(2000)
+        v.core_level = 3
+        v.builder_count = 3
+        v.gold = 5_000
+        v.elixir = 5_000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 3,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+
+        let wall_q = try queue_upgrade(mut v, 6)
+        assert wall_q is .Err(.InstantUpgradeNotQueueable)
+
+        start_upgrade_with_cost(mut v, 0, 2)?
+        let already_up = try queue_upgrade(mut v, 2)
+        assert already_up is .Err(.BuildingAlreadyUpgrading)
+
+        let g_before = v.gold
+        let e_before = v.elixir
+        let c_tower = building_upgrade_cost(.Defense { kind: .SharpshooterTower }, 1)
+        let c_tc = building_upgrade_cost(.Offense { kind: .TrainingCenter }, 1)
+        let c_hub = building_upgrade_cost(.Offense { kind: .Hub }, 1)
+
+        queue_upgrade(mut v, 3)?
+        assert v.queued_upgrades.len() == 1
+        assert v.gold == g_before - c_tower.gold
+        assert v.elixir == e_before - c_tower.elixir
+        assert has_valid_upgrade_invariants(v)
+
+        let dup_q = try queue_upgrade(mut v, 3)
+        assert dup_q is .Err(.BuildingAlreadyQueued)
+
+        let start_queued = try start_upgrade_with_cost(mut v, 1, 3)
+        assert start_queued is .Err(.BuildingAlreadyQueued)
+
+        queue_upgrade(mut v, 4)?
+        queue_upgrade(mut v, 5)?
+        assert v.queued_upgrades.len() == 3
+
+        let q_full = try queue_upgrade(mut v, 1)
+        assert q_full is .Err(.QueueFull)
+
+        v.gold = max_token_storage(v)
+        let cap_gold = v.gold
+        cancel_queued_upgrade(mut v, 3)?
+        assert v.queued_upgrades.len() == 2
+        assert v.gold == cap_gold + c_tower.gold
+        assert v.queued_upgrades[0].building_id == 4
+        assert v.queued_upgrades[1].building_id == 5
+
+        let missing_cancel = try cancel_queued_upgrade(mut v, 3)
+        assert missing_cancel is .Err(.QueuedUpgradeNotFound)
+
+        v.elixir = max_essence_storage(v)
+        let cap_elixir = v.elixir
+        cancel_queued_upgrade(mut v, 4)?
+        assert v.elixir == cap_elixir + c_tc.elixir
+        cancel_queued_upgrade(mut v, 5)?
+        assert v.elixir == cap_elixir + c_tc.elixir + c_hub.elixir
+        assert v.queued_upgrades.len() == 0
+
+        let q_req = QueueUpgradeRequest { village: v.clone(), building_id: 3 }
+        let out_buf: Vec<u8> = Vec.filled<u8>(16384, 0)
+        let q_n = liege_queue_upgrade_json(std.bytes.of_str(std.json.encode(q_req)), mut out_buf)
+        assert q_n > 0
+        let v_q = std.json.decode_bytes<VillageState>(out_buf.slice(0, q_n.to_u64()))?
+        assert v_q.queued_upgrades.len() == 1
+        assert v_q.queued_upgrades[0].building_id == 3
+
+        let c_req = CancelQueuedUpgradeRequest { village: v_q, building_id: 3 }
+        let c_n = liege_cancel_queued_upgrade_json(std.bytes.of_str(std.json.encode(c_req)), mut out_buf)
+        assert c_n > 0
+        let v_c = std.json.decode_bytes<VillageState>(out_buf.slice(0, c_n.to_u64()))?
+        assert v_c.queued_upgrades.len() == 0
+        assert v_c.gold == v.gold
+
+        assert liege_queue_upgrade_json(std.bytes.of_str("{bad"), mut out_buf) == -1
+        assert liege_cancel_queued_upgrade_json(std.bytes.of_str("{bad"), mut out_buf) == -1
+    }
+}
+
+test "offline_chaining_multi_stage_and_newly_unlocked_builders" {
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        v.core_level = 3
+        v.builder_count = 3
+        v.gold = 5_000
+        v.elixir = 5_000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 3,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+
+        start_upgrade(mut v, 0, 2, 60)?
+        start_upgrade(mut v, 1, 3, 500)?
+        start_upgrade(mut v, 2, 4, 500)?
+        v.queued_upgrades.push(QueuedUpgradeOrder {
+            building_id: 5,
+            target_level: 2,
+            duration_secs: 120,
+            gold_cost: 0,
+            elixir_cost: 200
+        })
+        assert has_valid_upgrade_invariants(v)
+
+        let v_mid = v.clone()
+        MockClockControl.set_secs(1100)
+        let _ = advance_offline_progression(mut v_mid)
+        let .Some(b2_mid) = find_building_index(v_mid, 2) else {
+            assert false
+            return
+        }
+        let .Some(b5_mid) = find_building_index(v_mid, 5) else {
+            assert false
+            return
+        }
+        assert v_mid.buildings[b2_mid].level == 2
+        assert v_mid.buildings[b5_mid].level == 1
+        assert v_mid.queued_upgrades.len() == 0
+        assert v_mid.upgrades.len() == 3
+        let found_chained = for ui in 0..v_mid.upgrades.len() {
+            let ord = v_mid.upgrades[ui]
+            if ord.building_id == 5 {
+                assert ord.builder_id == 0
+                assert ord.started_at_secs == 1060
+                assert ord.duration_secs == 120
+                break true
+            }
+        } else {
+            false
+        }
+        assert found_chained
+
+        MockClockControl.set_secs(1200)
+        let _ = advance_offline_progression(mut v)
+        let .Some(b2_idx) = find_building_index(v, 2) else {
+            assert false
+            return
+        }
+        let .Some(b5_idx) = find_building_index(v, 5) else {
+            assert false
+            return
+        }
+        assert v.buildings[b2_idx].level == 2
+        assert v.buildings[b5_idx].level == 2
+        assert v.queued_upgrades.len() == 0
+        assert v.upgrades.len() == 2
+        assert has_valid_upgrade_invariants(v)
+    }
+
+    provide { MockClock(5000) } {
+        let wv = new_starter_village(5000)
+        wv.core_level = 3
+        wv.builder_count = 3
+        wv.gold = 5_000
+        wv.elixir = 5_000
+        wv.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 3,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+
+        start_build_building(mut wv, 0, PlacedBuilding {
+            id: 60,
+            kind: .Offense { kind: .BuildersWorkshop },
+            level: 0,
+            pos: GridPos { x: 4, y: 4 },
+            footprint: Footprint { w: 2, h: 2 },
+            orb_mode: .SingleRamping
+        })?
+        start_upgrade(mut wv, 1, 2, 2000)?
+        start_upgrade(mut wv, 2, 3, 2000)?
+        queue_upgrade(mut wv, 4)?
+        queue_upgrade(mut wv, 5)?
+        assert wv.queued_upgrades.len() == 2
+
+        MockClockControl.advance_secs(320)
+        let _ = advance_offline_progression(mut wv)
+        assert wv.builder_count == 4
+        assert wv.queued_upgrades.len() == 0
+        assert wv.upgrades.len() == 4
+        for ui in 0..wv.upgrades.len() {
+            let ord = wv.upgrades[ui]
+            if ord.building_id == 4 || ord.building_id == 5 {
+                assert ord.started_at_secs == 5300
+            }
+        }
+        assert has_valid_upgrade_invariants(wv)
+    }
+
+    provide { MockClock(9000) } {
+        let rv = new_starter_village(9000)
+        rv.core_level = 2
+        rv.builder_count = 2
+        rv.gold = 5_000
+        rv.elixir = 5_000
+        rv.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 2,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        rv.campaign_stars = [3, 3, 3, 3, 3, 2, 0, 0, 0, 0, 0, 0]
+        start_upgrade(mut rv, 0, 2, 1000)?
+        start_upgrade(mut rv, 1, 3, 1000)?
+        queue_upgrade(mut rv, 4)?
+        assert rv.queued_upgrades.len() == 1
+
+        let _ = claim_campaign_stars(mut rv, 6, 3)?
+        assert rv.builder_count == 3
+        let _ = advance_offline_progression(mut rv)
+        assert rv.queued_upgrades.len() == 0
+        assert rv.upgrades.len() == 3
+        let started_on_new = for ui in 0..rv.upgrades.len() {
+            let ord = rv.upgrades[ui]
+            if ord.building_id == 4 {
+                assert ord.builder_id == 2
+                assert ord.started_at_secs == 9000
+                break true
+            }
+        } else {
+            false
+        }
+        assert started_on_new
+        assert has_valid_upgrade_invariants(rv)
+    }
+
+    provide { MockClock(10_000) } {
+        let inv = new_starter_village(10_000)
+        inv.gold = 1_000
+        inv.elixir = 1_000
+        inv.queued_upgrades.push(QueuedUpgradeOrder {
+            building_id: 9999,
+            target_level: 2,
+            duration_secs: 60,
+            gold_cost: 333,
+            elixir_cost: 444
+        })
+        let _ = advance_offline_progression(mut inv)
+        assert inv.queued_upgrades.len() == 0
+        assert inv.gold == 1_333
+        assert inv.elixir == 1_444
     }
 }

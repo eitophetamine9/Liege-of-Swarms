@@ -23,6 +23,8 @@ export interface WasmExports {
   liege_toggle_orb_mode_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_claim_campaign_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_building_upgrade_cost_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_queue_upgrade_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_cancel_queued_upgrade_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_simulate_raid_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
 }
 
@@ -75,6 +77,14 @@ export interface UpgradeOrderPayload {
   target_level: number;
   started_at_secs: number;
   duration_secs: number;
+}
+
+export interface QueuedUpgradeOrderPayload {
+  building_id: number;
+  target_level: number;
+  duration_secs: number;
+  gold_cost: number;
+  elixir_cost: number;
 }
 
 export interface UnitLevelsPayload {
@@ -177,6 +187,12 @@ export interface VillageLimitsReportPayload {
   unlocked_units: string[];
   unlocked_totems: string[];
   unlocked_transcendents: string[];
+  max_builders: number;
+  core_builders: number;
+  workshop_builders: number;
+  rune_builders: number;
+  total_runes: number;
+  next_rune_builder_at: number;
 }
 
 export interface CoreCatalogPayload {
@@ -207,6 +223,7 @@ export interface VillageStatePayload {
   buildings: PlacedBuildingPayload[];
   traps: PlacedTrapPayload[];
   upgrades: UpgradeOrderPayload[];
+  queued_upgrades: QueuedUpgradeOrderPayload[];
   bench: BenchSlotInput[];
   unit_levels: UnitLevelsPayload;
   active_research: ResearchOrderPayload | null;
@@ -376,7 +393,7 @@ export interface RaidReplayPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const EXPECTED_WASM_ABI = 8;
+export const EXPECTED_WASM_ABI = 9;
 
 export class LiegeCoreWasm {
   private readonly exports: WasmExports;
@@ -391,7 +408,7 @@ export class LiegeCoreWasm {
       throw new Error(`Failed to fetch WASM module: ${response.status}`);
     }
     const core = await LiegeCoreWasm.fromBytes(await response.arrayBuffer());
-    if (core.hasLayoutExport() && core.version() >= EXPECTED_WASM_ABI) {
+    if (core.hasLayoutExport() && core.hasQueueExports() && core.version() >= EXPECTED_WASM_ABI) {
       return core;
     }
     const sep = wasmUrl.includes("?") ? "&" : "?";
@@ -417,6 +434,13 @@ export class LiegeCoreWasm {
 
   hasLayoutExport(): boolean {
     return typeof this.exports.liege_apply_layout_json === "function";
+  }
+
+  hasQueueExports(): boolean {
+    return (
+      typeof this.exports.liege_queue_upgrade_json === "function" &&
+      typeof this.exports.liege_cancel_queued_upgrade_json === "function"
+    );
   }
 
   maxCoreLevel(): number {
@@ -599,6 +623,26 @@ export class LiegeCoreWasm {
       this.exports.liege_building_upgrade_cost_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as UpgradeCostPayload;
+  }
+
+  queueUpgrade(village: VillageStatePayload, buildingId: number): VillageStatePayload {
+    if (!this.hasQueueExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut({ village, building_id: buildingId }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_queue_upgrade_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  cancelQueuedUpgrade(village: VillageStatePayload, buildingId: number): VillageStatePayload {
+    if (!this.hasQueueExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut({ village, building_id: buildingId }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_cancel_queued_upgrade_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
   }
 
   simulateRaid(plan: RaidPlanPayload): RaidReplayPayload {
