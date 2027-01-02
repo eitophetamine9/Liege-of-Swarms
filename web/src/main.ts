@@ -794,8 +794,33 @@ async function boot(): Promise<void> {
   let pinchEndedGuard = false;
   let pinchStartDist = 1;
   let pinchStartZoom = 1;
-  let pinchPrevMidX = 0;
-  let pinchPrevMidY = 0;
+  let pinchStartOffsetX = 0;
+  let pinchStartOffsetY = 0;
+  let pinchStartMidX = 0;
+  let pinchStartMidY = 0;
+
+  function beginPinchBaseline(): void {
+    const pts = [...activeTouches.values()];
+    const p0 = pts[0];
+    const p1 = pts[1];
+    if (!p0 || !p1) {
+      return;
+    }
+    isPinching = true;
+    pinchEndedGuard = true;
+    pinchStartDist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+    pinchStartZoom = camera.zoom;
+    pinchStartOffsetX = camera.offsetX;
+    pinchStartOffsetY = camera.offsetY;
+    pinchStartMidX = (p0.x + p1.x) / 2;
+    pinchStartMidY = (p0.y + p1.y) / 2;
+  }
+
+  function resetTouchGestureState(): void {
+    activeTouches.clear();
+    isPinching = false;
+    pinchEndedGuard = false;
+  }
 
   function getLayoutSlotName(slotIndex: number): string {
     const slot = village.layout_slots?.[slotIndex];
@@ -3362,14 +3387,13 @@ async function boot(): Promise<void> {
           sfx.play("ui_confirm", 0.04);
           try {
             await promptEv.prompt();
-            const choice = await promptEv.userChoice;
-            if (choice.outcome === "accepted") {
-              deferredInstallPrompt = null;
-              if (activeModal === "settings") {
-                renderActiveModal();
-              }
-            }
+            await promptEv.userChoice;
           } catch {
+          } finally {
+            deferredInstallPrompt = null;
+            if (activeModal === "settings") {
+              renderActiveModal();
+            }
           }
         });
         mobileBtns.append(installBtn);
@@ -4093,6 +4117,14 @@ async function boot(): Promise<void> {
     hoveredTrapId = null;
 
     const activeSlot = Math.max(0, Math.min(2, village.active_layout_slot ?? 0));
+    if (safeSlot === activeSlot) {
+      draftBuildings = village.buildings.map(cloneBuilding);
+      draftTraps = village.traps.map(cloneTrap);
+      stashedBuildings = [];
+      stashedTraps = [];
+      return;
+    }
+
     const slot = village.layout_slots?.[safeSlot];
     if (slot && slot.buildings.length > 0) {
       const savedBPos = new Map(slot.buildings.map((bp) => [bp.id, bp.pos]));
@@ -4162,14 +4194,6 @@ async function boot(): Promise<void> {
       return;
     }
 
-    if (safeSlot === activeSlot) {
-      draftBuildings = village.buildings.map(cloneBuilding);
-      draftTraps = village.traps.map(cloneTrap);
-      stashedBuildings = [];
-      stashedTraps = [];
-      return;
-    }
-
     draftBuildings = [];
     draftTraps = [];
     stashedBuildings = village.buildings.map(cloneBuilding);
@@ -4227,6 +4251,9 @@ async function boot(): Promise<void> {
 
     btnLayoutSave.disabled = hasStashed;
     btnLayoutSave.textContent = isEditingActive ? "SAVE LAYOUT" : "SAVE & ACTIVATE";
+    if (btnLayoutCopyActive) {
+      btnLayoutCopyActive.disabled = isEditingActive;
+    }
     if (btnLayoutSaveOnly) {
       btnLayoutSaveOnly.classList.toggle("hidden", isEditingActive);
       btnLayoutSaveOnly.disabled = hasStashed;
@@ -5304,17 +5331,7 @@ async function boot(): Promise<void> {
           layoutDragCandidate = null;
           renderLayoutHud();
         }
-        const pts = [...activeTouches.values()];
-        const p0 = pts[0];
-        const p1 = pts[1];
-        if (p0 && p1) {
-          isPinching = true;
-          pinchEndedGuard = true;
-          pinchStartDist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
-          pinchStartZoom = camera.zoom;
-          pinchPrevMidX = (p0.x + p1.x) / 2;
-          pinchPrevMidY = (p0.y + p1.y) / 2;
-        }
+        beginPinchBaseline();
         updateCanvasCursor();
         return;
       }
@@ -5443,16 +5460,14 @@ async function boot(): Promise<void> {
           const rect = canvas.getBoundingClientRect();
           const scaleX = canvas.width / Math.max(1, rect.width);
           const scaleY = canvas.height / Math.max(1, rect.height);
-          const panDx = (curMidX - pinchPrevMidX) * scaleX;
-          const panDy = (curMidY - pinchPrevMidY) * scaleY;
-          pinchPrevMidX = curMidX;
-          pinchPrevMidY = curMidY;
-          camera = clampCamera(
+          const totalPanDx = (curMidX - pinchStartMidX) * scaleX;
+          const totalPanDy = (curMidY - pinchStartMidY) * scaleY;
+          const baseCam: GridCamera = clampCamera(
             canvas,
             {
-              ...camera,
-              offsetX: Math.round(camera.offsetX + panDx),
-              offsetY: Math.round(camera.offsetY + panDy),
+              zoom: pinchStartZoom,
+              offsetX: Math.round(pinchStartOffsetX + totalPanDx),
+              offsetY: Math.round(pinchStartOffsetY + totalPanDy),
             },
             catalog.grid_width,
             catalog.grid_height
@@ -5464,7 +5479,7 @@ async function boot(): Promise<void> {
           const targetZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, rawZoom));
           camera = zoomCameraAt(
             canvas,
-            camera,
+            baseCam,
             targetZoom,
             anchorX,
             anchorY,
@@ -5620,6 +5635,28 @@ async function boot(): Promise<void> {
     }
   });
 
+  canvas.addEventListener("lostpointercapture", (ev) => {
+    if (ev.pointerType === "touch" && activeTouches.has(ev.pointerId)) {
+      activeTouches.delete(ev.pointerId);
+      if (activeTouches.size >= 2) {
+        beginPinchBaseline();
+      } else {
+        isPinching = false;
+        if (activeTouches.size === 0) {
+          pinchEndedGuard = false;
+        }
+      }
+      updateCanvasCursor();
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    resetTouchGestureState();
+    isDragging = false;
+    dragMoved = false;
+    activePointerId = null;
+  });
+
   canvas.addEventListener("pointercancel", (ev) => {
     if (ev.pointerType === "touch") {
       activeTouches.delete(ev.pointerId);
@@ -5627,11 +5664,13 @@ async function boot(): Promise<void> {
         canvas.releasePointerCapture(ev.pointerId);
       }
       if (isPinching || pinchEndedGuard) {
-        if (activeTouches.size < 2) {
+        if (activeTouches.size >= 2) {
+          beginPinchBaseline();
+        } else {
           isPinching = false;
-        }
-        if (activeTouches.size === 0) {
-          pinchEndedGuard = false;
+          if (activeTouches.size === 0) {
+            pinchEndedGuard = false;
+          }
         }
         activePointerId = null;
         isDragging = false;
@@ -5673,11 +5712,13 @@ async function boot(): Promise<void> {
         if (canvas.hasPointerCapture(ev.pointerId)) {
           canvas.releasePointerCapture(ev.pointerId);
         }
-        if (activeTouches.size < 2) {
+        if (activeTouches.size >= 2) {
+          beginPinchBaseline();
+        } else {
           isPinching = false;
-        }
-        if (activeTouches.size === 0) {
-          pinchEndedGuard = false;
+          if (activeTouches.size === 0) {
+            pinchEndedGuard = false;
+          }
         }
         activePointerId = null;
         isDragging = false;
@@ -6493,6 +6534,10 @@ async function boot(): Promise<void> {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      resetTouchGestureState();
+      isDragging = false;
+      dragMoved = false;
+      activePointerId = null;
       flushVillageSave();
     } else {
       syncOfflineProgression(true);

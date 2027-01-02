@@ -221,13 +221,16 @@ function normalizeSavedRecipes(raw: unknown): ArmyRecipePayload[] {
   return result;
 }
 
-function normalizePlacementEntries(raw: unknown): BuildingPlacementPayload[] {
+function normalizePlacementEntries(raw: unknown, maxLen: number): BuildingPlacementPayload[] {
   if (!Array.isArray(raw)) {
     return [];
   }
   const seen = new Set<number>();
   const result: BuildingPlacementPayload[] = [];
   for (const item of raw) {
+    if (result.length >= maxLen) {
+      break;
+    }
     if (typeof item !== "object" || item === null) {
       continue;
     }
@@ -262,8 +265,8 @@ function normalizeLayoutSlots(raw: unknown): SavedLayoutSlotPayload[] {
     const obj = item as Record<string, unknown>;
     const rawName = typeof obj.name === "string" ? obj.name.trim() : "";
     const name = rawName.length > 0 ? rawName.slice(0, 32) : defaultName;
-    const buildings = normalizePlacementEntries(obj.buildings);
-    const traps: TrapPlacementPayload[] = normalizePlacementEntries(obj.traps);
+    const buildings = normalizePlacementEntries(obj.buildings, 256);
+    const traps: TrapPlacementPayload[] = normalizePlacementEntries(obj.traps, 64);
     slots.push({ name, buildings, traps });
   }
   return slots;
@@ -316,6 +319,12 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
     typeof v.active_layout_slot === "number" && Number.isFinite(v.active_layout_slot)
       ? Math.max(0, Math.min(MAX_LAYOUT_SLOTS - 1, Math.floor(v.active_layout_slot)))
       : 0;
+  const layoutSlots = normalizeLayoutSlots(v.layout_slots);
+  const activeSlotObj = layoutSlots[activeLayoutSlot];
+  if (activeSlotObj && activeSlotObj.buildings.length === 0 && normalizedBuildings.length > 0) {
+    activeSlotObj.buildings = normalizePlacementEntries(normalizedBuildings, 256);
+    activeSlotObj.traps = normalizePlacementEntries(traps, 64);
+  }
 
   return {
     core_level: v.core_level,
@@ -337,7 +346,7 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
     army_comp: armyComp,
     saved_recipes: normalizeSavedRecipes(v.saved_recipes),
     active_layout_slot: activeLayoutSlot,
-    layout_slots: normalizeLayoutSlots(v.layout_slots),
+    layout_slots: layoutSlots,
   };
 }
 

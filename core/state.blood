@@ -656,6 +656,7 @@ pub fn place_building(mut state: VillageState, building: PlacedBuilding) fails {
         }
     }
     state.buildings.push(building)
+    sync_active_layout_slot_if_populated(mut state)
 }
 
 pub fn start_build_building(mut state: VillageState, builder_id: u8, building: PlacedBuilding) needs { SimClock } fails { VillageError } {
@@ -735,6 +736,7 @@ pub fn start_build_building(mut state: VillageState, builder_id: u8, building: P
             duration_secs: cost.duration_secs
         })
     }
+    sync_active_layout_slot_if_populated(mut state)
 }
 
 pub fn can_move_building(state: VillageState, building_id: u32, new_pos: GridPos) -> bool {
@@ -788,6 +790,7 @@ pub fn move_building(mut state: VillageState, building_id: u32, new_pos: GridPos
         footprint: b.footprint,
         orb_mode: b.orb_mode
     }
+    sync_active_layout_slot_if_populated(mut state)
 }
 
 pub fn default_layout_slot_name(slot_index: u8) -> str {
@@ -814,6 +817,40 @@ pub fn snapshot_trap_placements(state: VillageState) -> Vec<TrapPlacement> {
         out.push(TrapPlacement { id: tr.id, pos: tr.pos })
     }
     out
+}
+
+priv fn sync_active_layout_slot_if_populated(mut state: VillageState) {
+    if state.layout_slots.is_empty() {
+        return
+    }
+    let active_idx = state.active_layout_slot.to_u64()
+    if active_idx >= state.layout_slots.len() {
+        return
+    }
+    let active_name = state.layout_slots[active_idx].name.clone()
+    let b_snap = snapshot_building_placements(state)
+    let t_snap = snapshot_trap_placements(state)
+    state.layout_slots[active_idx] = SavedLayoutSlot {
+        name: active_name,
+        buildings: b_snap,
+        traps: t_snap
+    }
+}
+
+priv fn preserve_active_slot_before_switch(mut state: VillageState, next_slot: u8) {
+    let prev_idx = state.active_layout_slot.to_u64()
+    if state.active_layout_slot != next_slot && prev_idx < state.layout_slots.len() {
+        if state.layout_slots[prev_idx].buildings.is_empty() && !state.buildings.is_empty() {
+            let prev_name = state.layout_slots[prev_idx].name.clone()
+            let b_snap = snapshot_building_placements(state)
+            let t_snap = snapshot_trap_placements(state)
+            state.layout_slots[prev_idx] = SavedLayoutSlot {
+                name: prev_name,
+                buildings: b_snap,
+                traps: t_snap
+            }
+        }
+    }
 }
 
 pub fn ensure_layout_slots(mut state: VillageState) {
@@ -968,6 +1005,9 @@ pub fn save_layout_slot(
     }
     let validated = validate_layout_placements(state, buildings, traps)?
     ensure_layout_slots(mut state)
+    if activate {
+        preserve_active_slot_before_switch(mut state, slot_index)
+    }
     let trimmed = name.trim()
     let final_name = if trimmed.is_empty() {
         default_layout_slot_name(slot_index)
@@ -1003,6 +1043,7 @@ pub fn activate_layout_slot(mut state: VillageState, slot_index: u8) fails { Vil
     match validated_res {
         .Ok(validated) => {
             ensure_layout_slots(mut state)
+            preserve_active_slot_before_switch(mut state, slot_index)
             state.active_layout_slot = slot_index
             state.buildings = validated.0
             state.traps = validated.1
@@ -1018,17 +1059,25 @@ pub fn copy_layout_slot(mut state: VillageState, from_slot: u8, to_slot: u8) fai
     ensure_layout_slots(mut state)
     let from_idx = from_slot.to_u64()
     let to_idx = to_slot.to_u64()
-    let src_buildings = if from_slot == state.active_layout_slot && state.layout_slots[from_idx].buildings.is_empty() {
+    let src_buildings = if from_slot == state.active_layout_slot {
         snapshot_building_placements(state)
     } else {
         state.layout_slots[from_idx].buildings.clone()
     }
-    let src_traps = if from_slot == state.active_layout_slot && state.layout_slots[from_idx].buildings.is_empty() {
+    let src_traps = if from_slot == state.active_layout_slot {
         snapshot_trap_placements(state)
     } else {
         state.layout_slots[from_idx].traps.clone()
     }
+    if src_buildings.is_empty() {
+        fail .InvalidLayout
+    }
     let dest_name = state.layout_slots[to_idx].name.clone()
+    if to_slot == state.active_layout_slot {
+        let validated = validate_layout_placements(state, src_buildings, src_traps)?
+        state.buildings = validated.0
+        state.traps = validated.1
+    }
     state.layout_slots[to_idx] = SavedLayoutSlot {
         name: dest_name,
         buildings: src_buildings,

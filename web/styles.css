@@ -42,6 +42,10 @@ textarea {
   font-family: inherit;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .font-crest-ornate {
   font-family: "Alegreya", Georgia, serif;
   font-weight: 800;

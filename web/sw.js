@@ -5,6 +5,17 @@ const PRECACHE_URLS = [
   "./index.html",
   "./styles.css?v=15",
   "./manifest.webmanifest",
+  "./dist/main.js?v=15",
+  "./dist/army_modal.js",
+  "./dist/assets.js",
+  "./dist/audio.js",
+  "./dist/renderer.js",
+  "./dist/runes.js",
+  "./dist/sprites_map.js",
+  "./dist/storage.js",
+  "./dist/tutorial.js",
+  "./dist/wasm.js",
+  "./wasm/liege_core.wasm?v=11",
   "./assets/logo.png?v=12",
   "./assets/manifest.json?v=7",
   "./assets/sfx/manifest.json?v=3",
@@ -48,6 +59,8 @@ function isCacheFirst(url) {
     path.endsWith("/favicon-32x32.png") ||
     path.endsWith("/favicon-16x16.png") ||
     path.endsWith("/apple-touch-icon.png") ||
+    path.endsWith("/icon-192x192.png") ||
+    path.endsWith("/icon-512x512.png") ||
     path.endsWith("/logo.png") ||
     path.endsWith(".ico")
   ) {
@@ -112,7 +125,10 @@ self.addEventListener("fetch", (event) => {
               return cached;
             }
             if (request.mode === "navigate") {
-              return caches.match("./index.html").then((fallback) => fallback || caches.match("./"));
+              return caches
+                .match("./index.html")
+                .then((fallback) => fallback || caches.match("./"))
+                .then((resolved) => resolved || Response.error());
             }
             return Response.error();
           })
@@ -127,13 +143,15 @@ self.addEventListener("fetch", (event) => {
         if (cached) {
           return cached;
         }
-        return fetch(request).then((response) => {
-          if (response && response.status === 200 && response.type === "basic") {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        });
+        return fetch(request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === "basic") {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => Response.error());
       })
     );
   }

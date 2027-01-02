@@ -292,9 +292,7 @@ export class BgmManager {
       }
       const manifest = (await resp.json()) as BgmManifest;
       const probe = new Audio();
-      const canPlayOgg =
-        probe.canPlayType('audio/ogg; codecs="vorbis"') !== "" ||
-        probe.canPlayType("audio/ogg") !== "";
+      const canPlayOgg = probe.canPlayType('audio/ogg; codecs="vorbis"') !== "";
       const keys: BgmTrackKey[] = ["village", "battle"];
       for (const key of keys) {
         const info = manifest.tracks?.[key];

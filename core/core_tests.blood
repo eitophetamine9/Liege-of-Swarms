@@ -1779,3 +1779,43 @@ test "saved_layout_slots_save_activate_copy_and_wasm_exports" {
     let bad_inv_req = ActivateLayoutSlotRequest { village: bad_v, slot_index: 0 }
     assert liege_activate_layout_slot_json(std.bytes.of_str(std.json.encode(bad_inv_req)), mut out_buf) == -3
 }
+
+test "layout slots preserve active live edits and reject empty copy" {
+    let v = new_starter_village(1000)
+    let orig_core_pos = v.buildings[0].pos
+    let moved_core = GridPos { x: 2, y: 2 }
+
+    let alt_b: Vec<BuildingPlacement> = []
+    let i: u64 = 0
+    while i < v.buildings.len() {
+        let b = v.buildings[i]
+        let pos = if i == 0 { moved_core } else { b.pos }
+        alt_b.push(BuildingPlacement { id: b.id, pos })
+        i = i + 1
+    }
+    let alt_t: Vec<TrapPlacement> = []
+    let j: u64 = 0
+    while j < v.traps.len() {
+        alt_t.push(TrapPlacement { id: v.traps[j].id, pos: v.traps[j].pos })
+        j = j + 1
+    }
+
+    let legacy = v.clone()
+    legacy.layout_slots = []
+    save_layout_slot(mut legacy, 1, "Fortress", alt_b, alt_t, true)?
+    assert legacy.active_layout_slot == 1
+    assert legacy.buildings[0].pos == moved_core
+    assert legacy.layout_slots[0].buildings.len() == legacy.buildings.len()
+    assert legacy.layout_slots[0].buildings[0].pos == orig_core_pos
+
+    let live_move_pos = GridPos { x: 3, y: 3 }
+    move_building(mut legacy, legacy.buildings[0].id, live_move_pos)?
+    assert legacy.layout_slots[1].buildings[0].pos == live_move_pos
+
+    let empty_copy = try copy_layout_slot(mut legacy, 2, 0)
+    assert empty_copy is .Err(.InvalidLayout)
+
+    copy_layout_slot(mut legacy, 0, 1)?
+    assert legacy.buildings[0].pos == orig_core_pos
+    assert legacy.layout_slots[1].buildings[0].pos == orig_core_pos
+}
