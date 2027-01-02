@@ -902,6 +902,10 @@ body.tutorial-modal-active #modal-backdrop > .clash-panel {
   letter-spacing: 0.03em;
 }
 
+.builders-queue-badge.hidden {
+  display: none;
+}
+
 .builder-item-row {
   display: flex;
   align-items: center;

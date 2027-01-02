@@ -1149,12 +1149,13 @@ export function renderGameCanvas(
           Math.abs(wallNowSecs - state.nowSecs) <= 2.5
             ? Math.max(0, wallNowSecs - up.started_at_secs)
             : Math.max(0, roughElapsed);
-        const isWalking = !state.reducedMotion && roughElapsed >= 0 && roughElapsed < 3 && smoothElapsed < 2.5;
+        const wantsWalk = !state.reducedMotion && roughElapsed >= 0 && roughElapsed < 3 && smoothElapsed < 2.5;
+        let isWalking = false;
 
         let builderGx = workGx;
         let builderGy = workGy;
 
-        if (isWalking) {
+        if (wantsWalk) {
           let origin: PlacedBuildingPayload | null = null;
           let bestDist = Infinity;
           for (const ws of completedWorkshops) {
@@ -1173,6 +1174,7 @@ export function renderGameCanvas(
             origin = coreBuilding;
           }
           if (origin) {
+            isWalking = true;
             const originGx = origin.pos.x + origin.footprint.w / 2;
             const originGy = origin.pos.y + origin.footprint.h / 2;
             const t = Math.max(0, Math.min(1, smoothElapsed / 2.5));

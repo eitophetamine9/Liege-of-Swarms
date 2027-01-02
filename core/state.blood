@@ -1020,6 +1020,9 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
         state.campaign_stars.push(0)
     }
     state.builder_count = effective_builder_count(state)
+    if now >= state.last_saved_timestamp {
+        dispatch_queued_upgrades(mut state, state.last_saved_timestamp)
+    }
     loop {
         let best_idx: Option<u64> = .None
         let best_finish: u64 = 0

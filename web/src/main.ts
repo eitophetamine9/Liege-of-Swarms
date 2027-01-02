@@ -378,16 +378,19 @@ function formatDuration(secs: number): string {
   return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
 }
 
-function loadAndAdvanceVillage(core: LiegeCoreWasm, nowSecs: number): VillageStatePayload {
-  const saved = loadVillageLocal();
+function loadAndAdvanceVillage(
+  core: LiegeCoreWasm,
+  nowSecs: number,
+  saved: VillageStatePayload | null
+): { village: VillageStatePayload; loadedFromSaved: boolean } {
   if (saved) {
     try {
-      return core.advanceVillage(nowSecs, saved).village;
+      return { village: core.advanceVillage(nowSecs, saved).village, loadedFromSaved: true };
     } catch {
-      return core.starterVillage(nowSecs);
+      return { village: core.starterVillage(nowSecs), loadedFromSaved: false };
     }
   }
-  return core.starterVillage(nowSecs);
+  return { village: core.starterVillage(nowSecs), loadedFromSaved: false };
 }
 
 function frameCoreDestroyed(targetMap: VillageStatePayload, frame: RaidFramePayload | null): boolean {
@@ -622,11 +625,12 @@ async function boot(): Promise<void> {
 
   let nowSecs = Math.floor(Date.now() / 1000);
   const bootSaved = loadVillageLocal();
-  let village = loadAndAdvanceVillage(core, nowSecs);
+  const bootLoaded = loadAndAdvanceVillage(core, nowSecs, bootSaved);
+  let village = bootLoaded.village;
   saveVillageLocal(village);
   let bootCompletedUpgrades = 0;
   let bootResearchDone = false;
-  if (bootSaved) {
+  if (bootSaved && bootLoaded.loadedFromSaved) {
     const prevLevels = new Map(bootSaved.buildings.map((b) => [b.id, b.level]));
     for (const b of village.buildings) {
       const before = prevLevels.get(b.id) ?? b.level;
@@ -1311,7 +1315,10 @@ async function boot(): Promise<void> {
   }
 
   function canUpgradeAnyBuilding(): boolean {
-    const busyIds = new Set(village.upgrades.map((u) => u.building_id));
+    const busyIds = new Set([
+      ...village.upgrades.map((u) => u.building_id),
+      ...village.queued_upgrades.map((q) => q.building_id),
+    ]);
     const hasFreeBuilder = freeBuilderId(village) !== null;
     for (const b of village.buildings) {
       if (b.level === 0 || busyIds.has(b.id)) {
@@ -1991,10 +1998,11 @@ async function boot(): Promise<void> {
         } else if (ok === "BuildersWorkshop") {
           const buildersBtn = document.createElement("button");
           buildersBtn.type = "button";
+          buildersBtn.dataset.buildersTrigger = "true";
           buildersBtn.className = "clash-btn clash-btn-gold px-3.5 font-num text-xs";
           buildersBtn.textContent = "BUILDERS";
           buildersBtn.addEventListener("click", () => {
-            setBuildersPopoverOpen(true, true);
+            setBuildersPopoverOpen(!buildersPopoverOpen, true);
           });
           buttons.push(buildersBtn);
         }
@@ -3177,7 +3185,12 @@ async function boot(): Promise<void> {
     }
     try {
       const claimed = core.claimCampaign(village, raidTargetCampaignId, milestonesEarned);
+      nowSecs = Math.floor(Date.now() / 1000);
       village = claimed.village;
+      try {
+        village = core.advanceVillage(nowSecs, village).village;
+      } catch {
+      }
       lastClaimResult = claimed;
       lastClaimCapped =
         (expectedGold > 0 && claimed.gold_awarded < expectedGold) ||
@@ -4044,11 +4057,35 @@ async function boot(): Promise<void> {
       }
     }
     if (buildersPopoverOpen) {
-      if (!buildersPopover?.contains(target) && !btnOpenBuilders?.contains(target)) {
+      const isTriggerEl = target instanceof Element && target.closest('[data-builders-trigger="true"]') !== null;
+      if (!buildersPopover?.contains(target) && !btnOpenBuilders?.contains(target) && !isTriggerEl) {
         setBuildersPopoverOpen(false, false);
       }
     }
   });
+
+  const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement | null;
+  const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement | null;
+  const btnLayoutZoomIn = document.getElementById("btn-layout-zoom-in") as HTMLButtonElement | null;
+  const btnLayoutZoomOut = document.getElementById("btn-layout-zoom-out") as HTMLButtonElement | null;
+
+  function syncZoomButtons(): void {
+    const minZoom = getEffectiveMinZoom(canvas!, catalog.grid_width, catalog.grid_height);
+    const atMin = camera.zoom <= minZoom + 0.005;
+    const atMax = camera.zoom >= MAX_CAMERA_ZOOM - 0.005;
+    if (btnZoomOut) {
+      btnZoomOut.disabled = atMin;
+    }
+    if (btnLayoutZoomOut) {
+      btnLayoutZoomOut.disabled = atMin;
+    }
+    if (btnZoomIn) {
+      btnZoomIn.disabled = atMax;
+    }
+    if (btnLayoutZoomIn) {
+      btnLayoutZoomIn.disabled = atMax;
+    }
+  }
 
   btnCancelPlacement?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
@@ -4070,6 +4107,7 @@ async function boot(): Promise<void> {
       catalog.grid_width,
       catalog.grid_height
     );
+    syncZoomButtons();
   };
   const handleZoomOut = (): void => {
     sfx.play("ui_click", 0.04);
@@ -4083,18 +4121,21 @@ async function boot(): Promise<void> {
       catalog.grid_width,
       catalog.grid_height
     );
+    syncZoomButtons();
   };
   const handleResetCam = (): void => {
     sfx.play("ui_click", 0.04);
     camera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
+    syncZoomButtons();
   };
 
-  document.getElementById("btn-zoom-in")?.addEventListener("click", handleZoomIn);
-  document.getElementById("btn-zoom-out")?.addEventListener("click", handleZoomOut);
+  btnZoomIn?.addEventListener("click", handleZoomIn);
+  btnZoomOut?.addEventListener("click", handleZoomOut);
   document.getElementById("btn-reset-cam")?.addEventListener("click", handleResetCam);
-  document.getElementById("btn-layout-zoom-in")?.addEventListener("click", handleZoomIn);
-  document.getElementById("btn-layout-zoom-out")?.addEventListener("click", handleZoomOut);
+  btnLayoutZoomIn?.addEventListener("click", handleZoomIn);
+  btnLayoutZoomOut?.addEventListener("click", handleZoomOut);
   document.getElementById("btn-layout-reset-cam")?.addEventListener("click", handleResetCam);
+  syncZoomButtons();
 
   document.getElementById("btn-end-battle")?.addEventListener("click", () => {
     if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
@@ -4200,6 +4241,7 @@ async function boot(): Promise<void> {
     resizeCanvas(true);
     positionAudioMixer();
     positionBuildersPopover();
+    syncZoomButtons();
   });
 
   canvas.addEventListener("pointerdown", (ev) => {
@@ -4990,6 +5032,7 @@ async function boot(): Promise<void> {
       const minZoom = getEffectiveMinZoom(canvas, catalog.grid_width, catalog.grid_height);
       const nextZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + delta).toFixed(2))));
       camera = zoomCameraAt(canvas, camera, nextZoom, anchorX, anchorY, catalog.grid_width, catalog.grid_height);
+      syncZoomButtons();
     },
     { passive: false }
   );
@@ -5195,6 +5238,20 @@ async function boot(): Promise<void> {
 
   function syncOfflineProgression(announceIfCompleted: boolean): void {
     nowSecs = Math.floor(Date.now() / 1000);
+    const anyUpgradeDone = village.upgrades.some((u) => nowSecs >= u.started_at_secs + u.duration_secs);
+    const researchDone =
+      village.active_research !== null &&
+      nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs;
+    const hasDispatchableQueue =
+      village.queued_upgrades.length > 0 && village.upgrades.length < village.builder_count;
+    if (nowSecs <= village.last_saved_timestamp && !anyUpgradeDone && !researchDone && !hasDispatchableQueue) {
+      return;
+    }
+    const prevGold = village.gold;
+    const prevElixir = village.elixir;
+    const prevUpLen = village.upgrades.length;
+    const prevQLen = village.queued_upgrades.length;
+    const prevBuilders = village.builder_count;
     const prevLevels = new Map(village.buildings.map((b) => [b.id, b.level]));
     const hadResearch = village.active_research !== null;
     try {
@@ -5210,6 +5267,17 @@ async function boot(): Promise<void> {
       }
     }
     const researchCompleted = hadResearch && village.active_research === null;
+    const stateChanged =
+      completedUpgrades > 0 ||
+      researchCompleted ||
+      village.gold !== prevGold ||
+      village.elixir !== prevElixir ||
+      village.upgrades.length !== prevUpLen ||
+      village.queued_upgrades.length !== prevQLen ||
+      village.builder_count !== prevBuilders;
+    if (!stateChanged) {
+      return;
+    }
     saveVillageLocal(village);
     refreshAllViewsAfterAdvance();
     if (announceIfCompleted && (completedUpgrades > 0 || researchCompleted)) {
@@ -5251,9 +5319,11 @@ async function boot(): Promise<void> {
     const researchDone =
       village.active_research !== null &&
       nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs;
+    const hasDispatchableQueue =
+      village.queued_upgrades.length > 0 && village.upgrades.length < village.builder_count;
     const dueForIncome = nowSecs - village.last_saved_timestamp >= 30;
 
-    if (anyUpgradeDone || researchDone || dueForIncome) {
+    if (anyUpgradeDone || researchDone || hasDispatchableQueue || dueForIncome) {
       try {
         village = core.advanceVillage(nowSecs, village).village;
         saveVillageLocal(village);

@@ -53,7 +53,7 @@ function normalizeQueuedUpgrades(raw: unknown): QueuedUpgradeOrderPayload[] {
     const durationSecs = typeof q.duration_secs === "number" && Number.isFinite(q.duration_secs) ? Math.max(0, Math.floor(q.duration_secs)) : 0;
     const goldCost = typeof q.gold_cost === "number" && Number.isFinite(q.gold_cost) ? Math.max(0, Math.floor(q.gold_cost)) : 0;
     const elixirCost = typeof q.elixir_cost === "number" && Number.isFinite(q.elixir_cost) ? Math.max(0, Math.floor(q.elixir_cost)) : 0;
-    if (buildingId <= 0 || targetLevel < 1 || targetLevel > 7) {
+    if (buildingId <= 0 || targetLevel < 2 || targetLevel > 7 || durationSecs < 1 || durationSecs > 172800) {
       continue;
     }
     result.push({
