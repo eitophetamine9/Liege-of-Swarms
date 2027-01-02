@@ -759,7 +759,9 @@ priv fn generate_skirmish_stage_seeded(seed: u64, target_core: u8, requested: Sk
         active_research: .None,
         campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
 
     SkirmishStage {

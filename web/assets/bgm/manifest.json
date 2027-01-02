@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "license": "CC0-1.0",
   "tracks": {
     "village": {
@@ -11,6 +11,7 @@
     },
     "battle": {
       "path": "assets/bgm/battle_bgm.ogg",
+      "mp3_path": "assets/bgm/battle_bgm.mp3",
       "title": "Cavern and Blade",
       "author": "zesona",
       "source": "https://opengameart.org/content/cavern-and-blade",

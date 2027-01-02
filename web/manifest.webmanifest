@@ -1,0 +1,17 @@
+{
+  "name": "Liege of Swarms",
+  "short_name": "Liege of Swarms",
+  "description": "Fair, free-to-play base-building and tactical raid simulation powered by Blood WebAssembly.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#1c2419",
+  "theme_color": "#1c2419",
+  "icons": [
+    { "src": "./assets/favicon-32x32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "./assets/logo.png", "sizes": "128x128", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

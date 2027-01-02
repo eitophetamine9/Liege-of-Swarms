@@ -450,10 +450,10 @@ test "paid_building_construction_limits_and_completion" {
     }
 }
 
-test "abi_v10_catalog_and_village_limits_report" {
-    assert liege_core_version() == 10
+test "abi_v11_catalog_and_village_limits_report" {
+    assert liege_core_version() == 11
     let cat = build_catalog()
-    assert cat.version == 10
+    assert cat.version == 11
     assert cat.defenses.len() == 9
     assert cat.offense_buildings.len() == 6
     assert cat.storage_buildings.len() == 2
@@ -1590,4 +1590,192 @@ test "procedural_skirmish_determinism_scout_and_storage_capped_loot" {
     assert claim_res.gold_awarded == 80
     assert claim_res.elixir_awarded == 0
     assert claim_res.village.gold == 1_500
+}
+
+test "saved_layout_slots_save_activate_copy_and_wasm_exports" {
+    let v = new_starter_village(1000)
+    assert v.active_layout_slot == 0
+    assert v.layout_slots.len() == 3
+    assert v.layout_slots[0].name == "Home"
+    assert v.layout_slots[1].name == "Fortress"
+    assert v.layout_slots[2].name == "Progress"
+    assert v.layout_slots[0].buildings.len() == v.buildings.len()
+    assert v.layout_slots[0].traps.len() == v.traps.len()
+    assert v.layout_slots[1].buildings.is_empty()
+    assert v.layout_slots[1].traps.is_empty()
+    assert v.layout_slots[2].buildings.is_empty()
+    assert v.layout_slots[2].traps.is_empty()
+    assert validate_village_invariants(v)
+
+    let home_b = snapshot_building_placements(v)
+    let home_t = snapshot_trap_placements(v)
+
+    assert (try activate_layout_slot(mut v, 1)) is .Err(.InvalidLayout)
+    assert (try activate_layout_slot(mut v, 3)) is .Err(.InvalidLayout)
+    assert (try save_layout_slot(mut v, 3, "Bad", home_b, home_t, false)) is .Err(.InvalidLayout)
+    assert (try copy_layout_slot(mut v, 0, 0)) is .Err(.InvalidLayout)
+    assert (try copy_layout_slot(mut v, 0, 3)) is .Err(.InvalidLayout)
+    assert (try copy_layout_slot(mut v, 3, 0)) is .Err(.InvalidLayout)
+
+    let fortress_b: Vec<BuildingPlacement> = [
+        BuildingPlacement { id: 1, pos: GridPos { x: 20, y: 20 } },
+        BuildingPlacement { id: 2, pos: GridPos { x: 16, y: 20 } },
+        BuildingPlacement { id: 3, pos: GridPos { x: 24, y: 20 } },
+        BuildingPlacement { id: 4, pos: GridPos { x: 10, y: 10 } },
+        BuildingPlacement { id: 5, pos: GridPos { x: 28, y: 10 } },
+        BuildingPlacement { id: 6, pos: GridPos { x: 19, y: 19 } },
+        BuildingPlacement { id: 7, pos: GridPos { x: 20, y: 19 } },
+        BuildingPlacement { id: 8, pos: GridPos { x: 21, y: 19 } },
+        BuildingPlacement { id: 9, pos: GridPos { x: 22, y: 19 } },
+        BuildingPlacement { id: 10, pos: GridPos { x: 23, y: 19 } }
+    ]
+    let fortress_t: Vec<TrapPlacement> = [
+        TrapPlacement { id: 101, pos: GridPos { x: 19, y: 24 } }
+    ]
+
+    let progress_b: Vec<BuildingPlacement> = [
+        BuildingPlacement { id: 1, pos: GridPos { x: 4, y: 4 } },
+        BuildingPlacement { id: 2, pos: GridPos { x: 8, y: 4 } },
+        BuildingPlacement { id: 3, pos: GridPos { x: 11, y: 4 } },
+        BuildingPlacement { id: 4, pos: GridPos { x: 14, y: 4 } },
+        BuildingPlacement { id: 5, pos: GridPos { x: 18, y: 4 } },
+        BuildingPlacement { id: 6, pos: GridPos { x: 4, y: 9 } },
+        BuildingPlacement { id: 7, pos: GridPos { x: 5, y: 9 } },
+        BuildingPlacement { id: 8, pos: GridPos { x: 6, y: 9 } },
+        BuildingPlacement { id: 9, pos: GridPos { x: 7, y: 9 } },
+        BuildingPlacement { id: 10, pos: GridPos { x: 8, y: 9 } }
+    ]
+    let progress_t: Vec<TrapPlacement> = [
+        TrapPlacement { id: 101, pos: GridPos { x: 4, y: 11 } }
+    ]
+
+    let buildings_before = v.buildings.clone()
+    let traps_before = v.traps.clone()
+    save_layout_slot(mut v, 1, "  Iron Bastion  ", fortress_b, fortress_t, false)?
+    assert v.active_layout_slot == 0
+    assert v.buildings == buildings_before
+    assert v.traps == traps_before
+    assert v.layout_slots[1].name == "Iron Bastion"
+    assert v.layout_slots[1].buildings == fortress_b
+    assert v.layout_slots[1].traps == fortress_t
+
+    save_layout_slot(mut v, 2, "   ", progress_b, progress_t, true)?
+    assert v.active_layout_slot == 2
+    assert v.layout_slots[2].name == "Progress"
+    assert v.buildings[0].pos == GridPos { x: 4, y: 4 }
+    assert v.traps[0].pos == GridPos { x: 4, y: 11 }
+
+    save_layout_slot(mut v, 0, "", home_b, home_t, false)?
+    assert v.layout_slots[0].name == "Home"
+    assert v.active_layout_slot == 2
+
+    activate_layout_slot(mut v, 1)?
+    assert v.active_layout_slot == 1
+    assert v.buildings[0].pos == GridPos { x: 20, y: 20 }
+    assert v.traps[0].pos == GridPos { x: 19, y: 24 }
+    let snap_slot1 = std.json.encode(v)
+
+    activate_layout_slot(mut v, 0)?
+    assert v.active_layout_slot == 0
+    assert v.buildings[0].pos == GridPos { x: 18, y: 18 }
+    assert v.traps[0].pos == GridPos { x: 17, y: 21 }
+
+    activate_layout_slot(mut v, 2)?
+    assert v.active_layout_slot == 2
+    assert v.buildings[0].pos == GridPos { x: 4, y: 4 }
+
+    activate_layout_slot(mut v, 1)?
+    assert std.json.encode(v) == snap_slot1
+
+    let tweaked_b = fortress_b.clone()
+    tweaked_b[0] = BuildingPlacement { id: 1, pos: GridPos { x: 20, y: 21 } }
+    apply_layout(mut v, tweaked_b, fortress_t)?
+    assert v.active_layout_slot == 1
+    assert v.layout_slots[1].name == "Iron Bastion"
+    assert v.layout_slots[1].buildings[0].pos == GridPos { x: 20, y: 21 }
+
+    copy_layout_slot(mut v, 1, 2)?
+    assert v.active_layout_slot == 1
+    assert v.layout_slots[2].name == "Progress"
+    assert v.layout_slots[2].buildings == v.layout_slots[1].buildings
+    assert v.layout_slots[2].traps == v.layout_slots[1].traps
+
+    let overlap_b = fortress_b.clone()
+    overlap_b[1] = BuildingPlacement { id: 2, pos: GridPos { x: 20, y: 20 } }
+    assert (try save_layout_slot(mut v, 0, "Bad", overlap_b, fortress_t, true)) is .Err(.Collision)
+    assert v.active_layout_slot == 1
+
+    let v_after_build = v.clone()
+    place_building(mut v_after_build, PlacedBuilding {
+        id: 50,
+        kind: .Storage { kind: .TokenVault },
+        level: 1,
+        pos: GridPos { x: 2, y: 2 },
+        footprint: Footprint { w: 2, h: 2 },
+        orb_mode: .SingleRamping
+    })?
+    assert (try activate_layout_slot(mut v_after_build, 0)) is .Err(.InvalidLayout)
+    assert v_after_build.active_layout_slot == 1
+
+    let legacy = new_starter_village(1000)
+    legacy.layout_slots = []
+    copy_layout_slot(mut legacy, 0, 1)?
+    assert legacy.layout_slots.len() == 3
+    assert legacy.layout_slots[0].name == "Home"
+    assert legacy.layout_slots[1].name == "Fortress"
+    assert legacy.layout_slots[2].name == "Progress"
+    assert legacy.layout_slots[1].buildings.len() == legacy.buildings.len()
+    assert legacy.layout_slots[1].traps.len() == legacy.traps.len()
+    assert legacy.active_layout_slot == 0
+
+    let legacy_adv = new_starter_village(1000)
+    legacy_adv.layout_slots = []
+    provide { FixedClock(1060) } {
+        let _ = advance_offline_progression(mut legacy_adv)
+    }
+    assert legacy_adv.layout_slots.len() == 3
+    assert legacy_adv.active_layout_slot == 0
+
+    let out_buf: Vec<u8> = Vec.filled<u8>(65536, 0)
+    let w_save = SaveLayoutSlotRequest {
+        village: v.clone(),
+        slot_index: 2,
+        name: "War Base",
+        buildings: progress_b.clone(),
+        traps: progress_t.clone(),
+        activate: false
+    }
+    let n1 = liege_save_layout_slot_json(std.bytes.of_str(std.json.encode(w_save)), mut out_buf)
+    assert n1 > 0
+    let v_w1 = std.json.decode_bytes<VillageState>(out_buf.slice(0, n1.to_u64()))?
+    assert v_w1.active_layout_slot == 1
+    assert v_w1.layout_slots[2].name == "War Base"
+    assert v_w1.layout_slots[2].buildings == progress_b
+
+    let w_act = ActivateLayoutSlotRequest { village: v_w1, slot_index: 2 }
+    let n2 = liege_activate_layout_slot_json(std.bytes.of_str(std.json.encode(w_act)), mut out_buf)
+    assert n2 > 0
+    let v_w2 = std.json.decode_bytes<VillageState>(out_buf.slice(0, n2.to_u64()))?
+    assert v_w2.active_layout_slot == 2
+    assert v_w2.buildings[0].pos == GridPos { x: 4, y: 4 }
+
+    let w_copy = CopyLayoutSlotRequest { village: v_w2, from_slot: 2, to_slot: 0 }
+    let n3 = liege_copy_layout_slot_json(std.bytes.of_str(std.json.encode(w_copy)), mut out_buf)
+    assert n3 > 0
+    let v_w3 = std.json.decode_bytes<VillageState>(out_buf.slice(0, n3.to_u64()))?
+    assert v_w3.active_layout_slot == 2
+    assert v_w3.layout_slots[0].name == "Home"
+    assert v_w3.layout_slots[0].buildings == progress_b
+
+    assert liege_save_layout_slot_json(std.bytes.of_str("{bad"), mut out_buf) == -1
+    assert liege_activate_layout_slot_json(std.bytes.of_str("{bad"), mut out_buf) == -1
+    assert liege_copy_layout_slot_json(std.bytes.of_str("{bad"), mut out_buf) == -1
+
+    let bad_slot_req = ActivateLayoutSlotRequest { village: v_w3.clone(), slot_index: 3 }
+    assert liege_activate_layout_slot_json(std.bytes.of_str(std.json.encode(bad_slot_req)), mut out_buf) == -4
+
+    let bad_v = v_w3.clone()
+    bad_v.active_layout_slot = 3
+    let bad_inv_req = ActivateLayoutSlotRequest { village: bad_v, slot_index: 0 }
+    assert liege_activate_layout_slot_json(std.bytes.of_str(std.json.encode(bad_inv_req)), mut out_buf) == -3
 }

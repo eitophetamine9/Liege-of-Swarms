@@ -35,6 +35,7 @@ interface SfxManifest {
 
 interface BgmTrackInfo {
   path: string;
+  mp3_path?: string;
   title?: string;
   author?: string;
   source?: string;
@@ -290,13 +291,21 @@ export class BgmManager {
         return mgr;
       }
       const manifest = (await resp.json()) as BgmManifest;
+      const probe = new Audio();
+      const canPlayOgg =
+        probe.canPlayType('audio/ogg; codecs="vorbis"') !== "" ||
+        probe.canPlayType("audio/ogg") !== "";
       const keys: BgmTrackKey[] = ["village", "battle"];
       for (const key of keys) {
         const info = manifest.tracks?.[key];
         if (!info || typeof info.path !== "string") {
           continue;
         }
-        const audio = new Audio(`./${info.path}`);
+        const resolvedPath =
+          info.path.endsWith(".ogg") && !canPlayOgg && typeof info.mp3_path === "string"
+            ? info.mp3_path
+            : info.path;
+        const audio = new Audio(`./${resolvedPath}`);
         audio.loop = true;
         audio.preload = "auto";
         audio.volume = 0;

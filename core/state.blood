@@ -39,6 +39,13 @@ pub struct TrapPlacement {
     pub pos: GridPos
 }
 
+@derive(Eq, std.Json)
+pub struct SavedLayoutSlot {
+    pub name: str
+    pub buildings: Vec<BuildingPlacement>
+    pub traps: Vec<TrapPlacement>
+}
+
 @derive(Copy, Eq, std.Json)
 pub struct UpgradeOrder {
     pub builder_id: u8
@@ -93,6 +100,8 @@ pub struct VillageState {
     pub campaign_stars: Vec<u8>
     pub army_comp: ArmyComposition
     pub saved_recipes: Vec<ArmyRecipe>
+    pub active_layout_slot: u8
+    pub layout_slots: Vec<SavedLayoutSlot>
 }
 
 @derive(Copy, Eq, std.Json)
@@ -781,7 +790,58 @@ pub fn move_building(mut state: VillageState, building_id: u32, new_pos: GridPos
     }
 }
 
-pub fn apply_layout(mut state: VillageState, buildings_pos: Vec<BuildingPlacement>, traps_pos: Vec<TrapPlacement>) fails { VillageError } {
+pub fn default_layout_slot_name(slot_index: u8) -> str {
+    match slot_index {
+        0 => "Home"
+        1 => "Fortress"
+        _ => "Progress"
+    }
+}
+
+pub fn snapshot_building_placements(state: VillageState) -> Vec<BuildingPlacement> {
+    let out: Vec<BuildingPlacement> = []
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        out.push(BuildingPlacement { id: b.id, pos: b.pos })
+    }
+    out
+}
+
+pub fn snapshot_trap_placements(state: VillageState) -> Vec<TrapPlacement> {
+    let out: Vec<TrapPlacement> = []
+    for i in 0..state.traps.len() {
+        let tr = state.traps[i]
+        out.push(TrapPlacement { id: tr.id, pos: tr.pos })
+    }
+    out
+}
+
+pub fn ensure_layout_slots(mut state: VillageState) {
+    if state.active_layout_slot >= MAX_LAYOUT_SLOTS {
+        state.active_layout_slot = 0
+    }
+    if state.layout_slots.len() > MAX_LAYOUT_SLOTS.to_u64() {
+        let trimmed: Vec<SavedLayoutSlot> = []
+        for i in 0..MAX_LAYOUT_SLOTS.to_u64() {
+            trimmed.push(state.layout_slots[i].clone())
+        }
+        state.layout_slots = trimmed
+    }
+    while state.layout_slots.len() < MAX_LAYOUT_SLOTS.to_u64() {
+        let idx = state.layout_slots.len().to_u8()
+        state.layout_slots.push(SavedLayoutSlot {
+            name: default_layout_slot_name(idx),
+            buildings: [],
+            traps: []
+        })
+    }
+}
+
+priv fn validate_layout_placements(
+    state: VillageState,
+    buildings_pos: Vec<BuildingPlacement>,
+    traps_pos: Vec<TrapPlacement>
+) -> (Vec<PlacedBuilding>, Vec<PlacedTrap>) fails { VillageError } {
     if buildings_pos.len() != state.buildings.len() || traps_pos.len() != state.traps.len() {
         fail .InvalidLayout
     }
@@ -878,8 +938,102 @@ pub fn apply_layout(mut state: VillageState, buildings_pos: Vec<BuildingPlacemen
         }
     }
 
-    state.buildings = next_buildings
-    state.traps = next_traps
+    (next_buildings, next_traps)
+}
+
+pub fn apply_layout(mut state: VillageState, buildings_pos: Vec<BuildingPlacement>, traps_pos: Vec<TrapPlacement>) fails { VillageError } {
+    let validated = validate_layout_placements(state, buildings_pos, traps_pos)?
+    ensure_layout_slots(mut state)
+    state.buildings = validated.0
+    state.traps = validated.1
+    let active_idx = state.active_layout_slot.to_u64()
+    let active_name = state.layout_slots[active_idx].name.clone()
+    state.layout_slots[active_idx] = SavedLayoutSlot {
+        name: active_name,
+        buildings: buildings_pos.clone(),
+        traps: traps_pos.clone()
+    }
+}
+
+pub fn save_layout_slot(
+    mut state: VillageState,
+    slot_index: u8,
+    name: str,
+    buildings: Vec<BuildingPlacement>,
+    traps: Vec<TrapPlacement>,
+    activate: bool
+) fails { VillageError } {
+    if slot_index >= MAX_LAYOUT_SLOTS {
+        fail .InvalidLayout
+    }
+    let validated = validate_layout_placements(state, buildings, traps)?
+    ensure_layout_slots(mut state)
+    let trimmed = name.trim()
+    let final_name = if trimmed.is_empty() {
+        default_layout_slot_name(slot_index)
+    } else {
+        trimmed
+    }
+    state.layout_slots[slot_index.to_u64()] = SavedLayoutSlot {
+        name: final_name,
+        buildings: buildings.clone(),
+        traps: traps.clone()
+    }
+    if activate {
+        state.active_layout_slot = slot_index
+        state.buildings = validated.0
+        state.traps = validated.1
+    }
+}
+
+pub fn activate_layout_slot(mut state: VillageState, slot_index: u8) fails { VillageError } {
+    if slot_index >= MAX_LAYOUT_SLOTS {
+        fail .InvalidLayout
+    }
+    let idx = slot_index.to_u64()
+    if idx >= state.layout_slots.len() {
+        fail .InvalidLayout
+    }
+    let slot_buildings = state.layout_slots[idx].buildings.clone()
+    let slot_traps = state.layout_slots[idx].traps.clone()
+    if slot_buildings.is_empty() {
+        fail .InvalidLayout
+    }
+    let validated_res = try validate_layout_placements(state, slot_buildings, slot_traps)
+    match validated_res {
+        .Ok(validated) => {
+            ensure_layout_slots(mut state)
+            state.active_layout_slot = slot_index
+            state.buildings = validated.0
+            state.traps = validated.1
+        }
+        .Err(_) => fail .InvalidLayout
+    }
+}
+
+pub fn copy_layout_slot(mut state: VillageState, from_slot: u8, to_slot: u8) fails { VillageError } {
+    if from_slot >= MAX_LAYOUT_SLOTS || to_slot >= MAX_LAYOUT_SLOTS || from_slot == to_slot {
+        fail .InvalidLayout
+    }
+    ensure_layout_slots(mut state)
+    let from_idx = from_slot.to_u64()
+    let to_idx = to_slot.to_u64()
+    let src_buildings = if from_slot == state.active_layout_slot && state.layout_slots[from_idx].buildings.is_empty() {
+        snapshot_building_placements(state)
+    } else {
+        state.layout_slots[from_idx].buildings.clone()
+    }
+    let src_traps = if from_slot == state.active_layout_slot && state.layout_slots[from_idx].buildings.is_empty() {
+        snapshot_trap_placements(state)
+    } else {
+        state.layout_slots[from_idx].traps.clone()
+    }
+    let dest_name = state.layout_slots[to_idx].name.clone()
+    state.layout_slots[to_idx] = SavedLayoutSlot {
+        name: dest_name,
+        buildings: src_buildings,
+        traps: src_traps
+    }
 }
 
 pub fn toggle_wrathful_orb_mode(mut state: VillageState, building_id: u32) -> WrathfulOrbMode fails { VillageError } {
@@ -1213,6 +1367,7 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
     while state.campaign_stars.len() < CAMPAIGN_COUNT.to_u64() {
         state.campaign_stars.push(0)
     }
+    ensure_layout_slots(mut state)
     state.builder_count = effective_builder_count(state)
     if now >= state.last_saved_timestamp {
         dispatch_queued_upgrades(mut state, state.last_saved_timestamp)
@@ -1398,6 +1553,33 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
     let traps: Vec<PlacedTrap> = [
         PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 17, y: 21 } }
     ]
+    let starter_b_placements: Vec<BuildingPlacement> = []
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        starter_b_placements.push(BuildingPlacement { id: b.id, pos: b.pos })
+    }
+    let starter_t_placements: Vec<TrapPlacement> = []
+    for i in 0..traps.len() {
+        let tr = traps[i]
+        starter_t_placements.push(TrapPlacement { id: tr.id, pos: tr.pos })
+    }
+    let layout_slots: Vec<SavedLayoutSlot> = [
+        SavedLayoutSlot {
+            name: "Home",
+            buildings: starter_b_placements,
+            traps: starter_t_placements
+        },
+        SavedLayoutSlot {
+            name: "Fortress",
+            buildings: [],
+            traps: []
+        },
+        SavedLayoutSlot {
+            name: "Progress",
+            buildings: [],
+            traps: []
+        }
+    ]
     let state = VillageState {
         core_level: 1,
         builder_count: 2,
@@ -1413,7 +1595,9 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0),
         army_comp: starter_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots
     }
     state.builder_count = effective_builder_count(state)
     state
@@ -1466,8 +1650,16 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
         || state.saved_recipes.len() > MAX_ARMY_RECIPES.to_u64()
         || state.army_comp.units.len() > 16
         || state.army_comp.totems.len() > 16
+        || state.active_layout_slot >= MAX_LAYOUT_SLOTS
+        || state.layout_slots.len() > MAX_LAYOUT_SLOTS.to_u64()
     {
         return false
+    }
+    for i in 0..state.layout_slots.len() {
+        let slot = state.layout_slots[i]
+        if slot.buildings.len() > 256 || slot.traps.len() > 64 {
+            return false
+        }
     }
     for i in 0..state.buildings.len() {
         let b = state.buildings[i]
@@ -1550,6 +1742,9 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
 
 pub fn validate_village_invariants(state: VillageState) -> bool {
     if !has_valid_upgrade_invariants(state) {
+        return false
+    }
+    if state.active_layout_slot >= MAX_LAYOUT_SLOTS || state.layout_slots.len() > MAX_LAYOUT_SLOTS.to_u64() {
         return false
     }
     let core_count: u32 = 0

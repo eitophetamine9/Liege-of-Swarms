@@ -3,7 +3,10 @@ import type {
   ArmyRecipePayload,
   ArmyTotemSlotPayload,
   ArmyUnitSlotPayload,
+  BuildingPlacementPayload,
   QueuedUpgradeOrderPayload,
+  SavedLayoutSlotPayload,
+  TrapPlacementPayload,
   UnitLevelsPayload,
   VillageStatePayload,
 } from "./wasm.js";
@@ -11,6 +14,8 @@ import type {
 const STORAGE_KEY = "liege_of_swarms_save_v3";
 const CAMPAIGN_STAGE_COUNT = 12;
 const MAX_ARMY_RECIPES = 4;
+const MAX_LAYOUT_SLOTS = 3;
+const DEFAULT_LAYOUT_SLOT_NAMES = ["Home", "Fortress", "Progress"] as const;
 
 const VALID_UNITS = new Set([
   "Heretics",
@@ -216,6 +221,54 @@ function normalizeSavedRecipes(raw: unknown): ArmyRecipePayload[] {
   return result;
 }
 
+function normalizePlacementEntries(raw: unknown): BuildingPlacementPayload[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set<number>();
+  const result: BuildingPlacementPayload[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) {
+      continue;
+    }
+    const entry = item as Record<string, unknown>;
+    const id = typeof entry.id === "number" && Number.isFinite(entry.id) ? Math.floor(entry.id) : 0;
+    const posRaw = entry.pos;
+    if (id <= 0 || seen.has(id) || typeof posRaw !== "object" || posRaw === null) {
+      continue;
+    }
+    const posObj = posRaw as Record<string, unknown>;
+    const x = typeof posObj.x === "number" && Number.isFinite(posObj.x) ? Math.floor(posObj.x) : -1;
+    const y = typeof posObj.y === "number" && Number.isFinite(posObj.y) ? Math.floor(posObj.y) : -1;
+    if (x < 0 || x > 255 || y < 0 || y > 255) {
+      continue;
+    }
+    seen.add(id);
+    result.push({ id, pos: { x, y } });
+  }
+  return result;
+}
+
+function normalizeLayoutSlots(raw: unknown): SavedLayoutSlotPayload[] {
+  const source = Array.isArray(raw) ? raw : [];
+  const slots: SavedLayoutSlotPayload[] = [];
+  for (let idx = 0; idx < MAX_LAYOUT_SLOTS; idx += 1) {
+    const defaultName = DEFAULT_LAYOUT_SLOT_NAMES[idx] ?? `Slot ${idx + 1}`;
+    const item = source[idx];
+    if (typeof item !== "object" || item === null) {
+      slots.push({ name: defaultName, buildings: [], traps: [] });
+      continue;
+    }
+    const obj = item as Record<string, unknown>;
+    const rawName = typeof obj.name === "string" ? obj.name.trim() : "";
+    const name = rawName.length > 0 ? rawName.slice(0, 32) : defaultName;
+    const buildings = normalizePlacementEntries(obj.buildings);
+    const traps: TrapPlacementPayload[] = normalizePlacementEntries(obj.traps);
+    slots.push({ name, buildings, traps });
+  }
+  return slots;
+}
+
 function normalizeVillage(value: unknown): VillageStatePayload | null {
   if (typeof value !== "object" || value === null) {
     return null;
@@ -259,6 +312,11 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
       ? normalizeArmyComp(v.army_comp, false)
       : defaultArmyComp(hasTrainingCenter);
 
+  const activeLayoutSlot =
+    typeof v.active_layout_slot === "number" && Number.isFinite(v.active_layout_slot)
+      ? Math.max(0, Math.min(MAX_LAYOUT_SLOTS - 1, Math.floor(v.active_layout_slot)))
+      : 0;
+
   return {
     core_level: v.core_level,
     builder_count: v.builder_count,
@@ -278,6 +336,8 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
     campaign_stars: campaignStars,
     army_comp: armyComp,
     saved_recipes: normalizeSavedRecipes(v.saved_recipes),
+    active_layout_slot: activeLayoutSlot,
+    layout_slots: normalizeLayoutSlots(v.layout_slots),
   };
 }
 
