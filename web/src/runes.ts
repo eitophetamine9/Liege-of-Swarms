@@ -16,7 +16,7 @@ interface RuneMeta {
 
 const RUNE_DEFS: RuneMeta[] = [
   { id: "valor", roman: "I", name: "Valor", requirement: "50% Damage" },
-  { id: "crystal", roman: "II", name: "Crystal", requirement: "Core Down" },
+  { id: "crystal", roman: "II", name: "Core Shatter", requirement: "Core Down" },
   { id: "ascension", roman: "III", name: "Ascension", requirement: "Full Clear" },
 ];
 

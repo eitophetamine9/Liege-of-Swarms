@@ -35,6 +35,7 @@ pub struct RaidPlan {
     pub attacker_core_level: u8
     pub attacker_army_capacity: u32
     pub attacker_bench: Vec<BenchSlot>
+    pub attacker_army_comp: Option<ArmyComposition>
     pub units: Vec<UnitDeploy>
     pub transcendents: Vec<TranscendentDeploy>
     pub totems: Vec<TotemDeploy>
@@ -512,6 +513,57 @@ pub fn simulate_raid(plan: RaidPlan) -> RaidReplay needs { SimRng } fails { Raid
         let tm = plan.totems[tmi]
         if eff_core < totem_unlock_core(tm.kind) {
             fail .TotemLockedOrExceeded
+        }
+    }
+    if plan.attacker_army_comp is .Some(comp) {
+        for ui in 0..plan.units.len() {
+            let uk = plan.units[ui].kind
+            let deployed: u64 = 0
+            for uj in 0..plan.units.len() {
+                if plan.units[uj].kind == uk {
+                    deployed += 1
+                }
+            }
+            let allowed: u64 = 0
+            for ci in 0..comp.units.len() {
+                if comp.units[ci].unit == uk {
+                    allowed += comp.units[ci].count.to_u64()
+                }
+            }
+            if deployed > allowed {
+                fail .ArmyCompositionExceeded
+            }
+        }
+        for tmi in 0..plan.totems.len() {
+            let tk = plan.totems[tmi].kind
+            let deployed: u64 = 0
+            for tmj in 0..plan.totems.len() {
+                if plan.totems[tmj].kind == tk {
+                    deployed += 1
+                }
+            }
+            let allowed: u64 = 0
+            for ci in 0..comp.totems.len() {
+                if comp.totems[ci].totem == tk {
+                    allowed += comp.totems[ci].count.to_u64()
+                }
+            }
+            if deployed > allowed {
+                fail .ArmyCompositionExceeded
+            }
+        }
+        if plan.transcendents.len() == 1 {
+            let tk = plan.transcendents[0].kind
+            match comp.transcendent {
+                .Some(allowed_tk) => {
+                    if allowed_tk != tk {
+                        fail .ArmyCompositionExceeded
+                    }
+                }
+                .None => {
+                    fail .ArmyCompositionExceeded
+                }
+            }
         }
     }
 

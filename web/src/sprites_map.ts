@@ -75,7 +75,7 @@ const TOTEM_KEYS: Record<string, string> = {
 };
 
 export const DISPLAY_LABELS: Record<string, string> = {
-  Core: "Crystal Core",
+  Core: "Core",
   Wall: "Stone Wall",
   Ballista: "Ballista",
   SharpshooterTower: "Sharpshooter Tower",

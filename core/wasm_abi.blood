@@ -15,18 +15,21 @@ pub struct BuildingRuleSpec {
 pub struct UnitUnlockSpec {
     pub kind: UnitKind
     pub unlock_core: u8
+    pub unlock_building_level: u8
 }
 
 @derive(Copy, Eq, std.Json)
 pub struct TotemUnlockSpec {
     pub kind: TotemKind
     pub unlock_core: u8
+    pub unlock_building_level: u8
 }
 
 @derive(Copy, Eq, std.Json)
 pub struct TranscendentUnlockSpec {
     pub kind: TranscendentKind
     pub unlock_core: u8
+    pub unlock_building_level: u8
 }
 
 @derive(std.Json)
@@ -86,6 +89,9 @@ pub struct VillageLimitsReport {
     pub rune_builders: u8
     pub total_runes: u32
     pub next_rune_builder_at: u32
+    pub training_center_level: u8
+    pub totem_forge_level: u8
+    pub shrine_level: u8
     pub unlocked_units: Vec<UnitKind>
     pub unlocked_totems: Vec<TotemKind>
     pub unlocked_transcendents: Vec<TranscendentKind>
@@ -155,6 +161,47 @@ pub struct ClaimCampaignRequest {
     pub village: VillageState
     pub stage_id: u8
     pub stars: u8
+}
+
+@derive(std.Json)
+pub struct SetArmyCompRequest {
+    pub village: VillageState
+    pub comp: ArmyComposition
+}
+
+@derive(std.Json)
+pub struct SaveRecipeRequest {
+    pub village: VillageState
+    pub slot_index: u8
+    pub name: str
+    pub comp: ArmyComposition
+}
+
+@derive(std.Json)
+pub struct DeleteRecipeRequest {
+    pub village: VillageState
+    pub slot_index: u8
+}
+
+@derive(std.Json)
+pub struct GenerateSkirmishRequest {
+    pub seed: u64
+    pub core_level: u8
+    pub archetype: str
+}
+
+@derive(std.Json)
+pub struct PayScoutRequest {
+    pub village: VillageState
+    pub target_core: u8
+}
+
+@derive(std.Json)
+pub struct ClaimSkirmishRequest {
+    pub village: VillageState
+    pub target_core: u8
+    pub milestones: u8
+    pub destruction_pct: u32
 }
 
 @derive(Copy, std.Json)
@@ -319,27 +366,27 @@ pub fn build_catalog() -> CoreCatalog {
         make_building_rule(.Wall)
     ]
     let unit_unlocks: Vec<UnitUnlockSpec> = [
-        UnitUnlockSpec { kind: .Heretics, unlock_core: unit_unlock_core(.Heretics) },
-        UnitUnlockSpec { kind: .Sharpshooter, unlock_core: unit_unlock_core(.Sharpshooter) },
-        UnitUnlockSpec { kind: .Crusader, unlock_core: unit_unlock_core(.Crusader) },
-        UnitUnlockSpec { kind: .CavalryKnights, unlock_core: unit_unlock_core(.CavalryKnights) },
-        UnitUnlockSpec { kind: .Brutes, unlock_core: unit_unlock_core(.Brutes) },
-        UnitUnlockSpec { kind: .Gryphon, unlock_core: unit_unlock_core(.Gryphon) },
-        UnitUnlockSpec { kind: .Wyrm, unlock_core: unit_unlock_core(.Wyrm) }
+        UnitUnlockSpec { kind: .Heretics, unlock_core: unit_unlock_core(.Heretics), unlock_building_level: unit_unlock_training_level(.Heretics) },
+        UnitUnlockSpec { kind: .Sharpshooter, unlock_core: unit_unlock_core(.Sharpshooter), unlock_building_level: unit_unlock_training_level(.Sharpshooter) },
+        UnitUnlockSpec { kind: .Crusader, unlock_core: unit_unlock_core(.Crusader), unlock_building_level: unit_unlock_training_level(.Crusader) },
+        UnitUnlockSpec { kind: .CavalryKnights, unlock_core: unit_unlock_core(.CavalryKnights), unlock_building_level: unit_unlock_training_level(.CavalryKnights) },
+        UnitUnlockSpec { kind: .Gryphon, unlock_core: unit_unlock_core(.Gryphon), unlock_building_level: unit_unlock_training_level(.Gryphon) },
+        UnitUnlockSpec { kind: .Brutes, unlock_core: unit_unlock_core(.Brutes), unlock_building_level: unit_unlock_training_level(.Brutes) },
+        UnitUnlockSpec { kind: .Wyrm, unlock_core: unit_unlock_core(.Wyrm), unlock_building_level: unit_unlock_training_level(.Wyrm) }
     ]
     let totem_unlocks: Vec<TotemUnlockSpec> = [
-        TotemUnlockSpec { kind: .Power, unlock_core: totem_unlock_core(.Power) },
-        TotemUnlockSpec { kind: .Endurance, unlock_core: totem_unlock_core(.Endurance) },
-        TotemUnlockSpec { kind: .Focus, unlock_core: totem_unlock_core(.Focus) },
-        TotemUnlockSpec { kind: .Mist, unlock_core: totem_unlock_core(.Mist) },
-        TotemUnlockSpec { kind: .Immortality, unlock_core: totem_unlock_core(.Immortality) },
-        TotemUnlockSpec { kind: .Redemption, unlock_core: totem_unlock_core(.Redemption) }
+        TotemUnlockSpec { kind: .Power, unlock_core: totem_unlock_core(.Power), unlock_building_level: totem_unlock_forge_level(.Power) },
+        TotemUnlockSpec { kind: .Endurance, unlock_core: totem_unlock_core(.Endurance), unlock_building_level: totem_unlock_forge_level(.Endurance) },
+        TotemUnlockSpec { kind: .Focus, unlock_core: totem_unlock_core(.Focus), unlock_building_level: totem_unlock_forge_level(.Focus) },
+        TotemUnlockSpec { kind: .Mist, unlock_core: totem_unlock_core(.Mist), unlock_building_level: totem_unlock_forge_level(.Mist) },
+        TotemUnlockSpec { kind: .Immortality, unlock_core: totem_unlock_core(.Immortality), unlock_building_level: totem_unlock_forge_level(.Immortality) },
+        TotemUnlockSpec { kind: .Redemption, unlock_core: totem_unlock_core(.Redemption), unlock_building_level: totem_unlock_forge_level(.Redemption) }
     ]
     let transcendent_unlocks: Vec<TranscendentUnlockSpec> = [
-        TranscendentUnlockSpec { kind: .Krypton, unlock_core: transcendent_unlock_core(.Krypton) },
-        TranscendentUnlockSpec { kind: .Euphenia, unlock_core: transcendent_unlock_core(.Euphenia) },
-        TranscendentUnlockSpec { kind: .Midas, unlock_core: transcendent_unlock_core(.Midas) },
-        TranscendentUnlockSpec { kind: .CountRaatid, unlock_core: transcendent_unlock_core(.CountRaatid) }
+        TranscendentUnlockSpec { kind: .Krypton, unlock_core: transcendent_unlock_core(.Krypton), unlock_building_level: transcendent_unlock_shrine_level(.Krypton) },
+        TranscendentUnlockSpec { kind: .Euphenia, unlock_core: transcendent_unlock_core(.Euphenia), unlock_building_level: transcendent_unlock_shrine_level(.Euphenia) },
+        TranscendentUnlockSpec { kind: .Midas, unlock_core: transcendent_unlock_core(.Midas), unlock_building_level: transcendent_unlock_shrine_level(.Midas) },
+        TranscendentUnlockSpec { kind: .CountRaatid, unlock_core: transcendent_unlock_core(.CountRaatid), unlock_building_level: transcendent_unlock_shrine_level(.CountRaatid) }
     ]
     CoreCatalog {
         version: CORE_VERSION,
@@ -364,19 +411,22 @@ pub fn build_catalog() -> CoreCatalog {
 pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport {
     let lv = clamp_level(village.core_level)
     let tier = core_tier_spec(lv)
+    let tc_lv = max_training_center_level(village)
+    let forge_lv = max_totem_forge_level(village)
+    let shrine_lv = max_shrine_level(village)
     let all_units: Vec<UnitKind> = [
         .Heretics,
         .Sharpshooter,
         .Crusader,
         .CavalryKnights,
-        .Brutes,
         .Gryphon,
+        .Brutes,
         .Wyrm
     ]
     let unlocked_units: Vec<UnitKind> = []
     for i in 0..all_units.len() {
         let u = all_units[i]
-        if lv >= unit_unlock_core(u) {
+        if tc_lv >= unit_unlock_training_level(u) {
             unlocked_units.push(u)
         }
     }
@@ -391,7 +441,7 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
     let unlocked_totems: Vec<TotemKind> = []
     for i in 0..all_totems.len() {
         let tm = all_totems[i]
-        if lv >= totem_unlock_core(tm) {
+        if forge_lv >= totem_unlock_forge_level(tm) {
             unlocked_totems.push(tm)
         }
     }
@@ -404,7 +454,10 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
     let unlocked_transcendents: Vec<TranscendentKind> = []
     for i in 0..all_trans.len() {
         let tr = all_trans[i]
-        if lv >= TRANSCENDENT_UNLOCK_CORE && lv >= transcendent_unlock_core(tr) {
+        if lv >= TRANSCENDENT_UNLOCK_CORE
+            && shrine_lv >= transcendent_unlock_shrine_level(tr)
+            && lv >= transcendent_unlock_core(tr)
+        {
             unlocked_transcendents.push(tr)
         }
     }
@@ -413,7 +466,7 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
     let rune_builders = rune_builder_bonus(total_runes)
     VillageLimitsReport {
         army_capacity: total_army_capacity(village),
-        totem_capacity: tier.max_totem_capacity,
+        totem_capacity: max_totem_capacity_for_village(village),
         max_gold: max_token_storage(village),
         max_elixir: max_essence_storage(village),
         max_builders: effective_builder_count(village),
@@ -422,6 +475,9 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
         rune_builders,
         total_runes,
         next_rune_builder_at: next_rune_builder_milestone(total_runes),
+        training_center_level: tc_lv,
+        totem_forge_level: forge_lv,
+        shrine_level: shrine_lv,
         unlocked_units,
         unlocked_totems,
         unlocked_transcendents
@@ -430,6 +486,7 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
 
 pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
     let chamber_lv = max_awakening_chamber_level(village)
+    let tc_lv = max_training_center_level(village)
     let buffs = compute_bench_buffs(village.core_level, village.bench)
     let max_allowed = if chamber_lv < village.core_level { chamber_lv } else { village.core_level }
     let all_kinds: Vec<UnitKind> = [
@@ -448,7 +505,7 @@ pub fn build_unit_stats_report(village: VillageState) -> UnitStatsReport {
         let spec = unit_def(k, lv)
         let cost = unit_awakening_cost(k, lv)
         let can_awaken = chamber_lv > 0
-            && village.core_level >= unit_unlock_core(k)
+            && tc_lv >= unit_unlock_training_level(k)
             && lv < max_allowed
             && lv < MAX_CORE_LEVEL
             && village.active_research is .None
@@ -834,6 +891,116 @@ pub fn liege_simulate_raid_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
                 .Ok(replay) => write_json_out(std.json.encode(replay), mut out_buf)
                 .Err(_) => -5
             }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_set_army_comp_json")
+pub fn liege_set_army_comp_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<SetArmyCompRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try set_army_comp(mut v, req.comp)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_save_recipe_json")
+pub fn liege_save_recipe_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<SaveRecipeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try save_army_recipe(mut v, req.slot_index, req.name, req.comp)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_delete_recipe_json")
+pub fn liege_delete_recipe_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<DeleteRecipeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try delete_army_recipe(mut v, req.slot_index)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_generate_skirmish_json")
+pub fn liege_generate_skirmish_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<GenerateSkirmishRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            let arch = parse_skirmish_archetype(req.archetype)
+            let stage = generate_skirmish_stage(req.seed, req.core_level, arch)
+            write_json_out(std.json.encode(stage), mut out_buf)
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_pay_scout_json")
+pub fn liege_pay_scout_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<PayScoutRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try pay_scout_fee(mut v, req.target_core)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_claim_skirmish_json")
+pub fn liege_claim_skirmish_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<ClaimSkirmishRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let claimed = claim_skirmish_loot(mut v, req.target_core, req.milestones, req.destruction_pct)
+            let out = SkirmishClaimResult {
+                gold_awarded: claimed.0,
+                elixir_awarded: claimed.1,
+                village: v
+            }
+            write_json_out(std.json.encode(out), mut out_buf)
         }
         .Err(_) => -1
     }

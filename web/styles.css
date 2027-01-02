@@ -921,6 +921,332 @@ body.tutorial-modal-active #modal-backdrop > .clash-panel {
   border-color: rgba(192, 132, 252, 0.45);
 }
 
+#modal-panel.modal-wide,
+.modal-wide {
+  max-width: 58rem;
+}
+
+.skirmish-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 2px solid #594b3b;
+  background: linear-gradient(180deg, #211c18 0%, #14110e 100%);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+.army-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(16, 13, 10, 0.72);
+  border: 1px solid rgba(247, 214, 107, 0.55);
+  color: #fff2c2;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.army-camp-grid {
+  align-items: stretch;
+}
+
+.army-hero-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 2px solid #8a64c2;
+  background: linear-gradient(180deg, #271b42 0%, #171029 55%, #110c1f 100%);
+  box-shadow: inset 0 1px 0 rgba(217, 180, 250, 0.25), 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.army-hero-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid rgba(156, 114, 216, 0.35);
+}
+
+.army-hero-portrait-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  min-height: 184px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(247, 214, 107, 0.38);
+  background: radial-gradient(circle at 50% 35%, rgba(139, 72, 199, 0.35) 0%, rgba(18, 12, 34, 0.92) 75%);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.army-hero-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(20, 15, 10, 0.88);
+  border: 1px solid #b88933;
+  color: #f7d66b;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.army-domain-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(45, 34, 22, 0.9);
+  border: 1px solid #9c7a4c;
+  color: #f6efe4;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.army-domain-badge.is-air {
+  background: rgba(18, 55, 66, 0.9);
+  border-color: #7be6ed;
+  color: #aef4fa;
+}
+
+.army-hero-swap-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(156, 114, 216, 0.45);
+  background: linear-gradient(180deg, rgba(46, 32, 74, 0.88) 0%, rgba(25, 18, 43, 0.95) 100%);
+  cursor: pointer;
+  transition: border-color 0.12s ease, filter 0.12s ease, transform 0.08s ease;
+}
+
+.army-hero-swap-btn:hover:not(:disabled) {
+  border-color: #f7d66b;
+  filter: brightness(1.1);
+}
+
+.army-hero-swap-btn.is-selected {
+  border-color: #7be6ed;
+  background: linear-gradient(180deg, rgba(35, 68, 84, 0.95) 0%, rgba(19, 34, 48, 0.98) 100%);
+  box-shadow: 0 0 0 1px rgba(123, 230, 237, 0.35);
+}
+
+.army-hero-swap-btn.is-locked {
+  opacity: 0.52;
+  filter: grayscale(0.6);
+  cursor: not-allowed;
+}
+
+.army-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 2px solid #63523d;
+  background: linear-gradient(180deg, rgba(44, 37, 30, 0.95) 0%, rgba(23, 19, 15, 0.97) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 163, 0.14), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.army-unit-chip {
+  position: relative;
+  min-width: 76px;
+  min-height: 78px;
+  padding: 16px 6px 6px;
+  border-radius: 10px;
+  border: 2px solid #786349;
+  background: linear-gradient(180deg, #3a3026 0%, #201a14 100%);
+  box-shadow: 0 3px 0 #130f0b, inset 0 1px 0 rgba(255, 235, 180, 0.15);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.12s ease, filter 0.12s ease;
+}
+
+.army-unit-chip:hover {
+  border-color: #f7d66b;
+  filter: brightness(1.08);
+}
+
+.army-unit-chip:active {
+  transform: translateY(2px);
+}
+
+.army-unit-chip.is-totem {
+  border-color: #7c589e;
+  background: linear-gradient(180deg, #332445 0%, #1d1429 100%);
+}
+
+.army-unit-chip.is-totem:hover {
+  border-color: #d9b4fa;
+}
+
+.army-stack-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(16, 13, 10, 0.94);
+  border: 1px solid #d99f2b;
+  color: #fff2c2;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.army-lv-badge {
+  position: absolute;
+  bottom: 20px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(18, 45, 52, 0.92);
+  border: 1px solid #56c2cf;
+  color: #aef4fa;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.army-roster-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #544637;
+  background: linear-gradient(180deg, rgba(31, 26, 21, 0.96) 0%, rgba(18, 15, 12, 0.98) 100%);
+}
+
+.army-roster-card.is-locked {
+  opacity: 0.62;
+  border-color: #3d342b;
+}
+
+.army-roster-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+
+.army-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid #8a6c3a;
+  background: rgba(20, 16, 12, 0.94);
+  color: #f7d66b;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.army-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.army-status-badge.is-empty {
+  background: rgba(127, 29, 29, 0.9);
+  border: 1px solid #f87171;
+  color: #fee2e2;
+}
+
+.army-status-badge.is-partial {
+  background: rgba(120, 63, 12, 0.9);
+  border: 1px solid #fbbf24;
+  color: #fef3c7;
+}
+
+.army-status-badge.is-full {
+  background: rgba(22, 78, 36, 0.9);
+  border: 1px solid #86efac;
+  color: #dcfce7;
+}
+
+.army-info-callout {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid #9e6b14;
+  background: linear-gradient(180deg, rgba(59, 41, 14, 0.86) 0%, rgba(33, 23, 9, 0.94) 100%);
+}
+
+.army-bench-buff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1.5px solid #56c2cf;
+  background: rgba(16, 46, 54, 0.92);
+  color: #9af3fa;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.army-bench-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #56c2cf;
+  background: linear-gradient(180deg, rgba(24, 52, 61, 0.92) 0%, rgba(14, 30, 36, 0.96) 100%);
+  cursor: pointer;
+  transition: filter 0.12s ease, border-color 0.12s ease;
+}
+
+.army-bench-chip:hover {
+  border-color: #f7d66b;
+  filter: brightness(1.1);
+}
+
+.army-recipe-mini {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 48px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid #63523d;
+  background: #1b1612;
+}
+
+.army-recipe-mini.is-hero {
+  border-color: #b88933;
+  background: #231838;
+}
+
+.army-recipe-mini.is-totem {
+  border-color: #8a64c2;
+  background: #241933;
+}
+
 .modal-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;

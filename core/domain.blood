@@ -1,10 +1,11 @@
 namespace liege_core
 
-pub const CORE_VERSION: u32 = 9
+pub const CORE_VERSION: u32 = 10
 pub const GRID_WIDTH: u32 = 40
 pub const GRID_HEIGHT: u32 = 40
 pub const MAX_CORE_LEVEL: u8 = 7
 pub const MAX_EFFECTIVE_BUILDERS: u8 = 7
+pub const MAX_ARMY_RECIPES: u8 = 4
 pub const RUNE_BUILDER_MILESTONE_1: u32 = 18
 pub const RUNE_BUILDER_MILESTONE_2: u32 = 30
 pub const MAX_UPGRADE_SECS: u64 = 172_800
@@ -228,6 +229,50 @@ pub struct UpgradeCost {
     pub duration_secs: u64
 }
 
+@derive(Copy, Eq, std.Json)
+pub struct ArmyUnitSlot {
+    pub unit: UnitKind
+    pub count: u16
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct ArmyTotemSlot {
+    pub totem: TotemKind
+    pub count: u8
+}
+
+@derive(Eq, std.Json)
+pub struct ArmyComposition {
+    pub units: Vec<ArmyUnitSlot>
+    pub totems: Vec<ArmyTotemSlot>
+    pub transcendent: Option<TranscendentKind>
+}
+
+@derive(Eq, std.Json)
+pub struct ArmyRecipe {
+    pub name: str
+    pub comp: ArmyComposition
+}
+
+pub fn empty_army_comp() -> ArmyComposition {
+    ArmyComposition {
+        units: [],
+        totems: [],
+        transcendent: .None
+    }
+}
+
+pub fn starter_army_comp() -> ArmyComposition {
+    ArmyComposition {
+        units: [
+            ArmyUnitSlot { unit: .Heretics, count: 18 },
+            ArmyUnitSlot { unit: .Sharpshooter, count: 12 }
+        ],
+        totems: [],
+        transcendent: .None
+    }
+}
+
 pub fn clamp_level(level: u8) -> u8 {
     if level < 1 {
         1
@@ -260,19 +305,23 @@ priv fn scaled_upgrade_secs(level: u8, weight_pct: u64) -> u64 {
     cap_upgrade_secs((base * weight_pct) / 100)
 }
 
-pub fn unit_unlock_core(kind: UnitKind) -> u8 {
+pub fn unit_unlock_training_level(kind: UnitKind) -> u8 {
     match kind {
         .Heretics => 1
         .Sharpshooter => 1
         .Crusader => 2
         .CavalryKnights => 3
-        .Brutes => 4
-        .Gryphon => 5
+        .Gryphon => 4
+        .Brutes => 5
         .Wyrm => 6
     }
 }
 
-pub fn totem_unlock_core(kind: TotemKind) -> u8 {
+pub fn unit_unlock_core(kind: UnitKind) -> u8 {
+    unit_unlock_training_level(kind)
+}
+
+pub fn totem_unlock_forge_level(kind: TotemKind) -> u8 {
     match kind {
         .Power => 1
         .Endurance => 2
@@ -280,6 +329,26 @@ pub fn totem_unlock_core(kind: TotemKind) -> u8 {
         .Mist => 4
         .Immortality => 5
         .Redemption => 6
+    }
+}
+
+pub fn totem_unlock_core(kind: TotemKind) -> u8 {
+    match kind {
+        .Power => 3
+        .Endurance => 3
+        .Focus => 3
+        .Mist => 4
+        .Immortality => 5
+        .Redemption => 6
+    }
+}
+
+pub fn transcendent_unlock_shrine_level(kind: TranscendentKind) -> u8 {
+    match kind {
+        .Krypton => 1
+        .Euphenia => 2
+        .Midas => 3
+        .CountRaatid => 4
     }
 }
 

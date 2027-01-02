@@ -29,9 +29,10 @@ test "raid_replay_is_deterministic_for_same_seed" {
     let plan = RaidPlan {
         seed: 777123,
         village: v,
-        attacker_core_level: 4,
-        attacker_army_capacity: 105,
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 15 } },
             UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 16 } },
@@ -62,6 +63,7 @@ test "raid_rejects_multiple_transcendents" {
         attacker_core_level: 5,
         attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [],
         transcendents: [
             TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 10, y: 10 } },
@@ -91,7 +93,9 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
 
     let midas_plan = RaidPlan {
@@ -100,6 +104,7 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         attacker_core_level: 6,
         attacker_army_capacity: 165,
         attacker_bench: [BenchSlot { unit: .Brutes, level: 3, count: 6 }],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Sharpshooter, level: 1, pos: GridPos { x: 14, y: 19 } }],
         transcendents: [TranscendentDeploy { tick: 0, kind: .Midas, level: 3, pos: GridPos { x: 15, y: 19 } }],
         totems: [
@@ -151,7 +156,9 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let raatid_plan = RaidPlan {
         seed: 55,
@@ -159,6 +166,7 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         attacker_core_level: 7,
         attacker_army_capacity: 200,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Wyrm, level: 1, pos: GridPos { x: 15, y: 19 } }
         ],
@@ -201,7 +209,9 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let m1 = toggle_wrathful_orb_mode(mut v, 5)?
     assert m1 is .MultiTarget
@@ -225,14 +235,17 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let close_plan = RaidPlan {
         seed: 7,
         village: deadzone_v,
-        attacker_core_level: 4,
-        attacker_army_capacity: 105,
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Brutes, level: 1, pos: GridPos { x: 18, y: 17 } }],
         transcendents: [],
         totems: [],
@@ -263,7 +276,9 @@ test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let thorns_plan = RaidPlan {
         seed: 21,
@@ -271,6 +286,7 @@ test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
         attacker_core_level: 5,
         attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Brutes, level: 5, pos: GridPos { x: 5, y: 5 } }],
         transcendents: [TranscendentDeploy { tick: 2, kind: .Euphenia, level: 2, pos: GridPos { x: 6, y: 5 } }],
         totems: [],
@@ -305,7 +321,9 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     assert !has_valid_upgrade_invariants(bad_v)
 
@@ -327,7 +345,9 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let plan = RaidPlan {
         seed: 88,
@@ -335,6 +355,7 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         attacker_core_level: 6,
         attacker_army_capacity: 165,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 15, y: 19 } }],
         transcendents: [TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 15, y: 18 } }],
         totems: [TotemDeploy { tick: 4, kind: .Redemption, level: 3, pos: GridPos { x: 15, y: 19 } }],
@@ -382,15 +403,18 @@ test "crusader_and_brutes_prioritize_defenses_over_closer_buildings" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
 
     let brute_plan = RaidPlan {
         seed: 31,
         village: arena.clone(),
-        attacker_core_level: 4,
-        attacker_army_capacity: 105,
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Brutes, level: 3, pos: GridPos { x: 12, y: 19 } },
             UnitDeploy { tick: 0, kind: .Crusader, level: 3, pos: GridPos { x: 12, y: 20 } }
@@ -444,6 +468,7 @@ test "raid_enforces_unlocks_army_capacity_and_totem_limits" {
         attacker_core_level: 3,
         attacker_army_capacity: 75,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [],
         transcendents: [TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 10, y: 10 } }],
         totems: [],
@@ -458,6 +483,7 @@ test "raid_enforces_unlocks_army_capacity_and_totem_limits" {
         attacker_core_level: 3,
         attacker_army_capacity: 75,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Brutes, level: 1, pos: GridPos { x: 10, y: 10 } }],
         transcendents: [],
         totems: [],
@@ -472,6 +498,7 @@ test "raid_enforces_unlocks_army_capacity_and_totem_limits" {
         attacker_core_level: 1,
         attacker_army_capacity: 2,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } },
             UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 11 } },
@@ -490,6 +517,7 @@ test "raid_enforces_unlocks_army_capacity_and_totem_limits" {
         attacker_core_level: 1,
         attacker_army_capacity: 30,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } }],
         transcendents: [],
         totems: [
@@ -507,6 +535,7 @@ test "raid_enforces_unlocks_army_capacity_and_totem_limits" {
         attacker_core_level: 2,
         attacker_army_capacity: 50,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } }],
         transcendents: [],
         totems: [TotemDeploy { tick: 0, kind: .Mist, level: 1, pos: GridPos { x: 10, y: 10 } }],
@@ -532,7 +561,9 @@ test "under_construction_defense_does_not_fire_and_has_150_hp" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(7, 0)
+        campaign_stars: Vec.filled<u8>(7, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     provide { FixedClock(100) } {
         start_build_building(mut v, 0, PlacedBuilding {
@@ -550,6 +581,7 @@ test "under_construction_defense_does_not_fire_and_has_150_hp" {
         attacker_core_level: 1,
         attacker_army_capacity: 30,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 9, y: 10 } }],
         transcendents: [],
         totems: [],
@@ -591,7 +623,9 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(12, 0)
+        campaign_stars: Vec.filled<u8>(12, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let brazier_plan = RaidPlan {
         seed: 301,
@@ -599,6 +633,7 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         attacker_core_level: 3,
         attacker_army_capacity: 75,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Crusader, level: 1, pos: GridPos { x: 16, y: 18 } },
             UnitDeploy { tick: 0, kind: .Crusader, level: 1, pos: GridPos { x: 16, y: 19 } }
@@ -638,7 +673,9 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(12, 0)
+        campaign_stars: Vec.filled<u8>(12, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let frost_brute_plan = RaidPlan {
         seed: 302,
@@ -646,6 +683,7 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         attacker_core_level: 5,
         attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Brutes, level: 2, pos: GridPos { x: 14, y: 18 } },
             UnitDeploy { tick: 0, kind: .Crusader, level: 2, pos: GridPos { x: 14, y: 19 } }
@@ -688,7 +726,9 @@ test "storage_buildings_are_destructible_non_defense_targets" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(12, 0)
+        campaign_stars: Vec.filled<u8>(12, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let plan = RaidPlan {
         seed: 303,
@@ -696,6 +736,7 @@ test "storage_buildings_are_destructible_non_defense_targets" {
         attacker_core_level: 4,
         attacker_army_capacity: 105,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .CavalryKnights, level: 4, pos: GridPos { x: 9, y: 10 } },
             UnitDeploy { tick: 0, kind: .CavalryKnights, level: 4, pos: GridPos { x: 9, y: 11 } }
@@ -737,7 +778,9 @@ test "builders_workshop_is_non_defense_target_with_offense_hp" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(12, 0)
+        campaign_stars: Vec.filled<u8>(12, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let plan = RaidPlan {
         seed: 304,
@@ -745,6 +788,7 @@ test "builders_workshop_is_non_defense_target_with_offense_hp" {
         attacker_core_level: 3,
         attacker_army_capacity: 75,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Crusader, level: 3, pos: GridPos { x: 9, y: 10 } }
         ],
@@ -764,4 +808,112 @@ test "builders_workshop_is_non_defense_target_with_offense_hp" {
         }
     }
     assert ballista_hit_before_workshop
+}
+
+test "raid_enforces_attacker_army_comp_when_present" {
+    let v = new_starter_village(1000)
+    let trained = ArmyComposition {
+        units: [
+            ArmyUnitSlot { unit: .Heretics, count: 2 },
+            ArmyUnitSlot { unit: .Sharpshooter, count: 1 }
+        ],
+        totems: [
+            ArmyTotemSlot { totem: .Power, count: 1 }
+        ],
+        transcendent: .Some(.Krypton)
+    }
+
+    let ok_plan = RaidPlan {
+        seed: 501,
+        village: v.clone(),
+        attacker_core_level: 4,
+        attacker_army_capacity: 105,
+        attacker_bench: [],
+        attacker_army_comp: .Some(trained.clone()),
+        units: [
+            UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } },
+            UnitDeploy { tick: 1, kind: .Heretics, level: 1, pos: GridPos { x: 11, y: 10 } },
+            UnitDeploy { tick: 2, kind: .Sharpshooter, level: 1, pos: GridPos { x: 12, y: 10 } }
+        ],
+        transcendents: [
+            TranscendentDeploy { tick: 0, kind: .Krypton, level: 1, pos: GridPos { x: 10, y: 12 } }
+        ],
+        totems: [
+            TotemDeploy { tick: 0, kind: .Power, level: 1, pos: GridPos { x: 11, y: 11 } }
+        ],
+        max_ticks: 20
+    }
+    let ok_res = provide { SeededRng(501) } { try simulate_raid(ok_plan) }
+    assert ok_res is .Ok(_)
+
+    let excess_unit = RaidPlan {
+        seed: 502,
+        village: v.clone(),
+        attacker_core_level: 4,
+        attacker_army_capacity: 105,
+        attacker_bench: [],
+        attacker_army_comp: .Some(trained.clone()),
+        units: [
+            UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } },
+            UnitDeploy { tick: 1, kind: .Heretics, level: 1, pos: GridPos { x: 11, y: 10 } },
+            UnitDeploy { tick: 2, kind: .Heretics, level: 1, pos: GridPos { x: 12, y: 10 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 20
+    }
+    assert (provide { SeededRng(502) } { try simulate_raid(excess_unit) }) is .Err(.ArmyCompositionExceeded)
+
+    let untrained_unit = RaidPlan {
+        seed: 503,
+        village: v.clone(),
+        attacker_core_level: 4,
+        attacker_army_capacity: 105,
+        attacker_bench: [],
+        attacker_army_comp: .Some(trained.clone()),
+        units: [
+            UnitDeploy { tick: 0, kind: .Crusader, level: 1, pos: GridPos { x: 10, y: 10 } }
+        ],
+        transcendents: [],
+        totems: [],
+        max_ticks: 20
+    }
+    assert (provide { SeededRng(503) } { try simulate_raid(untrained_unit) }) is .Err(.ArmyCompositionExceeded)
+
+    let excess_totem = RaidPlan {
+        seed: 504,
+        village: v.clone(),
+        attacker_core_level: 4,
+        attacker_army_capacity: 105,
+        attacker_bench: [],
+        attacker_army_comp: .Some(trained.clone()),
+        units: [
+            UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } }
+        ],
+        transcendents: [],
+        totems: [
+            TotemDeploy { tick: 0, kind: .Power, level: 1, pos: GridPos { x: 10, y: 10 } },
+            TotemDeploy { tick: 2, kind: .Power, level: 1, pos: GridPos { x: 11, y: 10 } }
+        ],
+        max_ticks: 20
+    }
+    assert (provide { SeededRng(504) } { try simulate_raid(excess_totem) }) is .Err(.ArmyCompositionExceeded)
+
+    let wrong_trans = RaidPlan {
+        seed: 505,
+        village: v.clone(),
+        attacker_core_level: 5,
+        attacker_army_capacity: 135,
+        attacker_bench: [],
+        attacker_army_comp: .Some(trained),
+        units: [
+            UnitDeploy { tick: 0, kind: .Heretics, level: 1, pos: GridPos { x: 10, y: 10 } }
+        ],
+        transcendents: [
+            TranscendentDeploy { tick: 0, kind: .Euphenia, level: 1, pos: GridPos { x: 10, y: 12 } }
+        ],
+        totems: [],
+        max_ticks: 20
+    }
+    assert (provide { SeededRng(505) } { try simulate_raid(wrong_trans) }) is .Err(.ArmyCompositionExceeded)
 }

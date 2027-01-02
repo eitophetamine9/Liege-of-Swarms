@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { theme: { extend: { fontFamily: { sans: ["Alegreya", "Georgia", "serif"], serif: ["Alegreya", "Georgia", "serif"] } } } };</script>
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
 </head>
 <body>
   <canvas id="game-canvas" width="1280" height="720" aria-label="2.5D isometric base and raid battlefield canvas" class="pixelated fixed inset-0 w-screen h-screen block cursor-grab touch-none z-0"></canvas>
@@ -102,6 +102,9 @@
           <button id="btn-open-attack" type="button" class="clash-btn clash-btn-crimson px-5 py-3 text-sm sm:text-base font-crest">
             ATTACK
           </button>
+          <button id="btn-open-army" type="button" aria-label="Open My Army and Saved Recipes" class="clash-btn clash-btn-arcane px-4 py-3 text-sm font-crest">
+            ARMY
+          </button>
           <button id="btn-open-shop" type="button" class="clash-btn clash-btn-emerald px-4 py-3 text-sm font-crest">
             SHOP
           </button>
@@ -183,6 +186,8 @@
         <div class="flex flex-wrap items-center gap-2">
           <button id="btn-end-battle" type="button" class="clash-btn clash-btn-crimson px-3.5 font-num text-xs">END BATTLE</button>
           <button id="btn-clear-raid" type="button" class="clash-btn clash-btn-stone px-3 font-num text-xs">RESET</button>
+          <button id="btn-next-skirmish" type="button" aria-label="Scout next procedural skirmish" class="hidden clash-btn clash-btn-gold px-3 font-num text-xs">NEXT MATCH</button>
+          <button id="btn-copy-skirmish-seed" type="button" aria-label="Copy skirmish seed" class="hidden clash-btn clash-btn-stone px-3 font-num text-xs">COPY SEED</button>
           <div class="clash-pill px-2.5 py-1 flex items-center gap-1.5">
             <label for="raid-seed" class="font-num text-[11px] font-bold text-[#bfb4a3]">SEED</label>
             <input id="raid-seed" type="number" value="424242" min="0" class="font-num w-20 min-h-[34px] bg-[#14110e] border border-[#594b3b] rounded px-1.5 py-0.5 text-xs text-[#f6efe4]" />
@@ -313,7 +318,7 @@
   </div>
 
   <div id="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-black/72 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 z-40">
-    <div class="clash-panel w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden">
+    <div id="modal-panel" class="clash-panel w-full max-w-2xl max-h-[86vh] flex flex-col overflow-hidden">
       <div class="px-5 py-3.5 border-b-2 border-[#433a30] flex items-center justify-between gap-3 bg-[#1b1713]">
         <div class="flex items-center gap-3 min-w-0">
           <img id="modal-icon" src="./assets/sprites/building_core.png" alt="" class="hidden pixelated w-9 h-9 object-contain shrink-0" />
@@ -348,6 +353,6 @@
 
   <div id="tutorial-layer" class="undertale-layer hidden"></div>
 
-  <script type="module" src="./dist/main.js?v=13"></script>
+  <script type="module" src="./dist/main.js?v=14"></script>
 </body>
 </html>

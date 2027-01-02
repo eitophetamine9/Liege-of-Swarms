@@ -91,6 +91,8 @@ pub struct VillageState {
     pub unit_levels: UnitLevels
     pub active_research: Option<ResearchOrder>
     pub campaign_stars: Vec<u8>
+    pub army_comp: ArmyComposition
+    pub saved_recipes: Vec<ArmyRecipe>
 }
 
 @derive(Copy, Eq, std.Json)
@@ -128,6 +130,14 @@ pub enum VillageError {
     BuildingAlreadyQueued
     InstantUpgradeNotQueueable
     QueuedUpgradeNotFound
+    UnitLocked
+    TotemLocked
+    TranscendentLocked
+    InvalidArmySlot
+    ArmyCapacityExceeded
+    TotemCapacityExceeded
+    InvalidRecipeSlot
+    RecipeNotFound
 }
 
 @derive(Copy, Eq, Show)
@@ -137,6 +147,7 @@ pub enum RaidError {
     UnitLocked
     ArmyCapacityExceeded
     TotemLockedOrExceeded
+    ArmyCompositionExceeded
 }
 
 pub fn default_unit_levels() -> UnitLevels {
@@ -302,6 +313,189 @@ pub fn max_awakening_chamber_level(state: VillageState) -> u8 {
         }
     }
     best
+}
+
+pub fn max_training_center_level(state: VillageState) -> u8 {
+    let best: u8 = 0
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .TrainingCenter } && b.level >= 1 {
+            if b.level > best {
+                best = b.level
+            }
+        }
+    }
+    best
+}
+
+pub fn max_totem_forge_level(state: VillageState) -> u8 {
+    let best: u8 = 0
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .TotemForge } && b.level >= 1 {
+            if b.level > best {
+                best = b.level
+            }
+        }
+    }
+    best
+}
+
+pub fn max_shrine_level(state: VillageState) -> u8 {
+    let best: u8 = 0
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .TranscendentShrine } && b.level >= 1 {
+            if b.level > best {
+                best = b.level
+            }
+        }
+    }
+    best
+}
+
+pub fn max_totem_capacity_for_village(state: VillageState) -> u8 {
+    if max_totem_forge_level(state) == 0 {
+        0
+    } else {
+        core_tier_spec(state.core_level).max_totem_capacity
+    }
+}
+
+priv fn validate_and_normalize_army_comp(state: VillageState, comp: ArmyComposition) -> ArmyComposition fails { VillageError } {
+    let tc_lv = max_training_center_level(state)
+    let forge_lv = max_totem_forge_level(state)
+    let shrine_lv = max_shrine_level(state)
+    let max_housing = total_army_capacity(state).to_u64()
+    let max_totems = max_totem_capacity_for_village(state).to_u64()
+
+    let merged_units: Vec<ArmyUnitSlot> = []
+    for i in 0..comp.units.len() {
+        let slot = comp.units[i]
+        if slot.count == 0 {
+            fail .InvalidArmySlot
+        }
+        if tc_lv < unit_unlock_training_level(slot.unit) {
+            fail .UnitLocked
+        }
+        let found: Option<u64> = .None
+        for mi in 0..merged_units.len() {
+            if merged_units[mi].unit == slot.unit {
+                found = .Some(mi)
+                break
+            }
+        }
+        if found is .Some(mi) {
+            let sum = merged_units[mi].count.to_u64() + slot.count.to_u64()
+            if sum > 65_535 {
+                fail .ArmyCapacityExceeded
+            }
+            merged_units[mi] = ArmyUnitSlot { unit: slot.unit, count: sum.to_u16() }
+        } else {
+            merged_units.push(slot)
+        }
+    }
+
+    let used_housing: u64 = 0
+    for i in 0..merged_units.len() {
+        let u = merged_units[i]
+        let space = unit_def(u.unit, 1).housing_space.to_u64()
+        used_housing = saturating_add_u64(used_housing, saturating_mul_u64(space, u.count.to_u64()))
+        if used_housing > max_housing {
+            fail .ArmyCapacityExceeded
+        }
+    }
+
+    let merged_totems: Vec<ArmyTotemSlot> = []
+    for i in 0..comp.totems.len() {
+        let slot = comp.totems[i]
+        if slot.count == 0 {
+            fail .InvalidArmySlot
+        }
+        if forge_lv < totem_unlock_forge_level(slot.totem) {
+            fail .TotemLocked
+        }
+        let found: Option<u64> = .None
+        for mi in 0..merged_totems.len() {
+            if merged_totems[mi].totem == slot.totem {
+                found = .Some(mi)
+                break
+            }
+        }
+        if found is .Some(mi) {
+            let sum = merged_totems[mi].count.to_u64() + slot.count.to_u64()
+            if sum > 255 {
+                fail .TotemCapacityExceeded
+            }
+            merged_totems[mi] = ArmyTotemSlot { totem: slot.totem, count: sum.to_u8() }
+        } else {
+            merged_totems.push(slot)
+        }
+    }
+
+    let used_totems: u64 = 0
+    for i in 0..merged_totems.len() {
+        used_totems += merged_totems[i].count.to_u64()
+        if used_totems > max_totems {
+            fail .TotemCapacityExceeded
+        }
+    }
+
+    if comp.transcendent is .Some(tk) {
+        if state.core_level < TRANSCENDENT_UNLOCK_CORE
+            || shrine_lv < transcendent_unlock_shrine_level(tk)
+            || state.core_level < transcendent_unlock_core(tk)
+        {
+            fail .TranscendentLocked
+        }
+    }
+
+    ArmyComposition {
+        units: merged_units,
+        totems: merged_totems,
+        transcendent: comp.transcendent
+    }
+}
+
+pub fn set_army_comp(mut state: VillageState, comp: ArmyComposition) fails { VillageError } {
+    let clean = validate_and_normalize_army_comp(state, comp)?
+    state.army_comp = clean
+}
+
+pub fn save_army_recipe(mut state: VillageState, slot_index: u8, name: str, comp: ArmyComposition) fails { VillageError } {
+    if slot_index >= MAX_ARMY_RECIPES {
+        fail .InvalidRecipeSlot
+    }
+    let clean = validate_and_normalize_army_comp(state, comp)?
+    let trimmed = name.trim()
+    let final_name = if trimmed.is_empty() {
+        "Recipe ${slot_index.to_u64() + 1}"
+    } else {
+        trimmed
+    }
+    let recipe = ArmyRecipe { name: final_name, comp: clean }
+    if slot_index.to_u64() < state.saved_recipes.len() {
+        state.saved_recipes[slot_index.to_u64()] = recipe
+    } else {
+        state.saved_recipes.push(recipe)
+    }
+}
+
+pub fn delete_army_recipe(mut state: VillageState, slot_index: u8) fails { VillageError } {
+    if slot_index >= MAX_ARMY_RECIPES {
+        fail .InvalidRecipeSlot
+    }
+    let idx = slot_index.to_u64()
+    if idx >= state.saved_recipes.len() {
+        fail .RecipeNotFound
+    }
+    let next_recipes: Vec<ArmyRecipe> = []
+    for i in 0..state.saved_recipes.len() {
+        if i != idx {
+            next_recipes.push(state.saved_recipes[i].clone())
+        }
+    }
+    state.saved_recipes = next_recipes
 }
 
 pub fn total_campaign_runes(state: VillageState) -> u32 {
@@ -977,7 +1171,7 @@ pub fn start_unit_awakening(mut state: VillageState, unit: UnitKind) needs { Sim
     if chamber_lv == 0 {
         fail .AwakeningChamberRequired
     }
-    if state.core_level < unit_unlock_core(unit) {
+    if max_training_center_level(state) < unit_unlock_training_level(unit) {
         fail .AwakeningChamberLevelRequired
     }
     let cur_lv = get_unit_level(state.unit_levels, unit)
@@ -1217,7 +1411,9 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0)
+        campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0),
+        army_comp: starter_army_comp(),
+        saved_recipes: []
     }
     state.builder_count = effective_builder_count(state)
     state
@@ -1263,7 +1459,14 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     if state.builder_count == 0 || state.builder_count > eff_builders || eff_builders > MAX_EFFECTIVE_BUILDERS {
         return false
     }
-    if state.buildings.len() > 256 || state.traps.len() > 64 || state.bench.len() > 16 || state.campaign_stars.len() > 16 {
+    if state.buildings.len() > 256
+        || state.traps.len() > 64
+        || state.bench.len() > 16
+        || state.campaign_stars.len() > 16
+        || state.saved_recipes.len() > MAX_ARMY_RECIPES.to_u64()
+        || state.army_comp.units.len() > 16
+        || state.army_comp.totems.len() > 16
+    {
         return false
     }
     for i in 0..state.buildings.len() {
@@ -1338,6 +1541,59 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
         }
         for j in (i + 1)..state.queued_upgrades.len() {
             if state.queued_upgrades[j].building_id == q.building_id {
+                return false
+            }
+        }
+    }
+    true
+}
+
+pub fn validate_village_invariants(state: VillageState) -> bool {
+    if !has_valid_upgrade_invariants(state) {
+        return false
+    }
+    let core_count: u32 = 0
+    for i in 0..state.buildings.len() {
+        let a = state.buildings[i]
+        if !is_within_grid(a.pos, a.footprint) {
+            return false
+        }
+        if a.kind is .Core {
+            core_count += 1
+            if a.level != state.core_level {
+                return false
+            }
+        }
+        for j in (i + 1)..state.buildings.len() {
+            let b = state.buildings[j]
+            if a.id == b.id {
+                return false
+            }
+            if rect_overlaps(a.pos, a.footprint, b.pos, b.footprint) {
+                return false
+            }
+        }
+        for ti in 0..state.traps.len() {
+            let tr = state.traps[ti]
+            if rect_overlaps(a.pos, a.footprint, tr.pos, Footprint { w: 1, h: 1 }) {
+                return false
+            }
+        }
+    }
+    if core_count != 1 {
+        return false
+    }
+    for i in 0..state.traps.len() {
+        let a = state.traps[i]
+        if !is_within_grid(a.pos, Footprint { w: 1, h: 1 }) {
+            return false
+        }
+        for j in (i + 1)..state.traps.len() {
+            let b = state.traps[j]
+            if a.id == b.id {
+                return false
+            }
+            if a.pos.x == b.pos.x && a.pos.y == b.pos.y {
                 return false
             }
         }
