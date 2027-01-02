@@ -18,37 +18,39 @@ Liege-of-Swarms/
 │   ├── effects.blood                 # Swappable SimClock / MockClockControl & SeededRng effects
 │   ├── domain.blood                  # 40x40 grid, Core 1-7 tiers, 9 Defenses, 2 Storages, 6 Offense (incl. BuildersWorkshop), 4 Traps, 7 Units, 6 Totems, 4 Transcendents
 │   ├── bench.blood                   # Capped Bench passive buff calculator (basis-point safe scaling)
-│   ├── state.blood                   # Placement/collision, layout commit, storage caps, builder capacity, upgrade queue, chained offline progression
+│   ├── state.blood                   # Placement/collision, layout commit, storage caps, builder capacity, upgrade queue, army comp/recipes, offline chaining
 │   ├── pathfinding.blood             # Deterministic 40x40 A* pathfinding (Ground, WallBreaker, Airborne)
-│   ├── combat.blood                  # Tick-based deterministic raid engine, hoisted nav grids, waypoint caching, replays
+│   ├── combat.blood                  # Tick-based deterministic raid engine, trained army enforcement, hoisted nav grids, waypoint caching, replays
 │   ├── campaign.blood                # 12 singleplayer campaign bases and storage-capped reward claiming
-│   ├── wasm_abi.blood                # @export numeric & JSON WASM boundary (ABI v9)
-│   ├── core_tests.blood              # Unit & std.Tape property tests (village, storage, builders, queue chaining, bench, timers, layout)
-│   ├── combat_tests.blood            # Deterministic combat, AI targeting, mythical bonus, and replay tests
-│   └── verify_tests.blood            # @tag("verify") exhaustive invariant & balance checks
+│   ├── procedural.blood              # Deterministic SeededRng procedural Skirmish fortress generator (6 archetypes + scout/loot)
+│   ├── wasm_abi.blood                # @export numeric & JSON WASM boundary (ABI v10)
+│   ├── core_tests.blood              # Unit & std.Tape property tests (village, storage, builders, queue chaining, army comp/recipes, skirmish)
+│   ├── combat_tests.blood            # Deterministic combat, AI targeting, mythical bonus, trained comp enforcement, and replay tests
+│   └── verify_tests.blood            # @tag("verify") exhaustive invariant & balance checks (incl. 98-seed procedural skirmish audit)
 ├── scripts/                          # Automated build and pixel-art asset generators
 │   ├── build.ps1                     # End-to-end pipeline: sprites -> Blood check/lint/test/verify -> WASM -> tsc
 │   ├── generate_sprites.py           # Pure-stdlib PNG generator for all 183 2.5D sprites & web/assets/manifest.json (v7)
-│   └── generate_icon.py              # Pure-stdlib PNG/ICO generator for pixel-art Crystal Core crest & favicons
+│   └── generate_icon.py              # Pure-stdlib PNG/ICO generator for pixel-art Core crest & favicons
 └── web/                              # Browser client (TypeScript + HTML5 Canvas + Tailwind CSS)
     ├── index.html                    # Full-bleed canvas, Village/Layout/Raid HUDs, Builders & Audio Mixer popovers, modals, tutorial mount
-    ├── styles.css                    # Clash-inspired dark stone/brass theme, Runic Tablet, Undertale box, custom sliders
+    ├── styles.css                    # Clash-inspired dark stone/brass theme, My Army camp UI, Runic Tablet, Undertale box, custom sliders
     ├── package.json                  # TypeScript toolchain and build scripts
     ├── tsconfig.json                 # Strict TypeScript compiler configuration
     ├── vercel.json                   # Static deployment headers (WASM max-age=0 must-revalidate, audio MIME types)
     ├── favicon.ico                   # Multi-frame 16x16 + 32x32 pixel-art ICO
     ├── wasm/
-    │   └── liege_core.wasm           # Compiled Blood cdylib (wasm32-unknown-unknown, ABI v9)
+    │   └── liege_core.wasm           # Compiled Blood cdylib (wasm32-unknown-unknown, ABI v10)
     ├── src/
-    │   ├── wasm.ts                   # Typed WASM loader, ABI v9 validation, cache-busting retry, JSON FFI wrappers
-    │   ├── main.ts                   # App controller, Village/Layout/Raid state, CoC wall-row dragging, Builders popover, offline tab catch-up
+    │   ├── wasm.ts                   # Typed WASM loader, ABI v10 validation, cache-busting retry, JSON FFI wrappers
+    │   ├── main.ts                   # App controller, Village/Layout/Raid/Skirmish state, CoC wall-row dragging, Builders popover, offline sync
+    │   ├── army_modal.ts             # Clash-inspired My Army & Saved Recipes UI (Transcendent banner, Units/Totems/Bench trays)
     │   ├── renderer.ts               # 2.5D 2:1 isometric canvas renderer, viewport min-zoom floor, alpha-masked hitboxes, animated builders, wall arrows
     │   ├── tutorial.ts               # 7-step Clash-style interactive tutorial with Undertale typewriter dialogue box
     │   ├── audio.ts                  # SoundManager (Web Audio SFX + dialogue blips) & BgmManager (crossfade loops)
     │   ├── runes.ts                  # Engraved SVG Runic Stone Tablet (HUD, Campaign, Result variants)
     │   ├── sprites_map.ts            # Building/unit/trap/totem/portrait/builder sprite key & label resolvers
     │   ├── assets.ts                 # Manifest-driven HTMLImageElement loader with precomputed 1-bit alpha hitmasks
-    │   └── storage.ts                # localStorage persistence, legacy queue/campaign normalization, .json & Base64 export/import
+    │   └── storage.ts                # localStorage persistence, legacy queue/army/campaign normalization, .json & Base64 export/import
     └── assets/
         ├── manifest.json             # Central sprite manifest (v7, 183 keys)
         ├── logo.png                  # 128x128 4x nearest-neighbor pixel-art crest
@@ -73,31 +75,38 @@ Written in **Blood 0.0.28** and compiled to `wasm32-unknown-unknown` (`cdylib`) 
   - `StorageKind` (2 storages): `TokenVault` (Swarm Tokens) and `EssenceVessel` (Swarm Essence), each scaling from `+2,000` (Lv 1) to `+36,000` (Lv 7).
   - `OffenseBuildingKind` (6 buildings): `TrainingCenter`, `Hub`, `TranscendentShrine`, `TotemForge`, `AwakeningChamber`, `BuildersWorkshop` (Core 3+, max 2, each completed workshop grants `+1` active builder).
   - `UnitKind` (7 units), `TotemKind` (6 totems), `TranscendentKind` (4 heroes unlocking at Core 4 through Core 7, max 1 per raid), and `TrapKind` (4 hidden traps).
-- **Village State, Expanded Builders, Queue Chaining & Storage Caps (`state.blood`):**
+- **Village State, Facility Unlocks, Trained Army, Expanded Builders & Storage Caps (`state.blood`):**
   - Enforces grid bounds (`40x40`), non-overlapping building + trap footprints, `256` max buildings, per-Core unlock gates & max counts, builder assignment locks (a building cannot be upgraded by two builders at once), instant `0s` Stone Wall construction/upgrades (zero builders required), and a hard `172,800s` (48-hour) timer cap across Core 1-7.
+  - Facility-driven unlocks: **Training Center** level unlocks Units (`Lv 1..6`), **Totem Forge** level unlocks Totems (`Lv 1..6`; `totem_capacity = 0` until a Totem Forge is built), and **Transcendent Shrine** level + `Core 4+` unlocks Transcendents (`Lv 1..4`).
+  - Persistent `army_comp: ArmyComposition` and up to 4 `saved_recipes: Vec<ArmyRecipe>` validated in Blood (`set_army_comp`, `save_army_recipe`, `delete_army_recipe`) and strictly enforced in raids via `RaidPlan.attacker_army_comp`.
   - `effective_builder_count(state)` scales up to `7` builders (`min(7, Core base + completed BuildersWorkshops + Rune milestones at 18 and 30 campaign stars)`).
   - Free 1-slot-per-builder `queued_upgrades` (`queue_upgrade` / `cancel_queued_upgrade` with 100% refund): `advance_offline_progression` runs an earliest-finish event loop that dispatches queued upgrades at exact completion timestamps `finish_t` so overnight and background-tab progressions chain deterministically.
-  - `max_token_storage(state)` and `max_essence_storage(state)` sum Crystal Core base storage plus completed (`level >= 1`) storage vaults. Both `advance_offline_progression` and `claim_campaign_stars` clamp new gains at storage caps without subtracting legacy overflow.
+  - `max_token_storage(state)` and `max_essence_storage(state)` sum Core base storage plus completed (`level >= 1`) storage vaults. Both `advance_offline_progression`, `claim_campaign_stars`, and `claim_skirmish_loot` clamp new gains at storage caps without subtracting legacy overflow.
   - `apply_layout` atomically validates and commits full village + trap coordinate updates for the Layout Editor.
+- **Procedural Random-Seed Skirmish Fortresses (`procedural.blood`):**
+  - Uses Blood's deterministic `SeededRng` effect (`generate_skirmish_stage`) to build valid, non-overlapping 40x40 fortresses strictly inside `[7..33) x [7..33)` across 6 tactical archetypes (`CitadelRing`, `VaultLabyrinth`, `SkyguardBastion`, `MythicalKillbox`, `TwinCourtyard`, `TrappedGauntlet`, plus `Auto`) for any `Core 1..=7` and seed.
+  - Provides fair scouting (`pay_scout_fee`: `40 * target_core` Swarm Tokens) and storage-capped loot claiming (`claim_skirmish_loot`).
 - **Combat & Pathfinding (`pathfinding.blood`, `combat.blood`):**
   - Hoists per-raid navigation grids once per state change and caches per-actor waypoints for stutter-free mid-battle deployments.
-  - Supports defense-first targeting (`Crusader`, `Brutes`, `Gryphon`), wall-breaking (`CavalryKnights`), airborne pathing (`Gryphon`, `Wyrm`, `Euphenia`, `CountRaatid`), traps, all 6 Totem auras, Transcendent passives, and Milestone scoring (`50%`, `Core Down`, `100% Full Clear`).
+  - Supports defense-first targeting (`Crusader`, `Brutes`, `Gryphon`), wall-breaking (`CavalryKnights`), airborne pathing (`Gryphon`, `Wyrm`, `Euphenia`, `CountRaatid`), traps, all 6 Totem auras, Transcendent passives, trained army count enforcement, and Milestone scoring (`50%`, `Core Down`, `100% Full Clear`).
 - **Verification Suite (`core_tests.blood`, `combat_tests.blood`, `verify_tests.blood`):**
-  - **55 unit & property tests** (`blood test`) covering offline clock progression, queued upgrade chaining, builder milestones, Bench passive caps (`std.Tape` property test), storage caps, layout commit validation, and deterministic raid replays.
-  - **17 exhaustive invariant checks** (`blood test --tag verify`) proving single-Transcendent enforcement, Core 4+ Transcendent gating, monotonic unit scaling, storage affordability across Core 1-7, effective builder cap (`<= 7`), 12 non-overlapping campaign layouts, and `<= 48h` timer ceilings.
+  - **61 unit & property tests** (`blood test`) covering offline clock progression, queued upgrade chaining, builder milestones, facility unlocks, trained army & recipe validation, procedural skirmish determinism, Bench passive caps (`std.Tape` property test), storage caps, layout commit validation, and deterministic raid replays.
+  - **19 exhaustive invariant checks** (`blood test --tag verify`) proving single-Transcendent enforcement, Core 4+ & Shrine Transcendent gating, monotonic unit scaling, storage affordability across Core 1-7, effective builder cap (`<= 7`), 12 non-overlapping campaign layouts, 98 procedural skirmish fortresses across Core 1-7 and all archetypes, and `<= 48h` timer ceilings.
 
 ## WASM ABI Boundary (`wasm_abi.blood` <-> `web/src/wasm.ts`)
 
 All memory transfers allocate via `blood_alloc` / `blood_free` in WASM linear memory using length-prefixed UTF-8 JSON buffers (with automatic `-2` buffer-growth retry in `LiegeCoreWasm.readJsonOut`).
 
-- **Current ABI Version:** `9` (`EXPECTED_WASM_ABI = 9` in `web/src/wasm.ts`).
-- **Cache Safety:** `web/vercel.json` serves `/wasm/*.wasm` with `Cache-Control: public, max-age=0, must-revalidate`, `web/src/main.ts` requests `./wasm/liege_core.wasm?v=9`, and `LiegeCoreWasm.load` validates `liege_core_version() >= EXPECTED_WASM_ABI`, `hasLayoutExport()`, and `hasQueueExports()`, automatically retrying with a timestamped `cache: "reload"` fetch if a stale proxy binary is ever returned.
+- **Current ABI Version:** `10` (`EXPECTED_WASM_ABI = 10` in `web/src/wasm.ts`).
+- **Cache Safety:** `web/vercel.json` serves `/wasm/*.wasm` with `Cache-Control: public, max-age=0, must-revalidate`, `web/src/main.ts` requests `./wasm/liege_core.wasm?v=10`, and `LiegeCoreWasm.load` validates `liege_core_version() >= EXPECTED_WASM_ABI`, `hasLayoutExport()`, `hasQueueExports()`, and `hasArmyAndSkirmishExports()`, automatically retrying with a timestamped `cache: "reload"` fetch if a stale proxy binary is ever returned.
 - **Key Exports:**
   - `liege_core_version`, `liege_max_core_level`, `liege_defense_effective_dps`
   - `liege_catalog_json`, `liege_campaigns_json`, `liege_starter_village_json`
-  - `liege_village_limits_json` (returns `army_capacity`, `totem_capacity`, `max_gold`, `max_elixir`, `max_builders`, `core_builders`, `workshop_builders`, `rune_builders`, `total_runes`, `next_rune_builder_at`, and unlocked rosters)
+  - `liege_village_limits_json` (returns `army_capacity`, `totem_capacity`, `max_gold`, `max_elixir`, `max_builders`, `core_builders`, `workshop_builders`, `rune_builders`, `total_runes`, `next_rune_builder_at`, `training_center_level`, `totem_forge_level`, `shrine_level`, and unlocked rosters)
   - `liege_advance_village_json`, `liege_build_building_json`, `liege_move_building_json`, `liege_apply_layout_json`
   - `liege_start_upgrade_auto_json`, `liege_queue_upgrade_json`, `liege_cancel_queued_upgrade_json`, `liege_start_awakening_json`, `liege_toggle_orb_mode_json`, `liege_building_upgrade_cost_json`
+  - `liege_set_army_comp_json`, `liege_save_recipe_json`, `liege_delete_recipe_json`
+  - `liege_generate_skirmish_json`, `liege_pay_scout_json`, `liege_claim_skirmish_json`
   - `liege_bench_buffs_json`, `liege_unit_stats_json`, `liege_claim_campaign_json`, `liege_simulate_raid_json`
 
 > **Note on Internal Save Keys:** Internal JSON fields retain `gold` and `elixir` keys for full backward compatibility with existing `localStorage`, `.json`, and Base64 saves, while all UI surfaces present them as **Swarm Tokens** and **Swarm Essence**.
@@ -105,6 +114,8 @@ All memory transfers allocate via `blood_alloc` / `blood_free` in WASM linear me
 ## Web Frontend (`/web`)
 
 - **2.5D Isometric Renderer (`renderer.ts` + `assets.ts`):** Uses a `2:1` isometric projection (`ISO_TILE_W = 32`, `ISO_TILE_H = 16`) with `imageSmoothingEnabled = false`, viewport-aware minimum zoom floor (`getEffectiveMinZoom`, clamped `1.0..1.35`), frustum culling, batched terrain checkerboards with smooth zoom fade, front-to-back depth sorting, ambient building glows, animated 24x24 pixel builders walking/hammering at active construction sites, and precomputed 1-bit alpha-masked sprite hitboxes (`pickBuildingAtScreen`, `pickTrapAtScreen`, `pickWallArrowAtScreen`).
+- **My Army & Saved Recipes UI (`army_modal.ts`):** Clash-of-Clans-inspired wide modal (`MY ARMY` | `SAVED RECIPES`) combining the tall vertical Transcendent banner (`0/1` or `1/1`), Units tray + Training Center roster, Totems tray + Totem Forge roster, Bench slots, 4 saved recipe slots, and direct `BATTLE` CTA.
+- **Endless Skirmish Mode (`main.ts`):** Adds a `CAMPAIGNS (12)` | `ENDLESS SKIRMISH` tab switcher in the Attack modal with a deterministic UTC `YYYYMMDD` Daily Fortress, custom Target Core / Archetype / Seed & `CORE<N>-<SEED>` code scouting, pre-battle `NEXT BASE` rerolls, `COPY SEED`, and storage-capped loot claiming.
 - **Builders HUD Popover & Offline Tab Sync (`main.ts`):** Clickable top-left `BUILDERS` pill opens `#builders-popover` with Core/Workshop/Rune builder breakdowns, live countdowns, one-click camera `FOCUS`, and queued upgrade cancellation. `visibilitychange`, `focus`, `pageshow`, and `pagehide` listeners flush saves and run instant no-op-guarded offline catch-up when returning from background tabs.
 - **Consecutive Wall-Row Dragging (`main.ts` + `renderer.ts`):** Selecting a placed Stone Wall while under cap displays glowing directional arrows on valid open cardinal neighbors; clicking builds 1 wall, and dragging extends a straight row (with cardinal axis pivoting) and commits all valid tiles sequentially via `core.buildBuilding`. Shop Wall placement also supports straight-row drag building.
 - **Layout Editor (`main.ts`):** Non-destructive draft copy of buildings and traps supporting direct drag-and-drop repositioning on placed entities, primary-button + `activePointerId` multi-touch safety, `Remove All`, `Stash`, grouped Unplaced Stash Tray, `Reset`, and atomic `core.applyLayout` commit.
@@ -117,7 +128,7 @@ All memory transfers allocate via `blood_alloc` / `blood_free` in WASM linear me
 All sprites and icons are procedurally generated with zero external Python packages (pure Python 3 stdlib `zlib`/`struct`) following hue-shifted 4-step material ramps, fixed top-left lighting, selective outlines, and binary alpha (`{0, 255}`):
 
 - `scripts/generate_sprites.py`: Generates all **183 sprites** (19 buildings x 7 distinct level sprites = 133 level variants, 19 base sprites, 3 Archivist Vex 48x48 portraits, 2 animated 24x24 builder frames, and 26 unit/hero/trap/totem/prop sprites) and writes `web/assets/manifest.json` (version `7`).
-- `scripts/generate_icon.py`: Generates the native `32x32` and `16x16` pixel-art Crystal Core shield crest into `web/assets/logo.png` (`128x128` 4x nearest-neighbor), `favicon-32x32.png`, `favicon-16x16.png`, `apple-touch-icon.png`, and multi-frame `web/favicon.ico`.
+- `scripts/generate_icon.py`: Generates the native `32x32` and `16x16` pixel-art Core shield crest into `web/assets/logo.png` (`128x128` 4x nearest-neighbor), `favicon-32x32.png`, `favicon-16x16.png`, `apple-touch-icon.png`, and multi-frame `web/favicon.ico`.
 - **Zero-Code Asset Swapping:** Replace any PNG under `web/assets/sprites/` or update its path in `web/assets/manifest.json`; the renderer loads every sprite exclusively by manifest key.
 
 ## Build, Verify, and Run Locally
