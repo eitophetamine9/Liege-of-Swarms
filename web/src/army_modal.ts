@@ -27,7 +27,7 @@ export interface ArmyModalRenderContext {
   sfx: SoundManager;
   activeTab: ArmyModalTab;
   onTabChange: (tab: ArmyModalTab) => void;
-  onSaveComp: (comp: ArmyCompositionPayload) => void;
+  onSaveComp: (comp: ArmyCompositionPayload, switchToArmyTab?: boolean) => boolean;
   onSaveRecipe: (slotIndex: number, name: string, comp: ArmyCompositionPayload) => void;
   onDeleteRecipe: (slotIndex: number) => void;
   onBenchAdd: (unitKind: string) => void;
@@ -105,11 +105,11 @@ const TRANSCENDENT_META: Record<string, { airborne: boolean; summary: string }> 
 const FALLBACK_UNIT_HOUSING: Record<string, number> = {
   Heretics: 1,
   Sharpshooter: 1,
-  Crusader: 4,
-  CavalryKnights: 6,
-  Gryphon: 8,
-  Brutes: 10,
-  Wyrm: 14,
+  Crusader: 5,
+  CavalryKnights: 8,
+  Gryphon: 14,
+  Brutes: 20,
+  Wyrm: 18,
 };
 
 const FALLBACK_UNIT_TC_LV: Record<string, number> = {
@@ -984,7 +984,6 @@ function buildBenchTray(ctx: ArmyModalRenderContext): HTMLElement {
 
       chip.append(img, txt, rm);
       chip.addEventListener("click", () => {
-        ctx.sfx.play("ui_back", 0.04);
         ctx.onBenchRemove(idx);
       });
 
@@ -1032,7 +1031,6 @@ function buildBenchTray(ctx: ArmyModalRenderContext): HTMLElement {
     if (!chosen) {
       return;
     }
-    ctx.sfx.play("ui_confirm", 0.04);
     ctx.onBenchAdd(chosen);
   });
 
@@ -1062,7 +1060,6 @@ function buildBottomBattleBar(ctx: ArmyModalRenderContext): HTMLElement {
   label.textContent = "BATTLE";
   battleBtn.append(createSwordSvg(), label);
   battleBtn.addEventListener("click", () => {
-    ctx.sfx.play("ui_confirm", 0.04);
     ctx.onOpenBattle();
   });
 
@@ -1092,11 +1089,14 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
   const grid = document.createElement("div");
   grid.className = "grid grid-cols-1 md:grid-cols-2 gap-3";
 
-  for (let slotIndex = 0; slotIndex < 4; slotIndex += 1) {
+  const savedCount = ctx.village.saved_recipes.length;
+  const visibleSlots = Math.min(4, savedCount + 1);
+
+  for (let slotIndex = 0; slotIndex < visibleSlots; slotIndex += 1) {
     const recipe = ctx.village.saved_recipes[slotIndex];
     const card = document.createElement("section");
     card.className = "army-tray flex flex-col justify-between gap-2.5";
-    card.setAttribute("aria-label", `Saved Recipe Slot ${slotIndex + 1}`);
+    card.setAttribute("aria-label", recipe ? `Saved Recipe Slot ${slotIndex + 1}` : `New Recipe Slot ${slotIndex + 1}`);
 
     const top = document.createElement("div");
     top.className = "space-y-2";
@@ -1105,7 +1105,7 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
     headRow.className = "flex items-center justify-between gap-2";
     const slotTag = document.createElement("span");
     slotTag.className = "font-crest text-xs font-extrabold text-[#f7d66b] tracking-wider";
-    slotTag.textContent = `SLOT ${slotIndex + 1}`;
+    slotTag.textContent = recipe ? `SLOT ${slotIndex + 1}` : `NEW SLOT (${slotIndex + 1}/4)`;
     const stateTag = document.createElement("span");
     stateTag.className = recipe
       ? "font-num text-[11px] font-bold text-[#7be6ed]"
@@ -1115,7 +1115,7 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
       const rTotems = computeUsedTotems(recipe.comp);
       stateTag.textContent = `${rHousing} Cap | ${rTotems} Totems`;
     } else {
-      stateTag.textContent = "EMPTY";
+      stateTag.textContent = `${4 - savedCount} FREE`;
     }
     headRow.append(slotTag, stateTag);
 
@@ -1205,19 +1205,16 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
       loadBtn.setAttribute("aria-label", `Load recipe ${recipe.name}`);
       loadBtn.textContent = "LOAD RECIPE";
       loadBtn.addEventListener("click", () => {
-        ctx.sfx.play("ui_confirm", 0.04);
-        ctx.onSaveComp(cloneComp(recipe.comp));
-        ctx.onTabChange("army");
+        ctx.onSaveComp(cloneComp(recipe.comp), true);
       });
 
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
       saveBtn.setAttribute("aria-label", `Overwrite slot ${slotIndex + 1} with current army`);
-      saveBtn.textContent = "SAVE CURRENT";
+      saveBtn.textContent = "OVERWRITE";
       saveBtn.addEventListener("click", () => {
         const finalName = nameInput.value.trim() || recipe.name || `Recipe ${slotIndex + 1}`;
-        ctx.sfx.play("ui_confirm", 0.04);
         ctx.onSaveRecipe(slotIndex, finalName, cloneComp(ctx.village.army_comp));
       });
 
@@ -1227,7 +1224,6 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
       delBtn.setAttribute("aria-label", `Delete recipe ${recipe.name}`);
       delBtn.textContent = "DELETE";
       delBtn.addEventListener("click", () => {
-        ctx.sfx.play("ui_back", 0.04);
         ctx.onDeleteRecipe(slotIndex);
       });
 
@@ -1237,10 +1233,9 @@ function buildRecipesView(ctx: ArmyModalRenderContext): HTMLElement {
       saveBtn.type = "button";
       saveBtn.className = "clash-btn clash-btn-gold w-full px-4 font-num text-xs";
       saveBtn.setAttribute("aria-label", `Save current army to slot ${slotIndex + 1}`);
-      saveBtn.textContent = "SAVE CURRENT";
+      saveBtn.textContent = "SAVE CURRENT ARMY";
       saveBtn.addEventListener("click", () => {
         const finalName = nameInput.value.trim() || `Recipe ${slotIndex + 1}`;
-        ctx.sfx.play("ui_confirm", 0.04);
         ctx.onSaveRecipe(slotIndex, finalName, cloneComp(ctx.village.army_comp));
       });
       actions.append(saveBtn);

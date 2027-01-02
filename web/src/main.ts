@@ -893,9 +893,10 @@ async function boot(): Promise<void> {
 
   function updateSkirmishHudButtons(): void {
     const isSkirmish = mode === "raid" && raidModeKind === "skirmish" && activeSkirmishStage !== null;
-    const hasDeployedTroops = raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0;
+    const hasDeployedAnything =
+      raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0 || raidMarkers.totems.length > 0;
     if (btnNextSkirmish) {
-      if (isSkirmish && activeSkirmishStage && !hasDeployedTroops && !battleLocked) {
+      if (isSkirmish && activeSkirmishStage && !hasDeployedAnything && !battleLocked) {
         btnNextSkirmish.textContent = `NEXT BASE (${activeSkirmishStage.scout_cost_gold} Swarm Tokens)`;
         btnNextSkirmish.disabled = village.gold < activeSkirmishStage.scout_cost_gold;
         btnNextSkirmish.classList.remove("hidden");
@@ -2457,24 +2458,32 @@ async function boot(): Promise<void> {
           armyModalTab = tab;
           renderActiveModal();
         },
-        onSaveComp: (comp: ArmyCompositionPayload) => {
+        onSaveComp: (comp: ArmyCompositionPayload, switchToArmyTab = false): boolean => {
           try {
             village = core.setArmyComp(village, comp);
             saveVillageLocal(village);
+            if (switchToArmyTab) {
+              armyModalTab = "army";
+              sfx.play("ui_confirm", 0.04);
+              showToast("Loaded army recipe");
+            }
             renderVillageHud();
             renderActiveModal();
+            return true;
           } catch (err) {
             sfx.play("ui_error", 0.02);
             showToast(err instanceof Error ? err.message : "Failed to update army composition", true);
+            return false;
           }
         },
         onSaveRecipe: (slotIndex, name, comp) => {
           try {
-            const cleanName = name.trim().length > 0 ? name.trim() : `Army ${slotIndex + 1}`;
-            village = core.saveArmyRecipe(village, slotIndex, cleanName, comp);
+            const actualSlot = Math.min(slotIndex, village.saved_recipes.length);
+            const cleanName = name.trim().length > 0 ? name.trim() : `Recipe ${actualSlot + 1}`;
+            village = core.saveArmyRecipe(village, actualSlot, cleanName, comp);
             saveVillageLocal(village);
             sfx.play("ui_confirm", 0.04);
-            showToast(`Saved recipe "${cleanName}" to Slot ${slotIndex + 1}`);
+            showToast(`Saved recipe "${cleanName}" to Slot ${actualSlot + 1}`);
             renderVillageHud();
             renderActiveModal();
           } catch (err) {
@@ -2833,7 +2842,11 @@ async function boot(): Promise<void> {
           selectedSkirmishArchetype = (archSelect.value as SkirmishArchetype) || "Auto";
         });
         customSeedInput.addEventListener("input", () => {
-          const val = Number(customSeedInput.value);
+          const rawSeed = customSeedInput.value.trim();
+          if (rawSeed.length === 0) {
+            return;
+          }
+          const val = Number(rawSeed);
           if (Number.isFinite(val) && val >= 0) {
             skirmishSeedValue = Math.floor(val);
             updateMetaInfo();
@@ -2888,7 +2901,8 @@ async function boot(): Promise<void> {
             showToast("Invalid code. Use format CORE5-849201 or a numeric seed.", true);
             return;
           }
-          const parsedSeed = Number(customSeedInput.value);
+          const rawSeed = customSeedInput.value.trim();
+          const parsedSeed = rawSeed.length > 0 ? Number(rawSeed) : NaN;
           const seedToUse =
             Number.isFinite(parsedSeed) && parsedSeed >= 0 ? Math.floor(parsedSeed) : skirmishSeedValue;
           skirmishSeedValue = seedToUse;
@@ -3541,7 +3555,7 @@ async function boot(): Promise<void> {
 
         const subEl = document.createElement("div");
         subEl.className = "font-num text-[10px] font-semibold text-[#d9b4fa] leading-tight text-center";
-        subEl.textContent = `Totem L${village.core_level}`;
+        subEl.textContent = `Totem L${Math.max(1, villageLimits.totem_forge_level)}`;
         card.append(subEl);
 
         if (!depleted) {
@@ -3706,9 +3720,14 @@ async function boot(): Promise<void> {
       return;
     }
     const stage = activeSkirmishStage;
-    const eligibleForReward = milestonesEarned > 0 || destructionPct >= 25;
+    const clampedM = Math.min(3, Math.max(0, Math.floor(milestonesEarned)));
+    const clampedPct = Math.min(100, Math.max(0, Math.floor(destructionPct)));
+    const eligibleForReward = clampedM > 0 || clampedPct >= 25;
+    const shareBps = eligibleForReward ? Math.min(10000, clampedPct * 70 + clampedM * 1000) : 0;
+    const expectedGold = Math.floor((stage.reward_gold * shareBps) / 10000);
+    const expectedElixir = Math.floor((stage.reward_elixir * shareBps) / 10000);
     try {
-      const claimed = core.claimSkirmish(village, stage.core_level, milestonesEarned, destructionPct);
+      const claimed = core.claimSkirmish(village, stage.core_level, clampedM, clampedPct);
       nowSecs = Math.floor(Date.now() / 1000);
       village = claimed.village;
       try {
@@ -3718,8 +3737,8 @@ async function boot(): Promise<void> {
       refreshCoreReports();
       skirmishClaimResult = claimed;
       lastClaimCapped =
-        eligibleForReward &&
-        (village.gold >= villageLimits.max_gold || village.elixir >= villageLimits.max_elixir);
+        (expectedGold > 0 && claimed.gold_awarded < expectedGold) ||
+        (expectedElixir > 0 && claimed.elixir_awarded < expectedElixir);
       raidClaimed = true;
       saveVillageLocal(village);
       if (claimed.gold_awarded > 0 || claimed.elixir_awarded > 0) {
@@ -4815,7 +4834,8 @@ async function boot(): Promise<void> {
       !activeSkirmishStage ||
       battleLocked ||
       raidMarkers.units.length > 0 ||
-      raidMarkers.transcendents.length > 0
+      raidMarkers.transcendents.length > 0 ||
+      raidMarkers.totems.length > 0
     ) {
       return;
     }
@@ -5651,6 +5671,9 @@ async function boot(): Promise<void> {
           level: unitLevelFromVillage(village.unit_levels, raidBrush.kind),
           pos: tile,
         });
+        if (remainingTrainedUnitCount(raidBrush.kind) <= 0) {
+          raidBrush = pickInitialRaidBrushForCategory("unit");
+        }
         sfx.play("unit_deploy", 0.08);
         renderRaidTray();
         runRaidSimulation(hadReplay);
@@ -5711,9 +5734,12 @@ async function boot(): Promise<void> {
         raidMarkers.totems.push({
           tick: hadReplay ? nextDropTick : 4,
           kind: raidBrush.kind,
-          level: village.core_level,
+          level: Math.max(1, villageLimits.totem_forge_level),
           pos: tile,
         });
+        if (remainingTrainedTotemCount(raidBrush.kind) <= 0) {
+          raidBrush = pickInitialRaidBrushForCategory("totem");
+        }
         sfx.play("totem_cast", 0.05);
         renderRaidTray();
         if (raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0) {
@@ -5907,12 +5933,18 @@ async function boot(): Promise<void> {
     if (mode === "raid") {
       renderRaidTray();
     }
+    const editingRecipeInput =
+      activeModal === "army" &&
+      armyModalTab === "recipes" &&
+      document.activeElement instanceof HTMLInputElement &&
+      Boolean(modalBody?.contains(document.activeElement));
     if (
-      activeModal === "awakening" ||
-      activeModal === "army" ||
-      activeModal === "core_tiers" ||
-      activeModal === "shop" ||
-      activeModal === "building_info"
+      !editingRecipeInput &&
+      (activeModal === "awakening" ||
+        activeModal === "army" ||
+        activeModal === "core_tiers" ||
+        activeModal === "shop" ||
+        activeModal === "building_info")
     ) {
       renderActiveModal();
     }
