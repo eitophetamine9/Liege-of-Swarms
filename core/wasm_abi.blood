@@ -80,6 +80,12 @@ pub struct VillageLimitsReport {
     pub totem_capacity: u8
     pub max_gold: u64
     pub max_elixir: u64
+    pub max_builders: u8
+    pub core_builders: u8
+    pub workshop_builders: u8
+    pub rune_builders: u8
+    pub total_runes: u32
+    pub next_rune_builder_at: u32
     pub unlocked_units: Vec<UnitKind>
     pub unlocked_totems: Vec<TotemKind>
     pub unlocked_transcendents: Vec<TranscendentKind>
@@ -111,6 +117,18 @@ pub struct StartUpgradeRequest {
 pub struct StartUpgradeAutoRequest {
     pub village: VillageState
     pub builder_id: u8
+    pub building_id: u32
+}
+
+@derive(std.Json)
+pub struct QueueUpgradeRequest {
+    pub village: VillageState
+    pub building_id: u32
+}
+
+@derive(std.Json)
+pub struct CancelQueuedUpgradeRequest {
+    pub village: VillageState
     pub building_id: u32
 }
 
@@ -249,7 +267,8 @@ pub fn build_catalog() -> CoreCatalog {
         offense_building_def(.Hub, 1),
         offense_building_def(.TranscendentShrine, 1),
         offense_building_def(.TotemForge, 1),
-        offense_building_def(.AwakeningChamber, 1)
+        offense_building_def(.AwakeningChamber, 1),
+        offense_building_def(.BuildersWorkshop, 1)
     ]
     let storage_buildings: Vec<StorageBuildingDef> = [
         storage_building_def(.TokenVault, 1),
@@ -293,6 +312,7 @@ pub fn build_catalog() -> CoreCatalog {
         make_building_rule(.Offense { kind: .Hub }),
         make_building_rule(.Offense { kind: .AwakeningChamber }),
         make_building_rule(.Offense { kind: .TotemForge }),
+        make_building_rule(.Offense { kind: .BuildersWorkshop }),
         make_building_rule(.Offense { kind: .TranscendentShrine }),
         make_building_rule(.Storage { kind: .TokenVault }),
         make_building_rule(.Storage { kind: .EssenceVessel }),
@@ -388,11 +408,20 @@ pub fn build_village_limits_report(village: VillageState) -> VillageLimitsReport
             unlocked_transcendents.push(tr)
         }
     }
+    let total_runes = total_campaign_runes(village)
+    let workshop_builders = workshop_builder_bonus(village)
+    let rune_builders = rune_builder_bonus(total_runes)
     VillageLimitsReport {
         army_capacity: total_army_capacity(village),
         totem_capacity: tier.max_totem_capacity,
         max_gold: max_token_storage(village),
         max_elixir: max_essence_storage(village),
+        max_builders: effective_builder_count(village),
+        core_builders: tier.max_builders,
+        workshop_builders,
+        rune_builders,
+        total_runes,
+        next_rune_builder_at: next_rune_builder_milestone(total_runes),
         unlocked_units,
         unlocked_totems,
         unlocked_transcendents
@@ -663,6 +692,44 @@ pub fn liege_start_upgrade_auto_json(now_secs: u64, input_json: [u8], mut out_bu
             let res = provide { FixedClock(now_secs) } {
                 try start_upgrade_with_cost(mut v, req.builder_id, req.building_id)
             }
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_queue_upgrade_json")
+pub fn liege_queue_upgrade_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<QueueUpgradeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try queue_upgrade(mut v, req.building_id)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_cancel_queued_upgrade_json")
+pub fn liege_cancel_queued_upgrade_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<CancelQueuedUpgradeRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try cancel_queued_upgrade(mut v, req.building_id)
             match res {
                 .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
                 .Err(_) => -4

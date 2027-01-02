@@ -1,5 +1,6 @@
-import type { AssetBundle } from "./assets.js";
+import type { AssetBundle, LoadedSprite } from "./assets.js";
 import {
+  spriteKeyForBuilder,
   spriteKeyForBuilding,
   spriteKeyForTotem,
   spriteKeyForTranscendent,
@@ -83,10 +84,20 @@ export interface RenderState {
   frameAlpha: number;
 }
 
-export const MIN_CAMERA_ZOOM = 0.75;
+export const MIN_CAMERA_ZOOM = 1.0;
 export const MAX_CAMERA_ZOOM = 2.5;
 const ISO_TILE_W = 32;
 const ISO_TILE_H = 16;
+
+export function getEffectiveMinZoom(
+  canvas: HTMLCanvasElement,
+  gridWidth: number,
+  gridHeight: number
+): number {
+  const minZoomW = (canvas.width * 0.92) / ((gridWidth + gridHeight) * (ISO_TILE_W / 2));
+  const minZoomH = (canvas.height * 0.92) / ((gridWidth + gridHeight) * (ISO_TILE_H / 2));
+  return Math.max(1.0, Math.min(1.35, Math.max(minZoomW, minZoomH)));
+}
 
 interface ScreenPt {
   x: number;
@@ -160,15 +171,60 @@ function canvasPtToTileFloat(cx: number, cy: number, camera: GridCamera): Screen
   };
 }
 
+function resolveBuildingSprite(
+  bundle: AssetBundle,
+  kind: BuildingKindJson,
+  level?: number
+): LoadedSprite | undefined {
+  return (
+    bundle.sprites.get(spriteKeyForBuilding(kind, level)) ??
+    bundle.sprites.get(spriteKeyForBuilding(kind))
+  );
+}
+
 function resolveBuildingImage(
   bundle: AssetBundle,
   kind: BuildingKindJson,
   level?: number
 ): HTMLImageElement | undefined {
-  return (
-    bundle.sprites.get(spriteKeyForBuilding(kind, level)) ??
-    bundle.sprites.get(spriteKeyForBuilding(kind))
-  )?.image;
+  return resolveBuildingSprite(bundle, kind, level)?.image;
+}
+
+function isAlphaMaskHit(
+  sprite: LoadedSprite | undefined,
+  cx: number,
+  cy: number,
+  drawX: number,
+  drawY: number,
+  spriteW: number,
+  spriteH: number,
+  zoom: number
+): boolean {
+  if (spriteW <= 0 || spriteH <= 0 || cx < drawX || cx >= drawX + spriteW || cy < drawY || cy >= drawY + spriteH) {
+    return false;
+  }
+  const mask = sprite?.alphaMask ?? null;
+  const mw = sprite?.maskWidth ?? 0;
+  const mh = sprite?.maskHeight ?? 0;
+  if (!mask || mw <= 0 || mh <= 0) {
+    return (
+      cx >= drawX + spriteW * 0.14 &&
+      cx <= drawX + spriteW * 0.86 &&
+      cy >= drawY + spriteH * 0.08 &&
+      cy <= drawY + spriteH * 0.96
+    );
+  }
+  const px = Math.floor(((cx - drawX) / spriteW) * mw);
+  const py = Math.floor(((cy - drawY) / spriteH) * mh);
+  const hitPx = (x: number, y: number): boolean =>
+    x >= 0 && x < mw && y >= 0 && y < mh && mask[y * mw + x] === 1;
+  if (hitPx(px, py)) {
+    return true;
+  }
+  if (zoom < 1.2) {
+    return hitPx(px - 1, py) || hitPx(px + 1, py) || hitPx(px, py - 1) || hitPx(px, py + 1);
+  }
+  return false;
 }
 
 function clientToCanvasPt(
@@ -246,24 +302,28 @@ export function pickBuildingAtScreen(
     })
     .map((entry) => entry.building);
 
+  const plinthOffset = Math.max(3, Math.round(5 * camera.zoom));
+
   for (const b of sorted) {
-    if (pointInIsoDiamond(cx, cy, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera)) {
-      return b;
-    }
     const center = gridToIso(b.pos.x + b.footprint.w / 2, b.pos.y + b.footprint.h / 2, camera);
     const span = Math.max(b.footprint.w, b.footprint.h);
-    const sprite = resolveBuildingImage(bundle, b.kind, b.level);
+    const loaded = resolveBuildingSprite(bundle, b.kind, b.level);
+    const sprite = loaded?.image;
     const spriteW = Math.round(span * 28 * camera.zoom);
     const aspect = sprite && sprite.width > 0 ? sprite.height / sprite.width : 1;
     const spriteH = Math.round(spriteW * aspect);
     const drawX = Math.round(center.x - spriteW / 2);
     const drawY = Math.round(center.y + hh * span * 0.48 - spriteH);
 
+    if (isAlphaMaskHit(loaded, cx, cy, drawX, drawY, spriteW, spriteH, camera.zoom)) {
+      return b;
+    }
+    if (pointInIsoDiamond(cx, cy, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera)) {
+      return b;
+    }
     if (
-      cx >= drawX + spriteW * 0.14 &&
-      cx <= drawX + spriteW * 0.86 &&
-      cy >= drawY + spriteH * 0.08 &&
-      cy <= drawY + spriteH * 0.96
+      b.kind !== "Wall" &&
+      pointInIsoDiamond(cx, cy - plinthOffset, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera)
     ) {
       return b;
     }
@@ -345,7 +405,8 @@ export function clampCamera(
   gridWidth: number,
   gridHeight: number
 ): GridCamera {
-  const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, camera.zoom));
+  const minZoom = getEffectiveMinZoom(canvas, gridWidth, gridHeight);
+  const zoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, camera.zoom));
   const hw = (ISO_TILE_W * zoom) / 2;
   const hh = (ISO_TILE_H * zoom) / 2;
   const centerGridX = gridWidth / 2;
@@ -377,7 +438,8 @@ export function zoomCameraAt(
   gridWidth: number,
   gridHeight: number
 ): GridCamera {
-  const clampedZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, nextZoom));
+  const minZoom = getEffectiveMinZoom(canvas, gridWidth, gridHeight);
+  const clampedZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, nextZoom));
   const worldPt = canvasPtToTileFloat(anchorCanvasX, anchorCanvasY, camera);
   const nextHw = (ISO_TILE_W * clampedZoom) / 2;
   const nextHh = (ISO_TILE_H * clampedZoom) / 2;
@@ -397,7 +459,8 @@ export function centerCameraOnGrid(
   gridHeight: number,
   zoom: number
 ): GridCamera {
-  const clampedZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, zoom));
+  const minZoom = getEffectiveMinZoom(canvas, gridWidth, gridHeight);
+  const clampedZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, zoom));
   const hh = (ISO_TILE_H * clampedZoom) / 2;
   const totalH = (gridWidth + gridHeight) * hh;
   return clampCamera(
@@ -405,6 +468,30 @@ export function centerCameraOnGrid(
     {
       offsetX: Math.round(canvas.width / 2),
       offsetY: Math.round((canvas.height - totalH) / 2),
+      zoom: clampedZoom,
+    },
+    gridWidth,
+    gridHeight
+  );
+}
+
+export function centerCameraOnTile(
+  canvas: HTMLCanvasElement,
+  gx: number,
+  gy: number,
+  gridWidth: number,
+  gridHeight: number,
+  zoom: number
+): GridCamera {
+  const minZoom = getEffectiveMinZoom(canvas, gridWidth, gridHeight);
+  const clampedZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, zoom));
+  const hw = (ISO_TILE_W * clampedZoom) / 2;
+  const hh = (ISO_TILE_H * clampedZoom) / 2;
+  return clampCamera(
+    canvas,
+    {
+      offsetX: Math.round(canvas.width / 2 - (gx - gy) * hw),
+      offsetY: Math.round(canvas.height / 2 - (gx + gy) * hh),
       zoom: clampedZoom,
     },
     gridWidth,
@@ -998,9 +1085,11 @@ export function renderGameCanvas(
           drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 223, 134, 0.25)", "#f7df86", 2);
         }
         if (isEditableMode && state.selectedBuildingId === b.id && !isMovingSelf) {
-          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(232, 188, 76, 0.24)", "#e8bc4c", 2.5);
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, null, "rgba(247, 214, 107, 0.32)", 5);
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(232, 188, 76, 0.24)", "#f7d66b", 2.5);
         } else if (isEditableMode && state.hoveredBuildingId === b.id && !isMovingSelf) {
-          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 214, 107, 0.25)", "#f7d66b", 2);
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, null, "rgba(123, 230, 237, 0.36)", 5);
+          drawIsoDiamond(ctx, b.pos.x, b.pos.y, b.footprint.w, b.footprint.h, camera, "rgba(247, 214, 107, 0.22)", "#f7d66b", 2.5);
         }
         if (isMovingSelf) {
           ctx.globalAlpha = 1;
@@ -1029,6 +1118,155 @@ export function renderGameCanvas(
         }
       },
     });
+  }
+
+  if (state.mode === "base" && state.village.upgrades.length > 0) {
+    const walkImg = bundle.sprites.get(spriteKeyForBuilder("walk"))?.image;
+    const hammerImg = bundle.sprites.get(spriteKeyForBuilder("hammer"))?.image;
+    if (walkImg || hammerImg) {
+      const completedWorkshops = state.village.buildings.filter(
+        (item) =>
+          item.level > 0 &&
+          typeof item.kind === "object" &&
+          "Offense" in item.kind &&
+          item.kind.Offense.kind === "BuildersWorkshop"
+      );
+      const coreBuilding = state.village.buildings.find((item) => item.kind === "Core") ?? null;
+      const wallNowSecs = Date.now() / 1000;
+      const bw = Math.max(16, Math.round(24 * camera.zoom));
+      const bh = bw;
+
+      for (const up of state.village.upgrades) {
+        const targetB = state.village.buildings.find((item) => item.id === up.building_id);
+        if (!targetB) {
+          continue;
+        }
+        const workGx = targetB.pos.x + targetB.footprint.w + 0.12;
+        const workGy = targetB.pos.y + targetB.footprint.h * 0.58;
+
+        const roughElapsed = state.nowSecs - up.started_at_secs;
+        const smoothElapsed =
+          Math.abs(wallNowSecs - state.nowSecs) <= 2.5
+            ? Math.max(0, wallNowSecs - up.started_at_secs)
+            : Math.max(0, roughElapsed);
+        const wantsWalk = !state.reducedMotion && roughElapsed >= 0 && roughElapsed < 3 && smoothElapsed < 2.5;
+        let isWalking = false;
+
+        let builderGx = workGx;
+        let builderGy = workGy;
+
+        if (wantsWalk) {
+          let origin: PlacedBuildingPayload | null = null;
+          let bestDist = Infinity;
+          for (const ws of completedWorkshops) {
+            if (ws.id === targetB.id) {
+              continue;
+            }
+            const cx = ws.pos.x + ws.footprint.w / 2;
+            const cy = ws.pos.y + ws.footprint.h / 2;
+            const d = Math.hypot(workGx - cx, workGy - cy);
+            if (d < bestDist) {
+              bestDist = d;
+              origin = ws;
+            }
+          }
+          if (!origin && coreBuilding && coreBuilding.id !== targetB.id) {
+            origin = coreBuilding;
+          }
+          if (origin) {
+            isWalking = true;
+            const originGx = origin.pos.x + origin.footprint.w / 2;
+            const originGy = origin.pos.y + origin.footprint.h / 2;
+            const t = Math.max(0, Math.min(1, smoothElapsed / 2.5));
+            builderGx = originGx + (workGx - originGx) * t;
+            builderGy = originGy + (workGy - originGy) * t;
+          }
+        }
+
+        const groundPt = gridToIso(builderGx, builderGy, camera);
+        const cullPad = bw + 24;
+        if (
+          groundPt.x < -cullPad ||
+          groundPt.x > canvas.width + cullPad ||
+          groundPt.y < -cullPad ||
+          groundPt.y > canvas.height + cullPad
+        ) {
+          continue;
+        }
+
+        const builderDepth = builderGx + builderGy + 0.15;
+        const workPt = gridToIso(workGx, workGy, camera);
+
+        depthItems.push({
+          depth: builderDepth,
+          draw: () => {
+            const footX = Math.round(groundPt.x);
+            const footY = Math.round(groundPt.y);
+
+            ctx.fillStyle = "rgba(18, 16, 14, 0.48)";
+            ctx.beginPath();
+            ctx.ellipse(
+              footX,
+              footY + 1,
+              Math.max(4, Math.round(bw * 0.28)),
+              Math.max(2, Math.round(bw * 0.13)),
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+
+            let img: HTMLImageElement | undefined;
+            let bounceY = 0;
+            let flipX = true;
+            let drawSparks = false;
+            let sparkPhase = 0;
+
+            if (isWalking) {
+              img = walkImg ?? hammerImg;
+              bounceY = -Math.round(Math.abs(Math.sin(state.animTimeMs * 0.018 + up.builder_id * 1.3)) * 2.5 * camera.zoom);
+              flipX = workPt.x < groundPt.x;
+            } else if (state.reducedMotion) {
+              img = hammerImg ?? walkImg;
+              bounceY = 0;
+              flipX = true;
+            } else {
+              const cycleMs = state.animTimeMs + up.builder_id * 110;
+              const hammering = Math.floor(cycleMs / 260) % 2 === 0;
+              img = (hammering ? hammerImg : walkImg) ?? hammerImg ?? walkImg;
+              bounceY = hammering ? -Math.round(1.6 * camera.zoom) : 0;
+              flipX = true;
+              drawSparks = hammering;
+              sparkPhase = (cycleMs % 260) / 260;
+            }
+
+            if (img) {
+              const drawTopY = Math.round(footY - bh * (22 / 24) + bounceY);
+              ctx.save();
+              ctx.translate(footX, drawTopY);
+              if (flipX) {
+                ctx.scale(-1, 1);
+              }
+              ctx.drawImage(img, Math.round(-bw / 2), 0, bw, bh);
+              ctx.restore();
+            }
+
+            if (drawSparks) {
+              const strikeX = footX - Math.round(bw * 0.34);
+              const strikeY = footY - Math.round(bh * 0.42);
+              const sparkSz = Math.max(2, Math.round(2.2 * camera.zoom));
+              const spread = (1 + sparkPhase * 4.5) * camera.zoom;
+              ctx.fillStyle = "#fff3c4";
+              ctx.fillRect(Math.round(strikeX - spread * 0.8), Math.round(strikeY - spread), sparkSz, sparkSz);
+              ctx.fillStyle = "#f7d66b";
+              ctx.fillRect(Math.round(strikeX - spread * 1.2), Math.round(strikeY + spread * 0.2), sparkSz, sparkSz);
+              ctx.fillStyle = "#f59e0b";
+              ctx.fillRect(Math.round(strikeX + spread * 0.3), Math.round(strikeY - spread * 1.1), sparkSz, sparkSz);
+            }
+          },
+        });
+      }
+    }
   }
 
   if (state.mode === "raid" && state.replayFrame) {

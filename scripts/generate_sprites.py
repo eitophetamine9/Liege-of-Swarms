@@ -2465,6 +2465,369 @@ def make_herald_portrait(expr: str = "idle") -> list[list[str]]:
     return g
 
 
+def draw_gear_wheel(grid: list[list[str]], cx: int, cy: int, hi: str, mid: str, lo: str, out: str) -> None:
+    fill_rect(grid, cx - 3, cy - 2, 7, 5, out)
+    fill_rect(grid, cx - 2, cy - 3, 5, 7, out)
+    fill_rect(grid, cx - 2, cy - 2, 5, 5, mid)
+    fill_rect(grid, cx - 2, cy - 2, 3, 3, hi)
+    set_px(grid, cx + 2, cy + 1, lo)
+    set_px(grid, cx + 1, cy + 2, lo)
+    set_px(grid, cx + 2, cy + 2, lo)
+    set_px(grid, cx, cy, out)
+    set_px(grid, cx, cy - 4, hi)
+    set_px(grid, cx, cy + 4, lo)
+    set_px(grid, cx - 4, cy, hi)
+    set_px(grid, cx + 4, cy, lo)
+
+
+def make_builders_workshop(lv: int = 1) -> list[list[str]]:
+    g = blank(64, 64)
+    t = TIERS[lv]
+    st_top, st_left, st_right, st_mortar = t["stone"]
+    wd_hi, wd_mid, wd_lo, wd_dk = t["wood"]
+    tr_hi, tr_mid, tr_lo = t["trim"]
+
+    base_h = 6 + (lv >= 3) + (lv >= 5)
+    iso_prism(g, 32, 49, 22, 10, base_h, st_top, st_left, st_right, "k")
+    decorate_base_platform(g, lv, 32, 49, 22, 10, base_h)
+
+    pad_y = 49 - base_h
+    if lv >= 5:
+        stroke_diamond(g, 32, pad_y, 19, 8, "O" if lv >= 7 else tr_hi)
+    elif lv >= 2:
+        stroke_diamond(g, 32, pad_y, 19, 8, st_mortar)
+
+    shed_cx = 24
+    shed_base = pad_y + 2
+    shed_rx = 12 + (lv >= 4)
+    shed_ry = 6
+    shed_h = 11 + (lv >= 2) + (lv >= 4) + (lv >= 6)
+
+    if lv == 1:
+        iso_prism(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, wd_hi, wd_mid, wd_lo, "{")
+        for row in range(3, shed_h - 1, 3):
+            add_iso_band(g, shed_cx, shed_base - row, shed_rx, shed_ry, wd_dk, "{")
+        for px in (shed_cx - shed_rx + 1, shed_cx, shed_cx + shed_rx - 1):
+            draw_line(g, px, shed_base - shed_h + 2, px, shed_base + (shed_ry if px == shed_cx else 0), "U" if px <= shed_cx else "u", 1)
+        fill_rect(g, shed_cx + 3, shed_base - 5, 5, 6, "{")
+        fill_rect(g, shed_cx + 4, shed_base - 4, 3, 5, "u")
+    elif lv <= 4:
+        wall_top = st_top
+        wall_l = st_left
+        wall_r = st_right
+        iso_prism(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, wall_top, wall_l, wall_r, "k")
+        add_iso_bricks(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, st_mortar)
+        add_corner_brackets(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, tr_hi, tr_mid)
+        if lv >= 3:
+            add_iso_band(g, shed_cx, shed_base - shed_h + 3, shed_rx, shed_ry, tr_hi, tr_mid)
+        hearth_x = shed_cx + 4
+        hearth_y = shed_base - 2
+        fill_rect(g, hearth_x - 1, hearth_y - 5, 6, 7, "k")
+        fill_rect(g, hearth_x, hearth_y - 4, 4, 5, "r")
+        fill_rect(g, hearth_x, hearth_y - 3, 3, 4, "n")
+        fill_rect(g, hearth_x + 1, hearth_y - 2, 2, 2, "N" if lv < 4 else "!")
+        draw_line(g, hearth_x - 1, hearth_y - 5, hearth_x + 4, hearth_y - 5, tr_hi, 1)
+    else:
+        m_top = "4" if lv == 5 else ("*" if lv == 6 else "^")
+        m_l = "5" if lv == 5 else ("4" if lv == 6 else "*")
+        m_r = "6" if lv == 5 else ("5" if lv == 6 else "~")
+        iso_prism(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, m_top, m_l, m_r, "k")
+        add_iso_band(g, shed_cx, shed_base - shed_h + 2, shed_rx, shed_ry, "O", "Y")
+        add_iso_band(g, shed_cx, shed_base - 2, shed_rx, shed_ry, "Y", "y")
+        add_corner_brackets(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, "O", "Y")
+        if lv == 5:
+            add_iso_veins(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, "A", "Z")
+        elif lv == 6:
+            add_iso_veins(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, "n", "!")
+        elif lv == 7:
+            add_iso_veins(g, shed_cx, shed_base, shed_rx, shed_ry, shed_h, "C", "$")
+
+        for arch_ox, is_hearth in [(-6, False), (5, True)]:
+            ax = shed_cx + arch_ox
+            ay = shed_base - 1
+            fill_rect(g, ax - 3, ay - 7, 7, 9, "{")
+            fill_rect(g, ax - 2, ay - 6, 5, 7, "Y" if not is_hearth else "O")
+            fill_rect(g, ax - 1, ay - 5, 3, 6, "k")
+            if is_hearth:
+                fill_rect(g, ax - 1, ay - 4, 3, 5, "R")
+                fill_rect(g, ax - 1, ay - 3, 3, 3, "n")
+                fill_rect(g, ax, ay - 2, 2, 2, "!")
+                if lv == 7:
+                    set_px(g, ax, ay - 2, "^")
+            else:
+                fill_rect(g, ax - 1, ay - 4, 3, 5, "q" if lv != 6 else "r")
+                fill_rect(g, ax, ay - 3, 2, 3, "$" if lv != 6 else "N")
+            draw_line(g, ax - 2, ay - 7, ax + 2, ay - 7, "O", 1)
+
+    roof_base = shed_base - shed_h
+    roof_h = 8 + (lv >= 3) + (lv >= 5) + (lv >= 7)
+    if lv == 1:
+        iso_pyramid(g, shed_cx, roof_base + 1, shed_rx + 2, shed_ry + 1, roof_h, "W", "w", "U", "{")
+        for s in (-6, -2, 2, 6):
+            draw_line(g, shed_cx + s, roof_base, shed_cx + s // 2, roof_base - roof_h + 2, "u" if s > 0 else "U", 1)
+    elif lv <= 4:
+        iso_pyramid(g, shed_cx, roof_base + 1, shed_rx + 2, shed_ry + 1, roof_h, "[", ")", "]", "(")
+        for ry_step in (2, 5):
+            if ry_step < roof_h:
+                t_r = ry_step / max(1, roof_h)
+                rrx = max(2, int(round((shed_rx + 1) * (1.0 - t_r))))
+                rry = max(1, int(round((shed_ry + 1) * (1.0 - t_r))))
+                add_iso_band(g, shed_cx, roof_base + 1 - ry_step, rrx, rry, "]", "(")
+        if lv >= 3:
+            draw_line(g, shed_cx, roof_base - roof_h + 1, shed_cx, roof_base + 2, "B" if lv == 3 else "O", 1)
+    else:
+        r_l = "[" if lv == 5 else ("@" if lv == 6 else "]")
+        r_r = "(" if lv == 5 else ("&" if lv == 6 else ")")
+        r_ridge = "O"
+        iso_pyramid(g, shed_cx, roof_base + 1, shed_rx + 2, shed_ry + 1, roof_h, r_l, r_r, r_ridge, "{" if lv == 7 else "(")
+        for ry_step in (2, 5, 8):
+            if ry_step < roof_h:
+                t_r = ry_step / max(1, roof_h)
+                rrx = max(2, int(round((shed_rx + 1) * (1.0 - t_r))))
+                rry = max(1, int(round((shed_ry + 1) * (1.0 - t_r))))
+                add_iso_band(g, shed_cx, roof_base + 1 - ry_step, rrx, rry, "O", "y")
+        if lv == 7:
+            draw_crown_ornament(g, shed_cx, max(2, roof_base - roof_h - 3))
+
+    if lv >= 2:
+        ch_x = shed_cx - 7
+        ch_y = roof_base - 1
+        ch_h = 7 + (lv >= 4) + (lv >= 6)
+        iso_prism(g, ch_x, ch_y, 3, 2, ch_h, tr_hi if lv >= 4 else st_top, st_left, st_right, "k")
+        if lv >= 4:
+            add_iso_band(g, ch_x, ch_y - ch_h + 2, 3, 2, "O", "Y")
+        sm_y = ch_y - ch_h - 2
+        if lv <= 4:
+            fill_ellipse(g, ch_x, sm_y, 3, 2, "X")
+            fill_ellipse(g, ch_x + 2, max(3, sm_y - 3), 2, 2, "I")
+        elif lv == 5:
+            fill_ellipse(g, ch_x, sm_y, 3, 2, "Z")
+            fill_ellipse(g, ch_x + 2, max(3, sm_y - 3), 2, 2, "A")
+        else:
+            draw_ember_cluster(g, ch_x, max(4, sm_y - 1), "!", "N", "n")
+            draw_ember_cluster(g, max(8, ch_x - 4), max(4, sm_y - 3), "!", "N", "R")
+
+    crane_x = 42
+    crane_base = pad_y + 1
+    crane_top = 15 - (lv >= 4) - (lv >= 6)
+    jib_tip_x = 54 + (lv >= 5)
+    jib_tip_y = crane_top + 2
+
+    if lv == 1:
+        fill_rect(g, crane_x - 1, crane_top, 4, crane_base - crane_top + 1, "{")
+        fill_rect(g, crane_x, crane_top + 1, 1, crane_base - crane_top - 1, "U")
+        fill_rect(g, crane_x + 1, crane_top + 1, 1, crane_base - crane_top - 1, "w")
+        fill_rect(g, crane_x - 1, jib_tip_y - 1, jib_tip_x - crane_x + 2, 4, "{")
+        fill_rect(g, crane_x, jib_tip_y, jib_tip_x - crane_x, 1, "U")
+        fill_rect(g, crane_x, jib_tip_y + 1, jib_tip_x - crane_x, 1, "w")
+        draw_line(g, crane_x + 2, jib_tip_y + 6, crane_x + 8, jib_tip_y + 2, "{", 2)
+        draw_line(g, crane_x + 2, jib_tip_y + 6, crane_x + 8, jib_tip_y + 2, "W", 1)
+        draw_line(g, jib_tip_x - 2, jib_tip_y + 3, jib_tip_x - 2, jib_tip_y + 11, "b", 1)
+        fill_rect(g, jib_tip_x - 3, jib_tip_y + 11, 3, 2, "I")
+        fill_rect(g, jib_tip_x - 5, jib_tip_y + 13, 7, 4, "{")
+        fill_rect(g, jib_tip_x - 4, jib_tip_y + 14, 5, 1, "U")
+        fill_rect(g, jib_tip_x - 4, jib_tip_y + 15, 5, 1, "w")
+    elif lv <= 4:
+        mast_hi = "I" if lv == 2 else ("B" if lv == 3 else "O")
+        mast_mid = "i" if lv == 2 else ("H" if lv == 3 else "Y")
+        mast_lo = "j" if lv == 2 else ("F" if lv == 3 else "y")
+        iso_prism(g, crane_x + 1, crane_base + 1, 3, 2, 4, mast_hi, mast_mid, mast_lo, "k")
+        fill_rect(g, crane_x - 1, crane_top, 5, crane_base - crane_top - 2, "k")
+        fill_rect(g, crane_x, crane_top + 1, 1, crane_base - crane_top - 3, mast_hi)
+        fill_rect(g, crane_x + 1, crane_top + 1, 1, crane_base - crane_top - 3, mast_mid)
+        fill_rect(g, crane_x + 2, crane_top + 1, 1, crane_base - crane_top - 3, mast_lo)
+        fill_rect(g, crane_x - 1, jib_tip_y - 2, jib_tip_x - crane_x + 2, 4, "k")
+        fill_rect(g, crane_x, jib_tip_y - 1, jib_tip_x - crane_x, 1, mast_hi)
+        fill_rect(g, crane_x, jib_tip_y, jib_tip_x - crane_x, 1, mast_mid)
+        draw_line(g, crane_x + 2, jib_tip_y + 6, crane_x + 9, jib_tip_y + 1, "k", 2)
+        draw_line(g, crane_x + 2, jib_tip_y + 6, crane_x + 9, jib_tip_y + 1, mast_hi, 1)
+        draw_gear_wheel(g, crane_x + 1, crane_top + 7, "O", "Y", "o", "{")
+        draw_line(g, jib_tip_x - 2, jib_tip_y + 2, jib_tip_x - 2, jib_tip_y + 11, "J", 1)
+        blk_top = "L" if lv <= 3 else "4"
+        blk_l = "S" if lv <= 3 else "5"
+        blk_r = "D" if lv <= 3 else "6"
+        iso_prism(g, jib_tip_x - 2, jib_tip_y + 16, 4, 2, 4, blk_top, blk_l, blk_r, "k")
+        if lv == 4:
+            add_iso_band(g, jib_tip_x - 2, jib_tip_y + 14, 4, 2, "O", "Y")
+    else:
+        iso_prism(g, crane_x + 1, crane_base + 1, 4, 2, 5, "O", "Y", "y", "{")
+        fill_rect(g, crane_x - 1, crane_top, 5, crane_base - crane_top - 3, "{")
+        fill_rect(g, crane_x, crane_top + 1, 1, crane_base - crane_top - 4, "O")
+        fill_rect(g, crane_x + 1, crane_top + 1, 1, crane_base - crane_top - 4, "Y")
+        fill_rect(g, crane_x + 2, crane_top + 1, 1, crane_base - crane_top - 4, "y")
+        fill_rect(g, crane_x - 1, jib_tip_y - 2, jib_tip_x - crane_x + 2, 4, "{")
+        fill_rect(g, crane_x, jib_tip_y - 1, jib_tip_x - crane_x, 1, "O")
+        fill_rect(g, crane_x, jib_tip_y, jib_tip_x - crane_x, 1, "Y")
+        draw_line(g, crane_x + 2, jib_tip_y + 7, crane_x + 9, jib_tip_y + 1, "{", 2)
+        draw_line(g, crane_x + 2, jib_tip_y + 7, crane_x + 9, jib_tip_y + 1, "O", 1)
+        draw_gear_wheel(g, crane_x + 1, crane_top + 8, "O", "Y", "o", "{")
+        set_px(g, crane_x + 1, crane_top + 8, "$" if lv >= 7 else "C")
+        draw_line(g, jib_tip_x - 2, jib_tip_y + 2, jib_tip_x - 2, jib_tip_y + 10, "O", 1)
+        if lv == 5:
+            draw_crystal(g, jib_tip_x - 2, jib_tip_y + 14, 4, 5, 4, "Z", "A", "a", "^")
+        elif lv == 6:
+            draw_crystal(g, jib_tip_x - 2, jib_tip_y + 14, 4, 5, 4, "!", "N", "r", "^")
+        else:
+            draw_crystal(g, jib_tip_x - 2, jib_tip_y + 14, 5, 6, 4, "$", "C", "c", "^")
+
+    wb_x = 22
+    wb_y = 48
+    if lv <= 4:
+        iso_prism(g, wb_x, wb_y, 6, 3, 4, "U", "W", "w", "{")
+        fill_diamond(g, wb_x, wb_y - 4, 4, 2, "b")
+        draw_line(g, wb_x - 2, wb_y - 4, wb_x + 2, wb_y - 4, "C", 1)
+        set_px(g, wb_x, wb_y - 5, "$")
+        set_px(g, wb_x - 1, wb_y - 4, "$")
+        set_px(g, wb_x + 1, wb_y - 3, "c")
+    else:
+        iso_prism(g, wb_x, wb_y, 6, 3, 5, "O", "5" if lv < 7 else "*", "6" if lv < 7 else "~", "{")
+        fill_diamond(g, wb_x, wb_y - 5, 5, 2, "q")
+        fill_diamond(g, wb_x, wb_y - 5, 3, 1, "$")
+        draw_line(g, wb_x - 2, wb_y - 6, wb_x + 2, wb_y - 6, "C", 1)
+        draw_line(g, wb_x, wb_y - 8, wb_x, wb_y - 5, "$", 1)
+        set_px(g, wb_x, wb_y - 8, "^")
+        if lv == 7:
+            draw_line(g, wb_x - 3, wb_y - 7, wb_x + 3, wb_y - 7, "$", 1)
+            set_px(g, wb_x, wb_y - 9, "^")
+
+    anv_x = 34
+    anv_y = 50
+    fill_rect(g, anv_x - 3, anv_y - 2, 7, 3, "k")
+    fill_rect(g, anv_x - 2, anv_y - 1, 5, 1, "j" if lv <= 4 else "y")
+    fill_rect(g, anv_x - 4, anv_y - 5, 9, 3, "k")
+    fill_rect(g, anv_x - 3, anv_y - 4, 7, 2, "i" if lv <= 4 else "Y")
+    fill_rect(g, anv_x - 3, anv_y - 4, 4, 1, "J" if lv <= 4 else "O")
+    set_px(g, anv_x + 4, anv_y - 4, "I" if lv <= 4 else "O")
+
+    if lv >= 2:
+        stk_x = 43
+        stk_y = 47
+        if lv <= 4:
+            iso_prism(g, stk_x, stk_y, 4, 2, 3, "U", "W", "w", "{")
+            iso_prism(g, stk_x - 2, stk_y - 3, 3, 2, 2, "L" if lv < 4 else "4", "S" if lv < 4 else "5", "D" if lv < 4 else "6", "k")
+        else:
+            iso_prism(g, stk_x, stk_y, 4, 2, 3, "O" if lv == 7 else "4", "Y" if lv == 7 else "5", "y" if lv == 7 else "6", "{")
+            iso_prism(g, stk_x - 1, stk_y - 3, 3, 2, 3, "^" if lv == 7 else "O", "*" if lv == 7 else "Y", "~" if lv == 7 else "y", "{")
+
+    if lv == 6:
+        draw_ember_cluster(g, 11, 20, "!", "N", "n")
+        draw_ember_cluster(g, 33, 18, "!", "N", "R")
+    elif lv == 7:
+        draw_ember_cluster(g, 10, 21, "!", "N", "n")
+        draw_ember_cluster(g, 34, 21, "!", "N", "R")
+        draw_mote(g, 57, 21, "$", "^")
+        draw_mote(g, 9, 34, "$", "^")
+    return g
+
+
+def make_builder_actor(pose: str = "walk") -> list[list[str]]:
+    g = blank(24, 24)
+    if pose == "walk":
+        fill_rect(g, 6, 19, 4, 2, "w")
+        fill_rect(g, 7, 19, 2, 2, "W")
+        fill_rect(g, 7, 21, 3, 1, "u")
+        fill_rect(g, 13, 19, 4, 3, "u")
+        fill_rect(g, 13, 19, 3, 2, "w")
+        fill_rect(g, 13, 21, 4, 1, "u")
+
+        fill_rect(g, 5, 13, 3, 4, "E")
+        fill_rect(g, 5, 16, 2, 1, "t")
+        fill_rect(g, 14, 12, 3, 3, "e")
+        set_px(g, 16, 12, "t")
+
+        fill_rect(g, 8, 12, 6, 7, "W")
+        fill_rect(g, 8, 12, 3, 7, "U")
+        fill_rect(g, 12, 12, 2, 7, "w")
+        fill_rect(g, 8, 11, 2, 2, "E")
+        fill_rect(g, 12, 11, 2, 2, "e")
+        fill_rect(g, 9, 12, 4, 2, "U")
+        fill_rect(g, 8, 15, 6, 1, "u")
+        fill_rect(g, 10, 15, 2, 2, "Y")
+        set_px(g, 10, 15, "O")
+        set_px(g, 11, 16, "o")
+
+        fill_rect(g, 8, 7, 6, 4, "t")
+        fill_rect(g, 12, 7, 2, 4, "T")
+        set_px(g, 10, 8, "k")
+        set_px(g, 13, 8, "k")
+        fill_rect(g, 8, 10, 6, 1, "w")
+        fill_rect(g, 9, 10, 3, 1, "W")
+
+        fill_rect(g, 7, 5, 8, 2, "Y")
+        fill_rect(g, 8, 3, 6, 3, "Y")
+        fill_rect(g, 8, 3, 3, 2, "O")
+        fill_rect(g, 12, 4, 2, 2, "y")
+        fill_rect(g, 13, 6, 2, 1, "o")
+        fill_rect(g, 10, 2, 2, 2, "O")
+
+        draw_line(g, 15, 13, 19, 8, "W", 1)
+        draw_line(g, 16, 13, 19, 9, "u", 1)
+        fill_rect(g, 17, 4, 5, 4, "Y")
+        fill_rect(g, 17, 4, 3, 2, "O")
+        fill_rect(g, 20, 6, 2, 2, "y")
+        set_px(g, 21, 7, "o")
+
+        add_outline(g, "{", {"."})
+    else:
+        fill_rect(g, 7, 19, 3, 3, "w")
+        fill_rect(g, 7, 19, 2, 2, "W")
+        fill_rect(g, 7, 21, 3, 1, "u")
+        fill_rect(g, 13, 19, 3, 3, "u")
+        fill_rect(g, 13, 19, 2, 2, "w")
+        fill_rect(g, 13, 21, 3, 1, "u")
+
+        fill_rect(g, 8, 12, 6, 7, "W")
+        fill_rect(g, 8, 12, 3, 7, "U")
+        fill_rect(g, 12, 12, 2, 7, "w")
+        fill_rect(g, 8, 11, 2, 2, "E")
+        fill_rect(g, 12, 11, 2, 2, "e")
+        fill_rect(g, 9, 12, 4, 2, "U")
+        fill_rect(g, 8, 15, 6, 1, "u")
+        fill_rect(g, 10, 15, 2, 2, "Y")
+        set_px(g, 10, 15, "O")
+        set_px(g, 11, 16, "o")
+
+        fill_rect(g, 13, 12, 3, 4, "E")
+        fill_rect(g, 15, 13, 2, 3, "t")
+
+        fill_rect(g, 9, 7, 6, 4, "t")
+        fill_rect(g, 13, 7, 2, 4, "T")
+        set_px(g, 11, 8, "k")
+        set_px(g, 14, 8, "k")
+        fill_rect(g, 9, 10, 6, 1, "w")
+        fill_rect(g, 10, 10, 3, 1, "W")
+
+        fill_rect(g, 8, 5, 8, 2, "Y")
+        fill_rect(g, 9, 3, 6, 3, "Y")
+        fill_rect(g, 9, 3, 3, 2, "O")
+        fill_rect(g, 13, 4, 2, 2, "y")
+        fill_rect(g, 14, 6, 2, 1, "o")
+        fill_rect(g, 11, 2, 2, 2, "O")
+
+        fill_rect(g, 14, 16, 4, 2, "w")
+        draw_line(g, 15, 14, 19, 16, "W", 1)
+        draw_line(g, 15, 15, 18, 17, "u", 1)
+        fill_rect(g, 17, 15, 5, 4, "Y")
+        fill_rect(g, 17, 15, 3, 2, "O")
+        fill_rect(g, 20, 17, 2, 2, "y")
+        set_px(g, 21, 18, "o")
+
+        add_outline(g, "{", {"."})
+
+        set_px(g, 20, 20, "^")
+        set_px(g, 19, 20, "O")
+        set_px(g, 21, 20, "O")
+        set_px(g, 22, 20, "!")
+        set_px(g, 20, 19, "O")
+        set_px(g, 20, 21, "O")
+        set_px(g, 20, 22, "Y")
+        set_px(g, 18, 20, "!")
+        set_px(g, 21, 19, "!")
+        set_px(g, 22, 18, "O")
+        set_px(g, 23, 17, "Y")
+    return g
+
+
 def main() -> None:
     static_specs = [
         ("tile.grass", "tile_grass.png", "tile", 16, 16, 1, 1, make_grass_tile()),
@@ -2496,6 +2859,8 @@ def main() -> None:
         ("portrait.herald.idle", "portrait_herald_idle.png", "portrait", 48, 48, 1, 1, make_herald_portrait("idle")),
         ("portrait.herald.talk", "portrait_herald_talk.png", "portrait", 48, 48, 1, 1, make_herald_portrait("talk")),
         ("portrait.herald.excited", "portrait_herald_excited.png", "portrait", 48, 48, 1, 1, make_herald_portrait("excited")),
+        ("actor.builder.walk", "actor_builder_walk.png", "actor", 24, 24, 1, 1, make_builder_actor("walk")),
+        ("actor.builder.hammer", "actor_builder_hammer.png", "actor", 24, 24, 1, 1, make_builder_actor("hammer")),
     ]
     building_specs = [
         ("building.core", "building_core", "building", 64, 76, 3, 3, make_core_building),
@@ -2514,6 +2879,7 @@ def main() -> None:
         ("offense.transcendent_shrine", "offense_transcendent_shrine", "offense", 64, 70, 3, 3, make_transcendent_shrine),
         ("offense.totem_forge", "offense_totem_forge", "offense", 64, 68, 3, 3, make_totem_forge),
         ("offense.awakening_chamber", "offense_awakening_chamber", "offense", 64, 72, 3, 3, make_awakening_chamber),
+        ("offense.builders_workshop", "offense_builders_workshop", "offense", 64, 64, 2, 2, make_builders_workshop),
         ("storage.token_vault", "storage_token_vault", "storage", 64, 64, 2, 2, make_token_vault),
         ("storage.essence_vessel", "storage_essence_vessel", "storage", 64, 64, 2, 2, make_essence_vessel),
     ]
@@ -2561,7 +2927,7 @@ def main() -> None:
             }
 
     manifest = {
-        "version": 6,
+        "version": 7,
         "perspective": "2.5d-isometric",
         "baseTilePixels": 16,
         "scaling": "nearest-neighbor",
@@ -2569,7 +2935,7 @@ def main() -> None:
         "sprites": sprites_manifest,
     }
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Generated {len(sprites_manifest)} sprites (29 static + 18 base + 126 level variants) and {MANIFEST_PATH}")
+    print(f"Generated {len(sprites_manifest)} sprites ({len(static_specs)} static + {len(building_specs)} base + {len(building_specs) * 7} level variants) and {MANIFEST_PATH}")
 
 
 if __name__ == "__main__":

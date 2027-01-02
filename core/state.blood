@@ -49,6 +49,15 @@ pub struct UpgradeOrder {
 }
 
 @derive(Copy, Eq, std.Json)
+pub struct QueuedUpgradeOrder {
+    pub building_id: u32
+    pub target_level: u8
+    pub duration_secs: u64
+    pub gold_cost: u64
+    pub elixir_cost: u64
+}
+
+@derive(Copy, Eq, std.Json)
 pub struct UnitLevels {
     pub heretics: u8
     pub sharpshooter: u8
@@ -77,6 +86,7 @@ pub struct VillageState {
     pub buildings: Vec<PlacedBuilding>
     pub traps: Vec<PlacedTrap>
     pub upgrades: Vec<UpgradeOrder>
+    pub queued_upgrades: Vec<QueuedUpgradeOrder>
     pub bench: Vec<BenchSlot>
     pub unit_levels: UnitLevels
     pub active_research: Option<ResearchOrder>
@@ -114,6 +124,10 @@ pub enum VillageError {
     BuildingLocked
     BuildingCountLimitReached
     InvalidLayout
+    QueueFull
+    BuildingAlreadyQueued
+    InstantUpgradeNotQueueable
+    QueuedUpgradeNotFound
 }
 
 @derive(Copy, Eq, Show)
@@ -186,10 +200,18 @@ pub fn building_upgrade_cost(kind: BuildingKind, current_level: u8) -> UpgradeCo
         }
         .Offense { kind: o_kind } => {
             let off = offense_building_def(o_kind, cur)
-            UpgradeCost {
-                gold: 0,
-                elixir: 200 * mult,
-                duration_secs: off.upgrade_secs
+            if o_kind is .BuildersWorkshop {
+                UpgradeCost {
+                    gold: 300 * mult,
+                    elixir: 0,
+                    duration_secs: off.upgrade_secs
+                }
+            } else {
+                UpgradeCost {
+                    gold: 0,
+                    elixir: 200 * mult,
+                    duration_secs: off.upgrade_secs
+                }
             }
         }
         .Storage { kind: s_kind } => {
@@ -280,6 +302,61 @@ pub fn max_awakening_chamber_level(state: VillageState) -> u8 {
         }
     }
     best
+}
+
+pub fn total_campaign_runes(state: VillageState) -> u32 {
+    let total: u32 = 0
+    for i in 0..state.campaign_stars.len() {
+        let s = state.campaign_stars[i]
+        let clamped = if s > 3 { 3 } else { s }
+        total += clamped.to_u32()
+    }
+    total
+}
+
+pub fn workshop_builder_bonus(state: VillageState) -> u8 {
+    let count: u8 = 0
+    for i in 0..state.buildings.len() {
+        let b = state.buildings[i]
+        if b.kind is .Offense { kind: .BuildersWorkshop } && b.level >= 1 {
+            if count < 2 {
+                count += 1
+            }
+        }
+    }
+    count
+}
+
+pub fn rune_builder_bonus(total_runes: u32) -> u8 {
+    if total_runes >= RUNE_BUILDER_MILESTONE_2 {
+        2
+    } else if total_runes >= RUNE_BUILDER_MILESTONE_1 {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn next_rune_builder_milestone(total_runes: u32) -> u32 {
+    if total_runes < RUNE_BUILDER_MILESTONE_1 {
+        RUNE_BUILDER_MILESTONE_1
+    } else if total_runes < RUNE_BUILDER_MILESTONE_2 {
+        RUNE_BUILDER_MILESTONE_2
+    } else {
+        0
+    }
+}
+
+pub fn effective_builder_count(state: VillageState) -> u8 {
+    let base = core_tier_spec(state.core_level).max_builders
+    let ws = workshop_builder_bonus(state)
+    let runes = rune_builder_bonus(total_campaign_runes(state))
+    let total = base + ws + runes
+    if total > MAX_EFFECTIVE_BUILDERS {
+        MAX_EFFECTIVE_BUILDERS
+    } else {
+        total
+    }
 }
 
 priv fn saturating_add_u64(a: u64, b: u64) -> u64 {
@@ -663,6 +740,134 @@ pub fn is_building_upgrading(state: VillageState, building_id: u32) -> bool {
     false
 }
 
+pub fn is_building_queued(state: VillageState, building_id: u32) -> bool {
+    for i in 0..state.queued_upgrades.len() {
+        if state.queued_upgrades[i].building_id == building_id {
+            return true
+        }
+    }
+    false
+}
+
+priv fn lowest_free_builder(state: VillageState) -> Option<u8> {
+    for b_id in 0..state.builder_count {
+        if !is_builder_busy(state, b_id) {
+            return .Some(b_id)
+        }
+    }
+    .None
+}
+
+priv fn dispatch_queued_upgrades(mut state: VillageState, start_time: u64) {
+    while !state.queued_upgrades.is_empty() {
+        let .Some(free_builder) = lowest_free_builder(state) else {
+            break
+        }
+        let q = state.queued_upgrades[0]
+        let rest: Vec<QueuedUpgradeOrder> = []
+        for i in 1..state.queued_upgrades.len() {
+            rest.push(state.queued_upgrades[i])
+        }
+        state.queued_upgrades = rest
+
+        let valid = if find_building_index(state, q.building_id) is .Some(b_idx) {
+            let b = state.buildings[b_idx]
+            let max_lv_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
+            b.level >= 1
+                && q.target_level == b.level + 1
+                && q.target_level <= max_lv_for_b
+                && q.duration_secs > 0
+                && !is_building_upgrading(state, q.building_id)
+        } else {
+            false
+        }
+
+        if valid {
+            let dur = if q.duration_secs > MAX_UPGRADE_SECS { MAX_UPGRADE_SECS } else { q.duration_secs }
+            state.upgrades.push(UpgradeOrder {
+                builder_id: free_builder,
+                building_id: q.building_id,
+                target_level: q.target_level,
+                started_at_secs: start_time,
+                duration_secs: dur
+            })
+        } else {
+            state.gold = saturating_add_u64(state.gold, q.gold_cost)
+            state.elixir = saturating_add_u64(state.elixir, q.elixir_cost)
+        }
+    }
+}
+
+pub fn queue_upgrade(mut state: VillageState, building_id: u32) fails { VillageError } {
+    let cap = effective_builder_count(state)
+    if state.queued_upgrades.len() >= cap.to_u64() {
+        fail .QueueFull
+    }
+    let .Some(idx) = find_building_index(state, building_id) else {
+        fail .BuildingNotFound
+    }
+    let building = state.buildings[idx]
+    if building.level < 1 {
+        fail .InvalidBuildingLevel
+    }
+    if building.level >= MAX_CORE_LEVEL {
+        fail .MaxCoreLevelReached
+    }
+    if building.kind is .Core {
+        if state.core_level >= MAX_CORE_LEVEL {
+            fail .MaxCoreLevelReached
+        }
+    } else if building.level >= state.core_level {
+        fail .MaxCoreLevelReached
+    }
+    if is_building_upgrading(state, building_id) {
+        fail .BuildingAlreadyUpgrading
+    }
+    if is_building_queued(state, building_id) {
+        fail .BuildingAlreadyQueued
+    }
+    let cost = building_upgrade_cost(building.kind, building.level)
+    if cost.duration_secs == 0 {
+        fail .InstantUpgradeNotQueueable
+    }
+    if state.gold < cost.gold || state.elixir < cost.elixir {
+        fail .InsufficientResources
+    }
+    state.builder_count = cap
+    state.gold -= cost.gold
+    state.elixir -= cost.elixir
+    state.queued_upgrades.push(QueuedUpgradeOrder {
+        building_id,
+        target_level: building.level + 1,
+        duration_secs: cost.duration_secs,
+        gold_cost: cost.gold,
+        elixir_cost: cost.elixir
+    })
+}
+
+pub fn cancel_queued_upgrade(mut state: VillageState, building_id: u32) fails { VillageError } {
+    let found_idx: Option<u64> = .None
+    for i in 0..state.queued_upgrades.len() {
+        if state.queued_upgrades[i].building_id == building_id {
+            found_idx = .Some(i)
+            break
+        }
+    }
+    let .Some(idx) = found_idx else {
+        fail .QueuedUpgradeNotFound
+    }
+    let order = state.queued_upgrades[idx]
+    let next_queue: Vec<QueuedUpgradeOrder> = []
+    for i in 0..state.queued_upgrades.len() {
+        if i != idx {
+            next_queue.push(state.queued_upgrades[i])
+        }
+    }
+    state.queued_upgrades = next_queue
+    state.gold = saturating_add_u64(state.gold, order.gold_cost)
+    state.elixir = saturating_add_u64(state.elixir, order.elixir_cost)
+}
+
 pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, duration_secs: u64) needs { SimClock } fails { VillageError } {
     if builder_id >= state.builder_count {
         fail .InvalidBuilderId
@@ -672,6 +877,9 @@ pub fn start_upgrade(mut state: VillageState, builder_id: u8, building_id: u32, 
     }
     if is_building_upgrading(state, building_id) {
         fail .BuildingAlreadyUpgrading
+    }
+    if is_building_queued(state, building_id) {
+        fail .BuildingAlreadyQueued
     }
     let .Some(idx) = find_building_index(state, building_id) else {
         fail .BuildingNotFound
@@ -722,6 +930,9 @@ pub fn start_upgrade_with_cost(mut state: VillageState, builder_id: u8, building
     }
     if is_building_upgrading(state, building_id) {
         fail .BuildingAlreadyUpgrading
+    }
+    if is_building_queued(state, building_id) {
+        fail .BuildingAlreadyQueued
     }
     let cost = building_upgrade_cost(building.kind, building.level)
     if state.gold < cost.gold || state.elixir < cost.elixir {
@@ -808,38 +1019,78 @@ pub fn advance_offline_progression(mut state: VillageState) -> u64 needs { SimCl
     while state.campaign_stars.len() < CAMPAIGN_COUNT.to_u64() {
         state.campaign_stars.push(0)
     }
-    let remaining: Vec<UpgradeOrder> = []
-    for i in 0..state.upgrades.len() {
-        let order = state.upgrades[i]
-        let completed = now >= order.started_at_secs && (now - order.started_at_secs) >= order.duration_secs
-        if completed {
-            if find_building_index(state, order.building_id) is .Some(b_idx) {
-                let b = state.buildings[b_idx]
-                let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
-                let step_cap = if b.level >= max_for_b { max_for_b } else { b.level + 1 }
-                let desired = if order.target_level > step_cap { step_cap } else { clamp_level(order.target_level) }
-                let next_lv = if desired < b.level { b.level } else { desired }
-                state.buildings[b_idx] = PlacedBuilding {
-                    id: b.id,
-                    kind: b.kind,
-                    level: next_lv,
-                    pos: b.pos,
-                    footprint: b.footprint,
-                    orb_mode: b.orb_mode
-                }
-                if b.kind is .Core {
-                    state.core_level = next_lv
-                    let new_tier = core_tier_spec(next_lv)
-                    if state.builder_count < new_tier.max_builders {
-                        state.builder_count = new_tier.max_builders
+    state.builder_count = effective_builder_count(state)
+    if now >= state.last_saved_timestamp {
+        dispatch_queued_upgrades(mut state, state.last_saved_timestamp)
+    }
+    loop {
+        let best_idx: Option<u64> = .None
+        let best_finish: u64 = 0
+        for i in 0..state.upgrades.len() {
+            let ord = state.upgrades[i]
+            if now >= ord.started_at_secs && (now - ord.started_at_secs) >= ord.duration_secs {
+                let finish_t = ord.started_at_secs + ord.duration_secs
+                let take = match best_idx {
+                    .None => true
+                    .Some(prev_i) => {
+                        if finish_t < best_finish {
+                            true
+                        } else if finish_t == best_finish {
+                            let prev = state.upgrades[prev_i]
+                            if ord.builder_id < prev.builder_id {
+                                true
+                            } else if ord.builder_id == prev.builder_id {
+                                ord.building_id < prev.building_id
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
                     }
                 }
+                if take {
+                    best_idx = .Some(i)
+                    best_finish = finish_t
+                }
             }
-        } else {
-            remaining.push(order)
         }
+        let .Some(win_idx) = best_idx else {
+            break
+        }
+        let order = state.upgrades[win_idx]
+        let next_upgrades: Vec<UpgradeOrder> = []
+        for i in 0..state.upgrades.len() {
+            if i != win_idx {
+                next_upgrades.push(state.upgrades[i])
+            }
+        }
+        state.upgrades = next_upgrades
+
+        if find_building_index(state, order.building_id) is .Some(b_idx) {
+            let b = state.buildings[b_idx]
+            let max_for_b = if b.kind is .Core { MAX_CORE_LEVEL } else { clamp_level(state.core_level) }
+            let step_cap = if b.level >= max_for_b { max_for_b } else { b.level + 1 }
+            let desired = if order.target_level > step_cap { step_cap } else { clamp_level(order.target_level) }
+            let next_lv = if desired < b.level { b.level } else { desired }
+            state.buildings[b_idx] = PlacedBuilding {
+                id: b.id,
+                kind: b.kind,
+                level: next_lv,
+                pos: b.pos,
+                footprint: b.footprint,
+                orb_mode: b.orb_mode
+            }
+            if b.kind is .Core {
+                state.core_level = next_lv
+            }
+        }
+        state.builder_count = effective_builder_count(state)
+        dispatch_queued_upgrades(mut state, best_finish)
     }
-    state.upgrades = remaining
+    if now >= state.last_saved_timestamp {
+        dispatch_queued_upgrades(mut state, now)
+    }
 
     if state.active_research is .Some(res) {
         let done = now >= res.started_at_secs && (now - res.started_at_secs) >= res.duration_secs
@@ -953,7 +1204,7 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
     let traps: Vec<PlacedTrap> = [
         PlacedTrap { id: 101, kind: .Landmines, level: 1, pos: GridPos { x: 17, y: 21 } }
     ]
-    VillageState {
+    let state = VillageState {
         core_level: 1,
         builder_count: 2,
         gold: 1_000,
@@ -962,11 +1213,14 @@ pub fn new_starter_village(created_at_secs: u64) -> VillageState {
         buildings,
         traps,
         upgrades: [],
+        queued_upgrades: [],
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
         campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0)
     }
+    state.builder_count = effective_builder_count(state)
+    state
 }
 
 pub fn new_raid(seed: u64, core_level: u8, bench: [BenchSlot]) -> RaidState {
@@ -1005,8 +1259,8 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
     if state.core_level < 1 || state.core_level > MAX_CORE_LEVEL {
         return false
     }
-    let tier = core_tier_spec(state.core_level)
-    if state.builder_count == 0 || state.builder_count > tier.max_builders {
+    let eff_builders = effective_builder_count(state)
+    if state.builder_count == 0 || state.builder_count > eff_builders || eff_builders > MAX_EFFECTIVE_BUILDERS {
         return false
     }
     if state.buildings.len() > 256 || state.traps.len() > 64 || state.bench.len() > 16 || state.campaign_stars.len() > 16 {
@@ -1064,6 +1318,26 @@ pub fn has_valid_upgrade_invariants(state: VillageState) -> bool {
                 return false
             }
             if a.building_id == b.building_id {
+                return false
+            }
+        }
+    }
+    if state.queued_upgrades.len() > eff_builders.to_u64() {
+        return false
+    }
+    for i in 0..state.queued_upgrades.len() {
+        let q = state.queued_upgrades[i]
+        if q.duration_secs == 0 || q.duration_secs > MAX_UPGRADE_SECS {
+            return false
+        }
+        if q.target_level < 2 || q.target_level > MAX_CORE_LEVEL {
+            return false
+        }
+        if is_building_upgrading(state, q.building_id) {
+            return false
+        }
+        for j in (i + 1)..state.queued_upgrades.len() {
+            if state.queued_upgrades[j].building_id == q.building_id {
                 return false
             }
         }

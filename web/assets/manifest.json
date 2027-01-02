@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "perspective": "2.5d-isometric",
   "baseTilePixels": 16,
   "scaling": "nearest-neighbor",
@@ -234,6 +234,22 @@
       "category": "portrait",
       "width": 48,
       "height": 48,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "actor.builder.walk": {
+      "path": "assets/sprites/actor_builder_walk.png",
+      "category": "actor",
+      "width": 24,
+      "height": 24,
+      "tilesW": 1,
+      "tilesH": 1
+    },
+    "actor.builder.hammer": {
+      "path": "assets/sprites/actor_builder_hammer.png",
+      "category": "actor",
+      "width": 24,
+      "height": 24,
       "tilesW": 1,
       "tilesH": 1
     },
@@ -1260,6 +1276,70 @@
       "height": 72,
       "tilesW": 3,
       "tilesH": 3
+    },
+    "offense.builders_workshop": {
+      "path": "assets/sprites/offense_builders_workshop.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv1": {
+      "path": "assets/sprites/offense_builders_workshop_lv1.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv2": {
+      "path": "assets/sprites/offense_builders_workshop_lv2.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv3": {
+      "path": "assets/sprites/offense_builders_workshop_lv3.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv4": {
+      "path": "assets/sprites/offense_builders_workshop_lv4.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv5": {
+      "path": "assets/sprites/offense_builders_workshop_lv5.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv6": {
+      "path": "assets/sprites/offense_builders_workshop_lv6.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "offense.builders_workshop.lv7": {
+      "path": "assets/sprites/offense_builders_workshop_lv7.png",
+      "category": "offense",
+      "width": 64,
+      "height": 64,
+      "tilesW": 2,
+      "tilesH": 2
     },
     "storage.token_vault": {
       "path": "assets/sprites/storage_token_vault.png",

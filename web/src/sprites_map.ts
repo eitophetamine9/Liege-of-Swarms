@@ -18,6 +18,7 @@ const OFFENSE_KEYS: Record<string, string> = {
   TranscendentShrine: "offense.transcendent_shrine",
   TotemForge: "offense.totem_forge",
   AwakeningChamber: "offense.awakening_chamber",
+  BuildersWorkshop: "offense.builders_workshop",
 };
 
 const STORAGE_KEYS: Record<string, string> = {
@@ -31,6 +32,13 @@ export const HERALD_PORTRAIT_KEYS: Record<HeraldMood, string> = {
   idle: "portrait.herald.idle",
   talk: "portrait.herald.talk",
   excited: "portrait.herald.excited",
+};
+
+export type BuilderPose = "walk" | "hammer";
+
+export const BUILDER_ACTOR_KEYS: Record<BuilderPose, string> = {
+  walk: "actor.builder.walk",
+  hammer: "actor.builder.hammer",
 };
 
 const TRAP_KEYS: Record<string, string> = {
@@ -85,6 +93,7 @@ export const DISPLAY_LABELS: Record<string, string> = {
   TranscendentShrine: "Transcendent Shrine",
   TotemForge: "Totem Forge",
   AwakeningChamber: "Awakening Chamber",
+  BuildersWorkshop: "Builder's Workshop",
   Landmines: "Landmines",
   PoisonousVines: "Poisonous Vines",
   Cloud: "Cloud",
@@ -145,6 +154,10 @@ export function buildingKindName(kind: BuildingKindJson): string {
 
 export function spriteKeyForHeraldPortrait(mood: HeraldMood): string {
   return HERALD_PORTRAIT_KEYS[mood];
+}
+
+export function spriteKeyForBuilder(pose: BuilderPose): string {
+  return BUILDER_ACTOR_KEYS[pose];
 }
 
 export function spriteKeyForTrap(kind: string): string {

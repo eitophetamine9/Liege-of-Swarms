@@ -2,9 +2,10 @@ import { loadAssetBundle, type AssetBundle, type LoadedSprite } from "./assets.j
 import { BgmManager, SoundManager } from "./audio.js";
 import {
   centerCameraOnGrid,
+  centerCameraOnTile,
   clampCamera,
+  getEffectiveMinZoom,
   MAX_CAMERA_ZOOM,
-  MIN_CAMERA_ZOOM,
   pickBuildingAtScreen,
   pickTrapAtScreen,
   pickWallArrowAtScreen,
@@ -377,16 +378,19 @@ function formatDuration(secs: number): string {
   return remSecs > 0 ? `${mins}m ${remSecs}s` : `${mins}m`;
 }
 
-function loadAndAdvanceVillage(core: LiegeCoreWasm, nowSecs: number): VillageStatePayload {
-  const saved = loadVillageLocal();
+function loadAndAdvanceVillage(
+  core: LiegeCoreWasm,
+  nowSecs: number,
+  saved: VillageStatePayload | null
+): { village: VillageStatePayload; loadedFromSaved: boolean } {
   if (saved) {
     try {
-      return core.advanceVillage(nowSecs, saved).village;
+      return { village: core.advanceVillage(nowSecs, saved).village, loadedFromSaved: true };
     } catch {
-      return core.starterVillage(nowSecs);
+      return { village: core.starterVillage(nowSecs), loadedFromSaved: false };
     }
   }
-  return core.starterVillage(nowSecs);
+  return { village: core.starterVillage(nowSecs), loadedFromSaved: false };
 }
 
 function frameCoreDestroyed(targetMap: VillageStatePayload, frame: RaidFramePayload | null): boolean {
@@ -422,6 +426,16 @@ async function boot(): Promise<void> {
   const raidHud = document.getElementById("raid-hud");
   const hudCoreMeta = document.getElementById("hud-core-meta");
   const hudActiveTimers = document.getElementById("hud-active-timers");
+  const btnOpenBuilders = document.getElementById("btn-open-builders") as HTMLButtonElement | null;
+  const hudBuildersLabel = document.getElementById("hud-builders-label");
+  const hudBuildersQueueBadge = document.getElementById("hud-builders-queue-badge");
+  const buildersPopover = document.getElementById("builders-popover");
+  const btnCloseBuildersPopover = document.getElementById("btn-close-builders-popover") as HTMLButtonElement | null;
+  const buildersCapacitySummary = document.getElementById("builders-capacity-summary");
+  const buildersActiveCount = document.getElementById("builders-active-count");
+  const buildersActiveList = document.getElementById("builders-active-list");
+  const buildersQueueCount = document.getElementById("builders-queue-count");
+  const buildersQueueList = document.getElementById("builders-queue-list");
   const hudGoldPill = document.getElementById("hud-gold-pill");
   const hudGold = document.getElementById("hud-gold");
   const hudGoldFill = document.getElementById("hud-gold-fill");
@@ -547,7 +561,7 @@ async function boot(): Promise<void> {
   try {
     [core, bundle, sfx, bgm] = await Promise.all([
       LiegeCoreWasm.load(`./wasm/liege_core.wasm?v=${EXPECTED_WASM_ABI}`),
-      loadAssetBundle("./assets/manifest.json?v=6"),
+      loadAssetBundle("./assets/manifest.json?v=7"),
       SoundManager.load("./assets/sfx/manifest.json?v=3"),
       BgmManager.load("./assets/bgm/manifest.json?v=1"),
     ]);
@@ -584,16 +598,25 @@ async function boot(): Promise<void> {
     canvas.width = nextW;
     canvas.height = nextH;
     if (preserveView && camera) {
-      camera = clampCamera(
-        canvas,
-        {
-          ...camera,
-          offsetX: Math.round(camera.offsetX + (nextW - oldW) / 2),
-          offsetY: Math.round(camera.offsetY + (nextH - oldH) / 2),
-        },
-        catalog.grid_width,
-        catalog.grid_height
-      );
+      const shifted: GridCamera = {
+        ...camera,
+        offsetX: Math.round(camera.offsetX + (nextW - oldW) / 2),
+        offsetY: Math.round(camera.offsetY + (nextH - oldH) / 2),
+      };
+      const minZoom = getEffectiveMinZoom(canvas, catalog.grid_width, catalog.grid_height);
+      if (shifted.zoom < minZoom) {
+        camera = zoomCameraAt(
+          canvas,
+          shifted,
+          minZoom,
+          nextW / 2,
+          nextH / 2,
+          catalog.grid_width,
+          catalog.grid_height
+        );
+      } else {
+        camera = clampCamera(canvas, shifted, catalog.grid_width, catalog.grid_height);
+      }
     }
   }
 
@@ -601,8 +624,22 @@ async function boot(): Promise<void> {
   canvas.height = Math.max(480, Math.floor(window.innerHeight));
 
   let nowSecs = Math.floor(Date.now() / 1000);
-  let village = loadAndAdvanceVillage(core, nowSecs);
+  const bootSaved = loadVillageLocal();
+  const bootLoaded = loadAndAdvanceVillage(core, nowSecs, bootSaved);
+  let village = bootLoaded.village;
   saveVillageLocal(village);
+  let bootCompletedUpgrades = 0;
+  let bootResearchDone = false;
+  if (bootSaved && bootLoaded.loadedFromSaved) {
+    const prevLevels = new Map(bootSaved.buildings.map((b) => [b.id, b.level]));
+    for (const b of village.buildings) {
+      const before = prevLevels.get(b.id) ?? b.level;
+      if (b.level > before) {
+        bootCompletedUpgrades += b.level - before;
+      }
+    }
+    bootResearchDone = bootSaved.active_research !== null && village.active_research === null;
+  }
   let unitStatsReport: UnitStatsReportPayload = core.unitStats(village);
   let villageLimits: VillageLimitsReportPayload = core.villageLimits(village);
 
@@ -618,6 +655,7 @@ async function boot(): Promise<void> {
   let hoveredWallArrowIdx: number | null = null;
   let wallChainDrag: WallChainDragState | null = null;
   let audioMixerOpen = false;
+  let buildersPopoverOpen = false;
   let activeModal: ActiveModal = null;
 
   let draftBuildings: PlacedBuildingPayload[] = [];
@@ -786,6 +824,9 @@ async function boot(): Promise<void> {
     if (audioMixerOpen === open) {
       return;
     }
+    if (open) {
+      setBuildersPopoverOpen(false, false);
+    }
     audioMixerOpen = open;
     audioMixerPopover?.classList.toggle("hidden", !open);
     btnOpenAudio?.setAttribute("aria-expanded", open ? "true" : "false");
@@ -793,6 +834,241 @@ async function boot(): Promise<void> {
     if (open) {
       syncAudioButtons();
       positionAudioMixer();
+    }
+    if (playAudio) {
+      sfx.play(open ? "panel_open" : "panel_close", 0.03);
+    }
+  }
+
+  function positionBuildersPopover(): void {
+    if (!buildersPopover || !buildersPopoverOpen) {
+      return;
+    }
+    let topPx = 88;
+    let leftPx = 16;
+    if (btnOpenBuilders) {
+      const rect = btnOpenBuilders.getBoundingClientRect();
+      if (rect.height > 0) {
+        topPx = Math.round(rect.bottom + 8);
+        leftPx = Math.round(rect.left);
+      }
+    }
+    const popW = buildersPopover.offsetWidth || 360;
+    const popH = buildersPopover.offsetHeight || 280;
+    const maxLeft = Math.max(12, window.innerWidth - popW - 12);
+    const maxTop = Math.max(12, window.innerHeight - popH - 12);
+    buildersPopover.style.left = `${Math.max(12, Math.min(maxLeft, leftPx))}px`;
+    buildersPopover.style.top = `${Math.max(12, Math.min(maxTop, topPx))}px`;
+  }
+
+  function updateBuildersPopoverTimers(): void {
+    if (!buildersPopoverOpen || !buildersActiveList) {
+      return;
+    }
+    const timerEls = buildersActiveList.querySelectorAll<HTMLElement>("[data-builder-end-secs]");
+    for (const el of timerEls) {
+      const endSecs = Number(el.dataset.builderEndSecs ?? "0");
+      const rem = Math.max(0, endSecs - nowSecs);
+      el.textContent = `${formatDuration(rem)} left`;
+    }
+  }
+
+  function renderBuildersPopover(): void {
+    if (!buildersCapacitySummary || !buildersActiveList || !buildersQueueList) {
+      return;
+    }
+    refreshCoreReports();
+    const maxBuilders = Math.max(village.builder_count, villageLimits.max_builders ?? village.builder_count);
+    const freeBuilders = Math.max(0, maxBuilders - village.upgrades.length);
+    const coreBuilders = villageLimits.core_builders ?? maxBuilders;
+    const workshopBuilders = villageLimits.workshop_builders ?? 0;
+    const runeBuilders = villageLimits.rune_builders ?? 0;
+    const totalRunes = villageLimits.total_runes ?? village.campaign_stars.reduce((acc, s) => acc + s, 0);
+    const nextRuneAt = villageLimits.next_rune_builder_at ?? 0;
+
+    const topRow = document.createElement("div");
+    topRow.className = "flex items-center justify-between gap-2";
+    const totalLabel = document.createElement("span");
+    totalLabel.className = "font-crest text-xs font-bold text-[#f6efe4]";
+    totalLabel.textContent = "Available Builders";
+    const totalVal = document.createElement("span");
+    totalVal.className =
+      freeBuilders > 0
+        ? "font-num text-sm font-extrabold text-[#7be6ed]"
+        : "font-num text-sm font-extrabold text-[#f7d66b]";
+    totalVal.textContent = `${freeBuilders} / ${maxBuilders} Free`;
+    topRow.append(totalLabel, totalVal);
+
+    const breakdown = document.createElement("div");
+    breakdown.className = "font-num text-xs font-semibold text-[#e6dccb]";
+    breakdown.textContent = `Core: ${coreBuilders} | Workshops: ${workshopBuilders} | Runes: ${runeBuilders}`;
+
+    const milestone = document.createElement("div");
+    milestone.className =
+      nextRuneAt > 0
+        ? "font-num text-[11px] font-bold text-[#f7d66b]"
+        : "font-num text-[11px] font-bold text-[#7be6ed]";
+    milestone.textContent =
+      nextRuneAt > 0
+        ? `Next Rune Builder at ${nextRuneAt} Runes (${totalRunes}/${nextRuneAt})`
+        : `Max Rune Builders Unlocked! (${totalRunes} Runes)`;
+
+    buildersCapacitySummary.replaceChildren(topRow, breakdown, milestone);
+
+    if (buildersActiveCount) {
+      buildersActiveCount.textContent = `${village.upgrades.length} / ${maxBuilders}`;
+    }
+    if (village.upgrades.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "clash-pill px-3 py-2 font-num text-xs text-[#bfb4a3]";
+      empty.textContent = "All Builders are currently idle.";
+      buildersActiveList.replaceChildren(empty);
+    } else {
+      const activeRows: HTMLElement[] = [];
+      for (const up of village.upgrades) {
+        const b = village.buildings.find((item) => item.id === up.building_id);
+        const kindName = b ? buildingKindName(b.kind) : "Building";
+        const row = document.createElement("div");
+        row.className = "builder-item-row";
+
+        const left = document.createElement("div");
+        left.className = "flex items-center gap-2.5 min-w-0 flex-1";
+        if (b) {
+          const sp = resolveBuildingSprite(bundle, b.kind, Math.max(1, b.level));
+          if (sp) {
+            const img = document.createElement("img");
+            img.src = `./${sp.entry.path}`;
+            img.alt = labelFor(kindName);
+            img.className = "pixelated w-8 h-8 object-contain shrink-0";
+            left.append(img);
+          }
+        }
+        const meta = document.createElement("div");
+        meta.className = "min-w-0 flex-1";
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-xs font-bold text-[#f6efe4] truncate";
+        nameEl.textContent =
+          b && b.level === 0
+            ? `${labelFor(kindName)} (Constructing Lv 1)`
+            : `${labelFor(kindName)} -> Lv ${up.target_level}`;
+        const timerEl = document.createElement("div");
+        timerEl.className = "font-num text-[11px] font-bold text-[#7be6ed]";
+        const endSecs = up.started_at_secs + up.duration_secs;
+        timerEl.dataset.builderEndSecs = String(endSecs);
+        timerEl.textContent = `${formatDuration(Math.max(0, endSecs - nowSecs))} left`;
+        meta.append(nameEl, timerEl);
+        left.append(meta);
+
+        const focusBtn = document.createElement("button");
+        focusBtn.type = "button";
+        focusBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs shrink-0";
+        focusBtn.textContent = "FOCUS";
+        focusBtn.addEventListener("click", () => {
+          if (!b || !canvas) {
+            return;
+          }
+          sfx.play("building_select", 0.05);
+          selectedBuildRule = null;
+          movingBuildingId = null;
+          selectedBuildingId = b.id;
+          camera = centerCameraOnTile(
+            canvas,
+            b.pos.x + b.footprint.w / 2,
+            b.pos.y + b.footprint.h / 2,
+            catalog.grid_width,
+            catalog.grid_height,
+            Math.max(camera.zoom, 1.35)
+          );
+          setBuildersPopoverOpen(false, false);
+          renderVillageHud();
+          updateCanvasCursor();
+        });
+
+        row.append(left, focusBtn);
+        activeRows.push(row);
+      }
+      buildersActiveList.replaceChildren(...activeRows);
+    }
+
+    if (buildersQueueCount) {
+      buildersQueueCount.textContent = `${village.queued_upgrades.length} / ${maxBuilders}`;
+    }
+    if (village.queued_upgrades.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "clash-pill px-3 py-2 font-num text-xs text-[#bfb4a3]";
+      empty.textContent = "No upgrades queued. Select a building while all Builders are busy to queue it for free.";
+      buildersQueueList.replaceChildren(empty);
+    } else {
+      const queueRows: HTMLElement[] = [];
+      for (const q of village.queued_upgrades) {
+        const b = village.buildings.find((item) => item.id === q.building_id);
+        const kindName = b ? buildingKindName(b.kind) : "Building";
+        const row = document.createElement("div");
+        row.className = "builder-item-row is-queued";
+
+        const left = document.createElement("div");
+        left.className = "flex items-center gap-2.5 min-w-0 flex-1";
+        if (b) {
+          const sp = resolveBuildingSprite(bundle, b.kind, Math.max(1, b.level));
+          if (sp) {
+            const img = document.createElement("img");
+            img.src = `./${sp.entry.path}`;
+            img.alt = labelFor(kindName);
+            img.className = "pixelated w-8 h-8 object-contain shrink-0";
+            left.append(img);
+          }
+        }
+        const meta = document.createElement("div");
+        meta.className = "min-w-0 flex-1";
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-xs font-bold text-[#f6efe4] truncate";
+        nameEl.textContent = `${labelFor(kindName)} -> Lv ${q.target_level}`;
+        const subEl = document.createElement("div");
+        subEl.className = "font-num text-[11px] font-semibold text-[#d9b4fa]";
+        subEl.textContent = `Duration ${formatDuration(q.duration_secs)} | 100% Refund on Cancel`;
+        meta.append(nameEl, subEl);
+        left.append(meta);
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "clash-btn clash-btn-crimson px-3 font-num text-xs shrink-0";
+        cancelBtn.textContent = "CANCEL";
+        cancelBtn.addEventListener("click", () => {
+          try {
+            village = core.cancelQueuedUpgrade(village, q.building_id);
+            saveVillageLocal(village);
+            sfx.play("ui_back", 0.04);
+            showToast(`Cancelled queued ${labelFor(kindName)} Lv ${q.target_level} (100% refunded)`);
+            renderVillageHud();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Cancel queue failed", true);
+          }
+        });
+
+        row.append(left, cancelBtn);
+        queueRows.push(row);
+      }
+      buildersQueueList.replaceChildren(...queueRows);
+    }
+
+    positionBuildersPopover();
+  }
+
+  function setBuildersPopoverOpen(open: boolean, playAudio = false): void {
+    if (buildersPopoverOpen === open) {
+      return;
+    }
+    if (open) {
+      setAudioMixerOpen(false, false);
+      cancelWallChainDrag(true);
+    }
+    buildersPopoverOpen = open;
+    buildersPopover?.classList.toggle("hidden", !open);
+    btnOpenBuilders?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      renderBuildersPopover();
+      positionBuildersPopover();
     }
     if (playAudio) {
       sfx.play(open ? "panel_open" : "panel_close", 0.03);
@@ -1039,7 +1315,10 @@ async function boot(): Promise<void> {
   }
 
   function canUpgradeAnyBuilding(): boolean {
-    const busyIds = new Set(village.upgrades.map((u) => u.building_id));
+    const busyIds = new Set([
+      ...village.upgrades.map((u) => u.building_id),
+      ...village.queued_upgrades.map((q) => q.building_id),
+    ]);
     const hasFreeBuilder = freeBuilderId(village) !== null;
     for (const b of village.buildings) {
       if (b.level === 0 || busyIds.has(b.id)) {
@@ -1395,9 +1674,21 @@ async function boot(): Promise<void> {
     const freeBuilders = Math.max(0, village.builder_count - village.upgrades.length);
     const totalMilestones = village.campaign_stars.reduce((acc, s) => acc + s, 0);
     const maxRunes = Math.max(1, campaigns.length) * 3;
+    const queuedCount = village.queued_upgrades.length;
 
     if (hudCoreMeta) {
-      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Builders ${freeBuilders}/${village.builder_count} | Army Cap ${villageLimits.army_capacity}`;
+      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Army Cap ${villageLimits.army_capacity}`;
+    }
+    if (hudBuildersLabel) {
+      hudBuildersLabel.textContent = `BUILDERS ${freeBuilders}/${village.builder_count}`;
+    }
+    if (hudBuildersQueueBadge) {
+      if (queuedCount > 0) {
+        hudBuildersQueueBadge.textContent = `+${queuedCount}Q`;
+        hudBuildersQueueBadge.classList.remove("hidden");
+      } else {
+        hudBuildersQueueBadge.classList.add("hidden");
+      }
     }
     updateResourceBar(hudGoldPill, hudGold, hudGoldFill, village.gold, villageLimits.max_gold);
     updateResourceBar(hudElixirPill, hudElixir, hudElixirFill, village.elixir, villageLimits.max_elixir);
@@ -1419,6 +1710,9 @@ async function boot(): Promise<void> {
 
     renderPlacementBanner();
     renderContextDock();
+    if (buildersPopoverOpen) {
+      renderBuildersPopover();
+    }
   }
 
   function renderPlacementBanner(): void {
@@ -1502,11 +1796,14 @@ async function boot(): Promise<void> {
     ctxTitle.textContent = isConstructing ? `${labelFor(kindName)} (Constructing)` : `${labelFor(kindName)} (Lv ${b.level})`;
 
     const activeUp = village.upgrades.find((u) => u.building_id === b.id);
+    const queuedOrder = village.queued_upgrades.find((q) => q.building_id === b.id);
     if (activeUp) {
       const rem = Math.max(0, activeUp.started_at_secs + activeUp.duration_secs - nowSecs);
       ctxSubtitle.textContent = isConstructing
         ? `Constructing Lv 1 (${formatDuration(rem)} left)`
         : `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
+    } else if (queuedOrder) {
+      ctxSubtitle.textContent = `Queued for Lv ${queuedOrder.target_level} (Waiting for free Builder)`;
     } else if (b.kind === "Wall") {
       const wallInfo = getWallBuildInfo();
       if (wallInfo && wallInfo.maxBuildable > 0) {
@@ -1545,58 +1842,104 @@ async function boot(): Promise<void> {
     });
     buttons.push(moveBtn);
 
-    if (!activeUp && !isConstructing) {
+    if (queuedOrder) {
+      const cancelQueueBtn = document.createElement("button");
+      cancelQueueBtn.type = "button";
+      cancelQueueBtn.className = "clash-btn clash-btn-crimson px-3 font-num text-xs";
+      cancelQueueBtn.textContent = "CANCEL QUEUE (100% REFUND)";
+      cancelQueueBtn.addEventListener("click", () => {
+        try {
+          village = core.cancelQueuedUpgrade(village, b.id);
+          saveVillageLocal(village);
+          sfx.play("ui_back", 0.04);
+          showToast(`Cancelled queued ${labelFor(kindName)} Lv ${queuedOrder.target_level} (100% refunded)`);
+          renderVillageHud();
+        } catch (err) {
+          sfx.play("ui_error", 0.02);
+          showToast(err instanceof Error ? err.message : "Cancel queue failed", true);
+        }
+      });
+      buttons.push(cancelQueueBtn);
+    } else if (!activeUp && !isConstructing) {
       const maxForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
       const preview = core.buildingUpgradeCost(b.kind, b.level);
       const isInstant = preview.duration_secs === 0;
       const hasBuilder = isInstant || freeBuilderId(village) !== null;
       const canAfford = village.gold >= preview.gold && village.elixir >= preview.elixir;
-      const canUp = b.level < maxForB && hasBuilder && canAfford;
-      const costStr = preview.gold > 0 ? `${preview.gold} Swarm Tokens` : `${preview.elixir} Swarm Essence`;
+      const costStr = formatBuildCost(preview.gold, preview.elixir);
 
-      const upBtn = document.createElement("button");
-      upBtn.type = "button";
-      upBtn.disabled = !canUp;
-      if (canUp) {
-        upBtn.dataset.tutorialUpgradeBtn = "true";
-      }
-      upBtn.className = "clash-btn clash-btn-emerald px-3 font-num text-xs";
-      upBtn.textContent =
-        b.level >= maxForB
-          ? b.level >= catalog.max_core_level
-            ? "MAX LV 7"
-            : "UPG CORE FIRST"
-          : !hasBuilder
-            ? "NO BUILDER"
+      if (!isInstant && b.level < maxForB && !hasBuilder) {
+        if (village.queued_upgrades.length < village.builder_count) {
+          const queueBtn = document.createElement("button");
+          queueBtn.type = "button";
+          queueBtn.disabled = !canAfford;
+          queueBtn.className = "clash-btn clash-btn-arcane px-3 font-num text-xs";
+          queueBtn.textContent = `QUEUE LV ${b.level + 1} (${costStr}, ${formatDuration(preview.duration_secs)})`;
+          queueBtn.addEventListener("click", () => {
+            try {
+              village = core.queueUpgrade(village, b.id);
+              saveVillageLocal(village);
+              sfx.play("ui_confirm", 0.04);
+              showToast(`Queued ${labelFor(kindName)} Lv ${b.level + 1} (starts when a Builder finishes)`);
+              renderVillageHud();
+            } catch (err) {
+              sfx.play("ui_error", 0.02);
+              showToast(err instanceof Error ? err.message : "Queue upgrade rejected", true);
+            }
+          });
+          buttons.push(queueBtn);
+        } else {
+          const fullBtn = document.createElement("button");
+          fullBtn.type = "button";
+          fullBtn.disabled = true;
+          fullBtn.className = "clash-btn clash-btn-stone px-3 font-num text-xs";
+          fullBtn.textContent = "QUEUE FULL";
+          buttons.push(fullBtn);
+        }
+      } else {
+        const canUp = b.level < maxForB && hasBuilder && canAfford;
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.disabled = !canUp;
+        if (canUp) {
+          upBtn.dataset.tutorialUpgradeBtn = "true";
+        }
+        upBtn.className = "clash-btn clash-btn-emerald px-3 font-num text-xs";
+        upBtn.textContent =
+          b.level >= maxForB
+            ? b.level >= catalog.max_core_level
+              ? "MAX LV 7"
+              : "UPG CORE FIRST"
             : isInstant
               ? `UPGRADE LV ${b.level + 1} (${costStr}, Instant)`
               : `UPGRADE (${costStr}, ${formatDuration(preview.duration_secs)})`;
-      upBtn.addEventListener("click", () => {
-        const bId = isInstant ? 0 : freeBuilderId(village);
-        if (bId === null) {
-          sfx.play("ui_error", 0.02);
-          showToast("No free builders available", true);
-          return;
-        }
-        const targetLv = b.level + 1;
-        try {
-          village = core.startUpgradeAuto(nowSecs, village, bId, b.id);
-          saveVillageLocal(village);
-          if (isInstant) {
-            sfx.play("upgrade_done", 0.03);
-            showToast(`Upgraded ${labelFor(kindName)} to Lv ${targetLv}!`);
-          } else {
-            sfx.play("upgrade_start", 0.04);
-            showToast(`Upgrading ${labelFor(kindName)} to Lv ${targetLv}`);
+        upBtn.addEventListener("click", () => {
+          const bId = isInstant ? 0 : freeBuilderId(village);
+          if (bId === null) {
+            sfx.play("ui_error", 0.02);
+            showToast("No free builders available", true);
+            return;
           }
-          renderVillageHud();
-          tutorial?.onUpgradeAction();
-        } catch (err) {
-          sfx.play("ui_error", 0.02);
-          showToast(err instanceof Error ? err.message : "Upgrade rejected", true);
-        }
-      });
-      buttons.push(upBtn);
+          const targetLv = b.level + 1;
+          try {
+            village = core.startUpgradeAuto(nowSecs, village, bId, b.id);
+            saveVillageLocal(village);
+            if (isInstant) {
+              sfx.play("upgrade_done", 0.03);
+              showToast(`Upgraded ${labelFor(kindName)} to Lv ${targetLv}!`);
+            } else {
+              sfx.play("upgrade_start", 0.04);
+              showToast(`Upgrading ${labelFor(kindName)} to Lv ${targetLv}`);
+            }
+            renderVillageHud();
+            tutorial?.onUpgradeAction();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Upgrade rejected", true);
+          }
+        });
+        buttons.push(upBtn);
+      }
     }
 
     if (!isConstructing) {
@@ -1652,6 +1995,16 @@ async function boot(): Promise<void> {
             openModal("forge");
           });
           buttons.push(forgeBtn);
+        } else if (ok === "BuildersWorkshop") {
+          const buildersBtn = document.createElement("button");
+          buildersBtn.type = "button";
+          buildersBtn.dataset.buildersTrigger = "true";
+          buildersBtn.className = "clash-btn clash-btn-gold px-3.5 font-num text-xs";
+          buildersBtn.textContent = "BUILDERS";
+          buildersBtn.addEventListener("click", () => {
+            setBuildersPopoverOpen(!buildersPopoverOpen, true);
+          });
+          buttons.push(buildersBtn);
         }
       } else if (typeof b.kind === "object" && "Defense" in b.kind && b.kind.Defense.kind === "WrathfulOrb") {
         const orbBtn = document.createElement("button");
@@ -1716,6 +2069,7 @@ async function boot(): Promise<void> {
 
   function openModal(kind: Exclude<ActiveModal, null>): void {
     setAudioMixerOpen(false, false);
+    setBuildersPopoverOpen(false, false);
     cancelWallChainDrag(true);
     lastFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     activeModal = kind;
@@ -1851,6 +2205,15 @@ async function boot(): Promise<void> {
               storageKind === "TokenVault"
                 ? `+${capBonus.toLocaleString()} Swarm Tokens Storage`
                 : `+${capBonus.toLocaleString()} Swarm Essence Storage`;
+            info.append(bonusLine);
+          } else if (
+            typeof rule.kind === "object" &&
+            "Offense" in rule.kind &&
+            rule.kind.Offense.kind === "BuildersWorkshop"
+          ) {
+            const bonusLine = document.createElement("div");
+            bonusLine.className = "font-num text-[11px] font-bold text-[#7be6ed]";
+            bonusLine.textContent = "+1 Active Builder (+1 Free Upgrade Queue Slot)";
             info.append(bonusLine);
           }
 
@@ -2268,6 +2631,7 @@ async function boot(): Promise<void> {
         card.className = "clash-pill p-4 space-y-2 font-num text-sm text-[#e6dccb]";
         const maxLvForB = b.kind === "Core" ? catalog.max_core_level : village.core_level;
         const lines: string[] = [];
+        const queuedInfo = village.queued_upgrades.find((q) => q.building_id === b.id);
 
         if (isConstructing) {
           const activeUp = village.upgrades.find((u) => u.building_id === b.id);
@@ -2276,18 +2640,25 @@ async function boot(): Promise<void> {
           lines.push(`Time Remaining: ${formatDuration(rem)}`);
         } else {
           lines.push(`Level: ${b.level} / ${maxLvForB}`);
+          if (queuedInfo) {
+            lines.push(
+              `Status: Queued for Lv ${queuedInfo.target_level} (Waiting for free Builder | Duration: ${formatDuration(queuedInfo.duration_secs)})`
+            );
+          }
           if (b.level >= catalog.max_core_level) {
             lines.push("Max Level Reached");
           } else {
             const preview = core.buildingUpgradeCost(b.kind, b.level);
             lines.push(
-              `Next Upgrade Cost: ${preview.gold > 0 ? `${preview.gold} Swarm Tokens` : `${preview.elixir} Swarm Essence`}`
+              `Next Upgrade Cost: ${formatBuildCost(preview.gold, preview.elixir)}`
             );
             lines.push(`Upgrade Duration: ${preview.duration_secs === 0 ? "Instant" : formatDuration(preview.duration_secs)}`);
           }
         }
 
-        if (typeof b.kind === "object" && "Defense" in b.kind) {
+        if (typeof b.kind === "object" && "Offense" in b.kind && b.kind.Offense.kind === "BuildersWorkshop") {
+          lines.push("Workshop Bonus: +1 Active Builder while completed");
+        } else if (typeof b.kind === "object" && "Defense" in b.kind) {
           const dKind = (b.kind as { Defense: { kind: string } }).Defense.kind;
           const dSpec = catalog.defenses.find((d) => d.kind === dKind);
           if (dSpec) {
@@ -2814,7 +3185,12 @@ async function boot(): Promise<void> {
     }
     try {
       const claimed = core.claimCampaign(village, raidTargetCampaignId, milestonesEarned);
+      nowSecs = Math.floor(Date.now() / 1000);
       village = claimed.village;
+      try {
+        village = core.advanceVillage(nowSecs, village).village;
+      } catch {
+      }
       lastClaimResult = claimed;
       lastClaimCapped =
         (expectedGold > 0 && claimed.gold_awarded < expectedGold) ||
@@ -3323,6 +3699,7 @@ async function boot(): Promise<void> {
 
   function enterLayoutMode(): void {
     setAudioMixerOpen(false, false);
+    setBuildersPopoverOpen(false, false);
     cancelWallChainDrag(true);
     closeModal(false);
     selectedBuildingId = null;
@@ -3394,6 +3771,7 @@ async function boot(): Promise<void> {
 
   function enterRaidMode(campaignId: number | null): void {
     setAudioMixerOpen(false, false);
+    setBuildersPopoverOpen(false, false);
     cancelWallChainDrag(true);
     closeModal(false);
     resultModal?.classList.add("hidden");
@@ -3447,6 +3825,7 @@ async function boot(): Promise<void> {
 
   function returnToVillage(): void {
     setAudioMixerOpen(false, false);
+    setBuildersPopoverOpen(false, false);
     cancelWallChainDrag(true);
     resultModal?.classList.add("hidden");
     mode = "base";
@@ -3629,6 +4008,14 @@ async function boot(): Promise<void> {
     setAudioMixerOpen(false, true);
   });
 
+  btnOpenBuilders?.addEventListener("click", () => {
+    unlockAudio();
+    setBuildersPopoverOpen(!buildersPopoverOpen, true);
+  });
+  btnCloseBuildersPopover?.addEventListener("click", () => {
+    setBuildersPopoverOpen(false, true);
+  });
+
   mixerBgmSlider?.addEventListener("input", () => {
     const pct = Number(mixerBgmSlider.value);
     unlockAudio();
@@ -3656,22 +4043,49 @@ async function boot(): Promise<void> {
   });
 
   document.addEventListener("pointerdown", (ev) => {
-    if (!audioMixerOpen) {
-      return;
-    }
     const target = ev.target as Node | null;
     if (!target) {
       return;
     }
-    if (
-      audioMixerPopover?.contains(target) ||
-      btnOpenAudio?.contains(target) ||
-      btnRaidAudio?.contains(target)
-    ) {
-      return;
+    if (audioMixerOpen) {
+      if (
+        !audioMixerPopover?.contains(target) &&
+        !btnOpenAudio?.contains(target) &&
+        !btnRaidAudio?.contains(target)
+      ) {
+        setAudioMixerOpen(false, false);
+      }
     }
-    setAudioMixerOpen(false, false);
+    if (buildersPopoverOpen) {
+      const isTriggerEl = target instanceof Element && target.closest('[data-builders-trigger="true"]') !== null;
+      if (!buildersPopover?.contains(target) && !btnOpenBuilders?.contains(target) && !isTriggerEl) {
+        setBuildersPopoverOpen(false, false);
+      }
+    }
   });
+
+  const btnZoomIn = document.getElementById("btn-zoom-in") as HTMLButtonElement | null;
+  const btnZoomOut = document.getElementById("btn-zoom-out") as HTMLButtonElement | null;
+  const btnLayoutZoomIn = document.getElementById("btn-layout-zoom-in") as HTMLButtonElement | null;
+  const btnLayoutZoomOut = document.getElementById("btn-layout-zoom-out") as HTMLButtonElement | null;
+
+  function syncZoomButtons(): void {
+    const minZoom = getEffectiveMinZoom(canvas!, catalog.grid_width, catalog.grid_height);
+    const atMin = camera.zoom <= minZoom + 0.005;
+    const atMax = camera.zoom >= MAX_CAMERA_ZOOM - 0.005;
+    if (btnZoomOut) {
+      btnZoomOut.disabled = atMin;
+    }
+    if (btnLayoutZoomOut) {
+      btnLayoutZoomOut.disabled = atMin;
+    }
+    if (btnZoomIn) {
+      btnZoomIn.disabled = atMax;
+    }
+    if (btnLayoutZoomIn) {
+      btnLayoutZoomIn.disabled = atMax;
+    }
+  }
 
   btnCancelPlacement?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
@@ -3693,30 +4107,35 @@ async function boot(): Promise<void> {
       catalog.grid_width,
       catalog.grid_height
     );
+    syncZoomButtons();
   };
   const handleZoomOut = (): void => {
     sfx.play("ui_click", 0.04);
+    const minZoom = getEffectiveMinZoom(canvas, catalog.grid_width, catalog.grid_height);
     camera = zoomCameraAt(
       canvas,
       camera,
-      Math.max(MIN_CAMERA_ZOOM, Number((camera.zoom - 0.25).toFixed(2))),
+      Math.max(minZoom, Number((camera.zoom - 0.25).toFixed(2))),
       canvas.width / 2,
       canvas.height / 2,
       catalog.grid_width,
       catalog.grid_height
     );
+    syncZoomButtons();
   };
   const handleResetCam = (): void => {
     sfx.play("ui_click", 0.04);
     camera = centerCameraOnGrid(canvas, catalog.grid_width, catalog.grid_height, 1.2);
+    syncZoomButtons();
   };
 
-  document.getElementById("btn-zoom-in")?.addEventListener("click", handleZoomIn);
-  document.getElementById("btn-zoom-out")?.addEventListener("click", handleZoomOut);
+  btnZoomIn?.addEventListener("click", handleZoomIn);
+  btnZoomOut?.addEventListener("click", handleZoomOut);
   document.getElementById("btn-reset-cam")?.addEventListener("click", handleResetCam);
-  document.getElementById("btn-layout-zoom-in")?.addEventListener("click", handleZoomIn);
-  document.getElementById("btn-layout-zoom-out")?.addEventListener("click", handleZoomOut);
+  btnLayoutZoomIn?.addEventListener("click", handleZoomIn);
+  btnLayoutZoomOut?.addEventListener("click", handleZoomOut);
   document.getElementById("btn-layout-reset-cam")?.addEventListener("click", handleResetCam);
+  syncZoomButtons();
 
   document.getElementById("btn-end-battle")?.addEventListener("click", () => {
     if (raidMarkers.units.length === 0 && raidMarkers.transcendents.length === 0) {
@@ -3821,6 +4240,8 @@ async function boot(): Promise<void> {
   window.addEventListener("resize", () => {
     resizeCanvas(true);
     positionAudioMixer();
+    positionBuildersPopover();
+    syncZoomButtons();
   });
 
   canvas.addEventListener("pointerdown", (ev) => {
@@ -4608,8 +5029,10 @@ async function boot(): Promise<void> {
       const anchorX = (ev.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
       const anchorY = (ev.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
       const delta = ev.deltaY < 0 ? 0.15 : -0.15;
-      const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + delta).toFixed(2))));
+      const minZoom = getEffectiveMinZoom(canvas, catalog.grid_width, catalog.grid_height);
+      const nextZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, Number((camera.zoom + delta).toFixed(2))));
       camera = zoomCameraAt(canvas, camera, nextZoom, anchorX, anchorY, catalog.grid_width, catalog.grid_height);
+      syncZoomButtons();
     },
     { passive: false }
   );
@@ -4619,6 +5042,10 @@ async function boot(): Promise<void> {
       return;
     }
     if (ev.key === "Escape") {
+      if (buildersPopoverOpen) {
+        setBuildersPopoverOpen(false, true);
+        return;
+      }
       if (audioMixerOpen) {
         setAudioMixerOpen(false, true);
         return;
@@ -4743,15 +5170,160 @@ async function boot(): Promise<void> {
     }
   });
 
+  function syncLayoutLevelsFromVillage(): void {
+    const levelById = new Map(village.buildings.map((b) => [b.id, b.level]));
+    for (const db of draftBuildings) {
+      const nextLv = levelById.get(db.id);
+      if (nextLv !== undefined) {
+        db.level = nextLv;
+      }
+    }
+    for (const sb of stashedBuildings) {
+      const nextLv = levelById.get(sb.id);
+      if (nextLv !== undefined) {
+        sb.level = nextLv;
+      }
+    }
+    if (layoutStashBrush !== null && layoutStashBrush.type === "building") {
+      const brush = layoutStashBrush;
+      const stillHas = stashedBuildings.some(
+        (sb) => buildingKindName(sb.kind) === brush.kindName && sb.level === brush.level
+      );
+      if (!stillHas) {
+        layoutStashBrush = null;
+        updateCanvasCursor();
+      }
+    }
+  }
+
+  function refreshAllViewsAfterAdvance(): void {
+    renderVillageHud();
+    if (mode === "layout") {
+      syncLayoutLevelsFromVillage();
+      renderLayoutHud();
+    }
+    if (mode === "raid") {
+      renderRaidTray();
+    }
+    if (
+      activeModal === "awakening" ||
+      activeModal === "bench" ||
+      activeModal === "core_tiers" ||
+      activeModal === "shop" ||
+      activeModal === "building_info"
+    ) {
+      renderActiveModal();
+    }
+    tutorial?.onStateChanged();
+  }
+
+  function flushVillageSave(): void {
+    nowSecs = Math.floor(Date.now() / 1000);
+    const anyDue =
+      nowSecs > village.last_saved_timestamp ||
+      village.upgrades.some((u) => nowSecs >= u.started_at_secs + u.duration_secs) ||
+      (village.active_research !== null &&
+        nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs);
+    if (anyDue) {
+      try {
+        village = core.advanceVillage(nowSecs, village).village;
+      } catch {
+        if (nowSecs > village.last_saved_timestamp) {
+          village.last_saved_timestamp = nowSecs;
+        }
+      }
+    }
+    saveVillageLocal(village);
+  }
+
+  function syncOfflineProgression(announceIfCompleted: boolean): void {
+    nowSecs = Math.floor(Date.now() / 1000);
+    const anyUpgradeDone = village.upgrades.some((u) => nowSecs >= u.started_at_secs + u.duration_secs);
+    const researchDone =
+      village.active_research !== null &&
+      nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs;
+    const hasDispatchableQueue =
+      village.queued_upgrades.length > 0 && village.upgrades.length < village.builder_count;
+    if (nowSecs <= village.last_saved_timestamp && !anyUpgradeDone && !researchDone && !hasDispatchableQueue) {
+      return;
+    }
+    const prevGold = village.gold;
+    const prevElixir = village.elixir;
+    const prevUpLen = village.upgrades.length;
+    const prevQLen = village.queued_upgrades.length;
+    const prevBuilders = village.builder_count;
+    const prevLevels = new Map(village.buildings.map((b) => [b.id, b.level]));
+    const hadResearch = village.active_research !== null;
+    try {
+      village = core.advanceVillage(nowSecs, village).village;
+    } catch {
+      return;
+    }
+    let completedUpgrades = 0;
+    for (const b of village.buildings) {
+      const before = prevLevels.get(b.id) ?? b.level;
+      if (b.level > before) {
+        completedUpgrades += b.level - before;
+      }
+    }
+    const researchCompleted = hadResearch && village.active_research === null;
+    const stateChanged =
+      completedUpgrades > 0 ||
+      researchCompleted ||
+      village.gold !== prevGold ||
+      village.elixir !== prevElixir ||
+      village.upgrades.length !== prevUpLen ||
+      village.queued_upgrades.length !== prevQLen ||
+      village.builder_count !== prevBuilders;
+    if (!stateChanged) {
+      return;
+    }
+    saveVillageLocal(village);
+    refreshAllViewsAfterAdvance();
+    if (announceIfCompleted && (completedUpgrades > 0 || researchCompleted)) {
+      sfx.play("upgrade_done", 0.02);
+      if (completedUpgrades > 0 && researchCompleted) {
+        showToast(
+          `Welcome back! ${completedUpgrades} upgrade${completedUpgrades === 1 ? "" : "s"} and Unit Awakening completed while away.`
+        );
+      } else if (completedUpgrades > 0) {
+        showToast(
+          `Welcome back! ${completedUpgrades} upgrade${completedUpgrades === 1 ? "" : "s"} completed while away.`
+        );
+      } else {
+        showToast("Welcome back! Unit Awakening completed while away.");
+      }
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushVillageSave();
+    } else {
+      syncOfflineProgression(true);
+    }
+  });
+  window.addEventListener("focus", () => {
+    syncOfflineProgression(true);
+  });
+  window.addEventListener("pageshow", () => {
+    syncOfflineProgression(true);
+  });
+  window.addEventListener("pagehide", () => {
+    flushVillageSave();
+  });
+
   window.setInterval(() => {
     nowSecs = Math.floor(Date.now() / 1000);
     const anyUpgradeDone = village.upgrades.some((u) => nowSecs >= u.started_at_secs + u.duration_secs);
     const researchDone =
       village.active_research !== null &&
       nowSecs >= village.active_research.started_at_secs + village.active_research.duration_secs;
+    const hasDispatchableQueue =
+      village.queued_upgrades.length > 0 && village.upgrades.length < village.builder_count;
     const dueForIncome = nowSecs - village.last_saved_timestamp >= 30;
 
-    if (anyUpgradeDone || researchDone || dueForIncome) {
+    if (anyUpgradeDone || researchDone || hasDispatchableQueue || dueForIncome) {
       try {
         village = core.advanceVillage(nowSecs, village).village;
         saveVillageLocal(village);
@@ -4759,46 +5331,7 @@ async function boot(): Promise<void> {
           sfx.play("upgrade_done", 0.02);
           showToast(researchDone ? "Unit Awakening complete!" : "Construction or upgrade complete!");
         }
-        renderVillageHud();
-        if (mode === "layout") {
-          const levelById = new Map(village.buildings.map((b) => [b.id, b.level]));
-          for (const db of draftBuildings) {
-            const nextLv = levelById.get(db.id);
-            if (nextLv !== undefined) {
-              db.level = nextLv;
-            }
-          }
-          for (const sb of stashedBuildings) {
-            const nextLv = levelById.get(sb.id);
-            if (nextLv !== undefined) {
-              sb.level = nextLv;
-            }
-          }
-          if (layoutStashBrush !== null && layoutStashBrush.type === "building") {
-            const brush = layoutStashBrush;
-            const stillHas = stashedBuildings.some(
-              (sb) => buildingKindName(sb.kind) === brush.kindName && sb.level === brush.level
-            );
-            if (!stillHas) {
-              layoutStashBrush = null;
-              updateCanvasCursor();
-            }
-          }
-          renderLayoutHud();
-        }
-        if (mode === "raid") {
-          renderRaidTray();
-        }
-        if (
-          activeModal === "awakening" ||
-          activeModal === "bench" ||
-          activeModal === "core_tiers" ||
-          activeModal === "shop" ||
-          activeModal === "building_info"
-        ) {
-          renderActiveModal();
-        }
-        tutorial?.onStateChanged();
+        refreshAllViewsAfterAdvance();
       } catch {
       }
       return;
@@ -4818,6 +5351,9 @@ async function boot(): Promise<void> {
               ? `Constructing Lv 1 (${formatDuration(rem)} left)`
               : `Upgrading to Lv ${activeUp.target_level} (${formatDuration(rem)} left)`;
         }
+      }
+      if (buildersPopoverOpen) {
+        updateBuildersPopoverTimers();
       }
       if (activeModal === "awakening" && awakeningTimerBannerEl && village.active_research) {
         const rem = Math.max(0, village.active_research.started_at_secs + village.active_research.duration_secs - nowSecs);
@@ -4889,6 +5425,19 @@ async function boot(): Promise<void> {
   syncAudioButtons();
   bgm.setTrack("village");
   renderVillageHud();
+  if (bootCompletedUpgrades > 0 || bootResearchDone) {
+    if (bootCompletedUpgrades > 0 && bootResearchDone) {
+      showToast(
+        `Welcome back! ${bootCompletedUpgrades} upgrade${bootCompletedUpgrades === 1 ? "" : "s"} and Unit Awakening completed while away.`
+      );
+    } else if (bootCompletedUpgrades > 0) {
+      showToast(
+        `Welcome back! ${bootCompletedUpgrades} upgrade${bootCompletedUpgrades === 1 ? "" : "s"} completed while away.`
+      );
+    } else {
+      showToast("Welcome back! Unit Awakening completed while away.");
+    }
+  }
   tutorial?.maybeAutoStart();
   window.requestAnimationFrame(tickAnimation);
 }
