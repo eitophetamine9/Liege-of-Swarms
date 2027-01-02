@@ -1,7 +1,42 @@
-import type { QueuedUpgradeOrderPayload, UnitLevelsPayload, VillageStatePayload } from "./wasm.js";
+import type {
+  ArmyCompositionPayload,
+  ArmyRecipePayload,
+  ArmyTotemSlotPayload,
+  ArmyUnitSlotPayload,
+  QueuedUpgradeOrderPayload,
+  UnitLevelsPayload,
+  VillageStatePayload,
+} from "./wasm.js";
 
 const STORAGE_KEY = "liege_of_swarms_save_v3";
 const CAMPAIGN_STAGE_COUNT = 12;
+const MAX_ARMY_RECIPES = 4;
+
+const VALID_UNITS = new Set([
+  "Heretics",
+  "Sharpshooter",
+  "Crusader",
+  "CavalryKnights",
+  "Brutes",
+  "Gryphon",
+  "Wyrm",
+]);
+
+const VALID_TOTEMS = new Set([
+  "Power",
+  "Endurance",
+  "Immortality",
+  "Focus",
+  "Redemption",
+  "Mist",
+]);
+
+const VALID_TRANSCENDENTS = new Set([
+  "Krypton",
+  "Euphenia",
+  "Midas",
+  "CountRaatid",
+]);
 
 export interface VillageSaveEnvelope {
   format: "liege-of-swarms-save";
@@ -67,6 +102,120 @@ function normalizeQueuedUpgrades(raw: unknown): QueuedUpgradeOrderPayload[] {
   return result;
 }
 
+function hasTrainingCenterBuilding(buildings: Array<Record<string, unknown>>): boolean {
+  for (const b of buildings) {
+    const kind = b.kind;
+    if (typeof kind === "object" && kind !== null && "Offense" in kind) {
+      const offense = (kind as Record<string, unknown>).Offense;
+      if (typeof offense === "object" && offense !== null && (offense as Record<string, unknown>).kind === "TrainingCenter") {
+        const lv = typeof b.level === "number" && Number.isFinite(b.level) ? Math.floor(b.level) : 1;
+        if (lv >= 1) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function defaultArmyComp(hasTrainingCenter: boolean): ArmyCompositionPayload {
+  if (!hasTrainingCenter) {
+    return { units: [], totems: [], transcendent: null };
+  }
+  return {
+    units: [
+      { unit: "Heretics", count: 18 },
+      { unit: "Sharpshooter", count: 12 },
+    ],
+    totems: [],
+    transcendent: null,
+  };
+}
+
+function normalizeArmyComp(raw: unknown, fallbackToStarter: boolean): ArmyCompositionPayload {
+  if (typeof raw !== "object" || raw === null) {
+    return defaultArmyComp(fallbackToStarter);
+  }
+  const obj = raw as Record<string, unknown>;
+  const unitCounts = new Map<string, number>();
+  if (Array.isArray(obj.units)) {
+    for (const item of obj.units) {
+      if (typeof item !== "object" || item === null) {
+        continue;
+      }
+      const slot = item as Record<string, unknown>;
+      const unit = typeof slot.unit === "string" ? slot.unit : "";
+      const count = typeof slot.count === "number" && Number.isFinite(slot.count) ? Math.floor(slot.count) : 0;
+      if (!VALID_UNITS.has(unit) || count <= 0) {
+        continue;
+      }
+      const prev = unitCounts.get(unit) ?? 0;
+      unitCounts.set(unit, Math.min(65535, prev + count));
+    }
+  }
+  const units: ArmyUnitSlotPayload[] = [];
+  for (const [unit, count] of unitCounts.entries()) {
+    if (units.length >= 16) {
+      break;
+    }
+    if (count > 0) {
+      units.push({ unit, count });
+    }
+  }
+
+  const totemCounts = new Map<string, number>();
+  if (Array.isArray(obj.totems)) {
+    for (const item of obj.totems) {
+      if (typeof item !== "object" || item === null) {
+        continue;
+      }
+      const slot = item as Record<string, unknown>;
+      const totem = typeof slot.totem === "string" ? slot.totem : "";
+      const count = typeof slot.count === "number" && Number.isFinite(slot.count) ? Math.floor(slot.count) : 0;
+      if (!VALID_TOTEMS.has(totem) || count <= 0) {
+        continue;
+      }
+      const prev = totemCounts.get(totem) ?? 0;
+      totemCounts.set(totem, Math.min(255, prev + count));
+    }
+  }
+  const totems: ArmyTotemSlotPayload[] = [];
+  for (const [totem, count] of totemCounts.entries()) {
+    if (totems.length >= 16) {
+      break;
+    }
+    if (count > 0) {
+      totems.push({ totem, count });
+    }
+  }
+
+  const transcendent =
+    typeof obj.transcendent === "string" && VALID_TRANSCENDENTS.has(obj.transcendent)
+      ? obj.transcendent
+      : null;
+
+  return { units, totems, transcendent };
+}
+
+function normalizeSavedRecipes(raw: unknown): ArmyRecipePayload[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const result: ArmyRecipePayload[] = [];
+  for (let idx = 0; idx < raw.length && result.length < MAX_ARMY_RECIPES; idx += 1) {
+    const item = raw[idx];
+    if (typeof item !== "object" || item === null) {
+      continue;
+    }
+    const r = item as Record<string, unknown>;
+    const rawName = typeof r.name === "string" ? r.name.trim() : "";
+    const name = rawName.length > 0 ? rawName.slice(0, 40) : `Recipe ${result.length + 1}`;
+    const comp = normalizeArmyComp(r.comp, false);
+    result.push({ name, comp });
+  }
+  return result;
+}
+
 function normalizeVillage(value: unknown): VillageStatePayload | null {
   if (typeof value !== "object" || value === null) {
     return null;
@@ -104,6 +253,12 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
       typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(3, Math.floor(val))) : 0
     );
   }
+  const hasTrainingCenter = hasTrainingCenterBuilding(normalizedBuildings);
+  const armyComp =
+    v.army_comp !== undefined && v.army_comp !== null
+      ? normalizeArmyComp(v.army_comp, false)
+      : defaultArmyComp(hasTrainingCenter);
+
   return {
     core_level: v.core_level,
     builder_count: v.builder_count,
@@ -121,6 +276,8 @@ function normalizeVillage(value: unknown): VillageStatePayload | null {
         ? (v.active_research as VillageStatePayload["active_research"])
         : null,
     campaign_stars: campaignStars,
+    army_comp: armyComp,
+    saved_recipes: normalizeSavedRecipes(v.saved_recipes),
   };
 }
 

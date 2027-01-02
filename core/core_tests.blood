@@ -450,10 +450,10 @@ test "paid_building_construction_limits_and_completion" {
     }
 }
 
-test "abi_v9_catalog_and_village_limits_report" {
-    assert liege_core_version() == 9
+test "abi_v10_catalog_and_village_limits_report" {
+    assert liege_core_version() == 10
     let cat = build_catalog()
-    assert cat.version == 9
+    assert cat.version == 10
     assert cat.defenses.len() == 9
     assert cat.offense_buildings.len() == 6
     assert cat.storage_buildings.len() == 2
@@ -461,6 +461,13 @@ test "abi_v9_catalog_and_village_limits_report" {
     assert cat.unit_unlocks.len() == 7
     assert cat.totem_unlocks.len() == 6
     assert cat.transcendent_unlocks.len() == 4
+    assert cat.unit_unlocks[0].unlock_core == 1 && cat.unit_unlocks[0].unlock_building_level == 1
+    assert cat.unit_unlocks[4].kind is .Gryphon && cat.unit_unlocks[4].unlock_building_level == 4 && cat.unit_unlocks[4].unlock_core == 4
+    assert cat.unit_unlocks[5].kind is .Brutes && cat.unit_unlocks[5].unlock_building_level == 5 && cat.unit_unlocks[5].unlock_core == 5
+    assert cat.totem_unlocks[0].kind is .Power && cat.totem_unlocks[0].unlock_core == 3 && cat.totem_unlocks[0].unlock_building_level == 1
+    assert cat.totem_unlocks[5].kind is .Redemption && cat.totem_unlocks[5].unlock_core == 6 && cat.totem_unlocks[5].unlock_building_level == 6
+    assert cat.transcendent_unlocks[0].kind is .Krypton && cat.transcendent_unlocks[0].unlock_core == 4 && cat.transcendent_unlocks[0].unlock_building_level == 1
+    assert cat.transcendent_unlocks[3].kind is .CountRaatid && cat.transcendent_unlocks[3].unlock_core == 7 && cat.transcendent_unlocks[3].unlock_building_level == 4
     assert cat.core_tiers[0].base_storage == 1_500
     assert cat.core_tiers[6].base_storage == 25_000
 
@@ -472,9 +479,18 @@ test "abi_v9_catalog_and_village_limits_report" {
     assert liege_defense_effective_dps(8, 1, 0) == frost_base
 
     let v1 = new_starter_village(0)
+    assert v1.army_comp.units.len() == 2
+    assert v1.army_comp.units[0].unit is .Heretics && v1.army_comp.units[0].count == 18
+    assert v1.army_comp.units[1].unit is .Sharpshooter && v1.army_comp.units[1].count == 12
+    assert v1.army_comp.totems.len() == 0
+    assert v1.army_comp.transcendent is .None
+    assert v1.saved_recipes.len() == 0
     let lim1 = build_village_limits_report(v1)
     assert lim1.army_capacity == 55
-    assert lim1.totem_capacity == 1
+    assert lim1.totem_capacity == 0
+    assert lim1.training_center_level == 1
+    assert lim1.totem_forge_level == 0
+    assert lim1.shrine_level == 0
     assert lim1.max_gold == 1_500
     assert lim1.max_elixir == 1_500
     assert lim1.max_builders == 2
@@ -484,30 +500,86 @@ test "abi_v9_catalog_and_village_limits_report" {
     assert lim1.total_runes == 0
     assert lim1.next_rune_builder_at == 18
     assert lim1.unlocked_units.len() == 2
-    assert lim1.unlocked_totems.len() == 1
+    assert lim1.unlocked_totems.len() == 0
     assert lim1.unlocked_transcendents.len() == 0
 
     let v4 = v1.clone()
     v4.core_level = 4
+    v4.buildings[3] = PlacedBuilding {
+        id: 4,
+        kind: .Offense { kind: .TrainingCenter },
+        level: 4,
+        pos: GridPos { x: 12, y: 22 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    }
+    place_building(mut v4, PlacedBuilding {
+        id: 40,
+        kind: .Offense { kind: .TotemForge },
+        level: 4,
+        pos: GridPos { x: 4, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
+    place_building(mut v4, PlacedBuilding {
+        id: 41,
+        kind: .Offense { kind: .TranscendentShrine },
+        level: 1,
+        pos: GridPos { x: 8, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
     let lim4 = build_village_limits_report(v4)
     assert lim4.army_capacity == 130
     assert lim4.totem_capacity == 4
+    assert lim4.training_center_level == 4
+    assert lim4.totem_forge_level == 4
+    assert lim4.shrine_level == 1
     assert lim4.max_gold == 8_000
     assert lim4.max_elixir == 8_000
     assert lim4.max_builders == 3
     assert lim4.core_builders == 3
     assert lim4.unlocked_units.len() == 5
+    assert lim4.unlocked_units[4] is .Gryphon
     assert lim4.unlocked_totems.len() == 4
     assert lim4.unlocked_transcendents.len() == 1
     assert lim4.unlocked_transcendents[0] is .Krypton
 
     let v7 = v1.clone()
     v7.core_level = 7
+    v7.buildings[3] = PlacedBuilding {
+        id: 4,
+        kind: .Offense { kind: .TrainingCenter },
+        level: 6,
+        pos: GridPos { x: 12, y: 22 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    }
+    place_building(mut v7, PlacedBuilding {
+        id: 40,
+        kind: .Offense { kind: .TotemForge },
+        level: 6,
+        pos: GridPos { x: 4, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
+    place_building(mut v7, PlacedBuilding {
+        id: 41,
+        kind: .Offense { kind: .TranscendentShrine },
+        level: 4,
+        pos: GridPos { x: 8, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
     let lim7 = build_village_limits_report(v7)
     assert lim7.max_gold == 25_000
     assert lim7.max_elixir == 25_000
     assert lim7.max_builders == 5
     assert lim7.core_builders == 5
+    assert lim7.training_center_level == 6
+    assert lim7.totem_forge_level == 6
+    assert lim7.shrine_level == 4
+    assert lim7.totem_capacity == 8
     assert lim7.unlocked_units.len() == 7
     assert lim7.unlocked_totems.len() == 6
     assert lim7.unlocked_transcendents.len() == 4
@@ -1211,4 +1283,311 @@ test "offline_chaining_multi_stage_and_newly_unlocked_builders" {
         assert inv.gold == 1_333
         assert inv.elixir == 1_444
     }
+}
+
+test "facility_driven_unlocks_for_training_forge_and_shrine" {
+    provide { MockClock(1000) } {
+        let v = new_starter_village(1000)
+        v.core_level = 7
+        v.elixir = 20_000
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 7,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        place_building(mut v, PlacedBuilding {
+            id: 80,
+            kind: .Offense { kind: .AwakeningChamber },
+            level: 6,
+            pos: GridPos { x: 4, y: 4 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        })?
+
+        let lim_base = build_village_limits_report(v)
+        assert lim_base.training_center_level == 1
+        assert lim_base.totem_forge_level == 0
+        assert lim_base.shrine_level == 0
+        assert lim_base.totem_capacity == 0
+        assert lim_base.unlocked_units.len() == 2
+        assert lim_base.unlocked_totems.len() == 0
+        assert lim_base.unlocked_transcendents.len() == 0
+
+        let blocked_crusader = try start_unit_awakening(mut v, .Crusader)
+        assert blocked_crusader is .Err(.AwakeningChamberLevelRequired)
+
+        v.buildings[3] = PlacedBuilding {
+            id: 4,
+            kind: .Offense { kind: .TrainingCenter },
+            level: 4,
+            pos: GridPos { x: 12, y: 22 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        let lim_tc4 = build_village_limits_report(v)
+        assert lim_tc4.unlocked_units.len() == 5
+        assert lim_tc4.unlocked_units[4] is .Gryphon
+        let stats_tc4 = build_unit_stats_report(v)
+        assert stats_tc4.units[5].can_awaken_next
+        assert !stats_tc4.units[4].can_awaken_next
+
+        place_building(mut v, PlacedBuilding {
+            id: 81,
+            kind: .Offense { kind: .TotemForge },
+            level: 3,
+            pos: GridPos { x: 8, y: 4 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        })?
+        let lim_tf3 = build_village_limits_report(v)
+        assert lim_tf3.totem_forge_level == 3
+        assert lim_tf3.totem_capacity == 8
+        assert lim_tf3.unlocked_totems.len() == 3
+
+        place_building(mut v, PlacedBuilding {
+            id: 82,
+            kind: .Offense { kind: .TranscendentShrine },
+            level: 3,
+            pos: GridPos { x: 12, y: 4 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        })?
+        let lim_sh3 = build_village_limits_report(v)
+        assert lim_sh3.shrine_level == 3
+        assert lim_sh3.unlocked_transcendents.len() == 3
+        assert lim_sh3.unlocked_transcendents[2] is .Midas
+
+        v.core_level = 5
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: 5,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        let lim_core5 = build_village_limits_report(v)
+        assert lim_core5.unlocked_transcendents.len() == 2
+        assert lim_core5.unlocked_transcendents[1] is .Euphenia
+    }
+}
+
+test "army_comp_and_saved_recipes_validation_and_wasm_exports" {
+    let v = new_starter_village(1000)
+
+    let bad_zero = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Heretics, count: 0 }],
+        totems: [],
+        transcendent: .None
+    }
+    assert (try set_army_comp(mut v, bad_zero)) is .Err(.InvalidArmySlot)
+
+    let locked_unit = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Crusader, count: 2 }],
+        totems: [],
+        transcendent: .None
+    }
+    assert (try set_army_comp(mut v, locked_unit)) is .Err(.UnitLocked)
+
+    let over_cap = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Heretics, count: 56 }],
+        totems: [],
+        transcendent: .None
+    }
+    assert (try set_army_comp(mut v, over_cap)) is .Err(.ArmyCapacityExceeded)
+
+    let locked_totem = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Heretics, count: 10 }],
+        totems: [ArmyTotemSlot { totem: .Power, count: 1 }],
+        transcendent: .None
+    }
+    assert (try set_army_comp(mut v, locked_totem)) is .Err(.TotemLocked)
+
+    let locked_trans = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Heretics, count: 10 }],
+        totems: [],
+        transcendent: .Some(.Krypton)
+    }
+    assert (try set_army_comp(mut v, locked_trans)) is .Err(.TranscendentLocked)
+
+    let merged_input = ArmyComposition {
+        units: [
+            ArmyUnitSlot { unit: .Heretics, count: 10 },
+            ArmyUnitSlot { unit: .Sharpshooter, count: 15 },
+            ArmyUnitSlot { unit: .Heretics, count: 5 }
+        ],
+        totems: [],
+        transcendent: .None
+    }
+    set_army_comp(mut v, merged_input)?
+    assert v.army_comp.units.len() == 2
+    assert v.army_comp.units[0] == ArmyUnitSlot { unit: .Heretics, count: 15 }
+    assert v.army_comp.units[1] == ArmyUnitSlot { unit: .Sharpshooter, count: 15 }
+
+    v.core_level = 5
+    v.builder_count = 4
+    v.buildings[0] = PlacedBuilding {
+        id: 1,
+        kind: .Core,
+        level: 5,
+        pos: GridPos { x: 18, y: 18 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    }
+    v.buildings[3] = PlacedBuilding {
+        id: 4,
+        kind: .Offense { kind: .TrainingCenter },
+        level: 5,
+        pos: GridPos { x: 12, y: 22 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    }
+    place_building(mut v, PlacedBuilding {
+        id: 40,
+        kind: .Offense { kind: .TotemForge },
+        level: 4,
+        pos: GridPos { x: 4, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
+    place_building(mut v, PlacedBuilding {
+        id: 41,
+        kind: .Offense { kind: .TranscendentShrine },
+        level: 2,
+        pos: GridPos { x: 8, y: 4 },
+        footprint: Footprint { w: 3, h: 3 },
+        orb_mode: .SingleRamping
+    })?
+
+    let rich_comp = ArmyComposition {
+        units: [
+            ArmyUnitSlot { unit: .Brutes, count: 3 },
+            ArmyUnitSlot { unit: .Gryphon, count: 4 },
+            ArmyUnitSlot { unit: .Sharpshooter, count: 20 }
+        ],
+        totems: [
+            ArmyTotemSlot { totem: .Power, count: 2 },
+            ArmyTotemSlot { totem: .Mist, count: 2 },
+            ArmyTotemSlot { totem: .Power, count: 1 }
+        ],
+        transcendent: .Some(.Euphenia)
+    }
+    set_army_comp(mut v, rich_comp)?
+    assert v.army_comp.totems.len() == 2
+    assert v.army_comp.totems[0] == ArmyTotemSlot { totem: .Power, count: 3 }
+    assert v.army_comp.totems[1] == ArmyTotemSlot { totem: .Mist, count: 2 }
+    assert v.army_comp.transcendent is .Some(.Euphenia)
+
+    let too_many_totems = ArmyComposition {
+        units: [ArmyUnitSlot { unit: .Heretics, count: 5 }],
+        totems: [ArmyTotemSlot { totem: .Power, count: 6 }],
+        transcendent: .None
+    }
+    assert (try set_army_comp(mut v, too_many_totems)) is .Err(.TotemCapacityExceeded)
+
+    save_army_recipe(mut v, 0, "   ", rich_comp)?
+    assert v.saved_recipes.len() == 1
+    assert v.saved_recipes[0].name == "Recipe 1"
+    save_army_recipe(mut v, 0, "  Air Smash  ", rich_comp)?
+    assert v.saved_recipes.len() == 1
+    assert v.saved_recipes[0].name == "Air Smash"
+    save_army_recipe(mut v, 1, "Brawler", rich_comp)?
+    assert v.saved_recipes.len() == 2
+    assert (try save_army_recipe(mut v, 4, "Overflow", rich_comp)) is .Err(.InvalidRecipeSlot)
+
+    delete_army_recipe(mut v, 0)?
+    assert v.saved_recipes.len() == 1
+    assert v.saved_recipes[0].name == "Brawler"
+    assert (try delete_army_recipe(mut v, 3)) is .Err(.RecipeNotFound)
+    assert (try delete_army_recipe(mut v, 4)) is .Err(.InvalidRecipeSlot)
+
+    let out_buf: Vec<u8> = Vec.filled<u8>(32768, 0)
+    let set_req = SetArmyCompRequest { village: v.clone(), comp: rich_comp.clone() }
+    let n1 = liege_set_army_comp_json(std.bytes.of_str(std.json.encode(set_req)), mut out_buf)
+    assert n1 > 0
+    let v_set = std.json.decode_bytes<VillageState>(out_buf.slice(0, n1.to_u64()))?
+    assert v_set.army_comp.transcendent is .Some(.Euphenia)
+
+    let save_req = SaveRecipeRequest { village: v_set, slot_index: 1, name: "Wasm Deck", comp: rich_comp }
+    let n2 = liege_save_recipe_json(std.bytes.of_str(std.json.encode(save_req)), mut out_buf)
+    assert n2 > 0
+    let v_saved = std.json.decode_bytes<VillageState>(out_buf.slice(0, n2.to_u64()))?
+    assert v_saved.saved_recipes.len() == 2
+    assert v_saved.saved_recipes[1].name == "Wasm Deck"
+
+    let del_req = DeleteRecipeRequest { village: v_saved, slot_index: 1 }
+    let n3 = liege_delete_recipe_json(std.bytes.of_str(std.json.encode(del_req)), mut out_buf)
+    assert n3 > 0
+    let v_del = std.json.decode_bytes<VillageState>(out_buf.slice(0, n3.to_u64()))?
+    assert v_del.saved_recipes.len() == 1
+}
+
+test "procedural_skirmish_determinism_scout_and_storage_capped_loot" {
+    let s1 = generate_skirmish_stage(4821, 5, .Auto)
+    let s2 = generate_skirmish_stage(4821, 5, .Auto)
+    let s3 = generate_skirmish_stage(9917, 5, .Auto)
+    assert std.json.encode(s1) == std.json.encode(s2)
+    assert std.json.encode(s1.village) != std.json.encode(s3.village)
+    assert validate_village_invariants(s1.village)
+    assert validate_village_invariants(s3.village)
+    assert s1.core_level == 5
+    assert s1.scout_cost_gold == 200
+    assert s1.reward_gold == 3_300
+    assert s1.reward_elixir == 3_300
+
+    let clamped_lo = generate_skirmish_stage(11, 0, .CitadelRing)
+    assert clamped_lo.core_level == 1
+    assert clamped_lo.archetype == "CitadelRing"
+    assert clamped_lo.scout_cost_gold == 40
+    assert clamped_lo.reward_gold == 450
+
+    let clamped_hi = generate_skirmish_stage(22, 99, .MythicalKillbox)
+    assert clamped_hi.core_level == 7
+    assert clamped_hi.archetype == "MythicalKillbox"
+    assert clamped_hi.scout_cost_gold == 280
+    assert clamped_hi.reward_gold == 6_500
+
+    let v = new_starter_village(1000)
+    assert v.gold == 1_000
+    pay_scout_fee(mut v, 3)?
+    assert v.gold == 880
+    v.gold = 50
+    assert (try pay_scout_fee(mut v, 3)) is .Err(.InsufficientResources)
+
+    let zero_loot = claim_skirmish_loot(mut v, 3, 0, 24)
+    assert zero_loot.0 == 0 && zero_loot.1 == 0
+
+    let partial_loot = claim_skirmish_loot(mut v, 3, 1, 50)
+    assert partial_loot.0 == 630 && partial_loot.1 == 500
+    assert v.gold == 680
+    assert v.elixir == 1_500
+
+    let capped_loot = claim_skirmish_loot(mut v, 7, 3, 100)
+    assert capped_loot.0 == 820 && capped_loot.1 == 0
+    assert v.gold == 1_500
+    assert v.elixir == 1_500
+
+    let out_buf: Vec<u8> = Vec.filled<u8>(65536, 0)
+    let gen_req = GenerateSkirmishRequest { seed: 4821, core_level: 5, archetype: "Auto" }
+    let gn = liege_generate_skirmish_json(std.bytes.of_str(std.json.encode(gen_req)), mut out_buf)
+    assert gn > 0
+    let gen_stage = std.json.decode_bytes<SkirmishStage>(out_buf.slice(0, gn.to_u64()))?
+    assert gen_stage == s1
+
+    let scout_req = PayScoutRequest { village: v.clone(), target_core: 2 }
+    let sn = liege_pay_scout_json(std.bytes.of_str(std.json.encode(scout_req)), mut out_buf)
+    assert sn > 0
+    let v_scouted = std.json.decode_bytes<VillageState>(out_buf.slice(0, sn.to_u64()))?
+    assert v_scouted.gold == 1_420
+
+    let claim_req = ClaimSkirmishRequest { village: v_scouted, target_core: 2, milestones: 3, destruction_pct: 100 }
+    let cn = liege_claim_skirmish_json(std.bytes.of_str(std.json.encode(claim_req)), mut out_buf)
+    assert cn > 0
+    let claim_res = std.json.decode_bytes<SkirmishClaimResult>(out_buf.slice(0, cn.to_u64()))?
+    assert claim_res.gold_awarded == 80
+    assert claim_res.elixir_awarded == 0
+    assert claim_res.village.gold == 1_500
 }

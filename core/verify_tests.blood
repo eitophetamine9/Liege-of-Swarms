@@ -129,6 +129,7 @@ test "verify_raid_replay_invariants_across_all_transcendents" {
             attacker_core_level: 7,
             attacker_army_capacity: 200,
             attacker_bench: [],
+            attacker_army_comp: .None,
             units: [
                 UnitDeploy { tick: 0, kind: .Heretics, level: 2, pos: GridPos { x: 14, y: 18 } },
                 UnitDeploy { tick: 2, kind: .CavalryKnights, level: 2, pos: GridPos { x: 18, y: 14 } },
@@ -282,6 +283,7 @@ test "verify_transcendent_core4_gate_and_single_deployment" {
                 attacker_core_level: cl,
                 attacker_army_capacity: core_tier_spec(cl).max_housing,
                 attacker_bench: [],
+                attacker_army_comp: .None,
                 units: [],
                 transcendents: [TranscendentDeploy { tick: 0, kind: tk, level: 1, pos: GridPos { x: 10, y: 10 } }],
                 totems: [],
@@ -298,6 +300,7 @@ test "verify_transcendent_core4_gate_and_single_deployment" {
                     attacker_core_level: cl,
                     attacker_army_capacity: core_tier_spec(cl).max_housing,
                     attacker_bench: [],
+                    attacker_army_comp: .None,
                     units: [],
                     transcendents: [
                         TranscendentDeploy { tick: 0, kind: tk, level: 1, pos: GridPos { x: 10, y: 10 } },
@@ -329,6 +332,7 @@ test "verify_army_capacity_strict_enforcement" {
             attacker_core_level: cl,
             attacker_army_capacity: cap,
             attacker_bench: [],
+            attacker_army_comp: .None,
             units: ok_units.clone(),
             transcendents: [],
             totems: [],
@@ -344,6 +348,7 @@ test "verify_army_capacity_strict_enforcement" {
             attacker_core_level: cl,
             attacker_army_capacity: cap,
             attacker_bench: [],
+            attacker_army_comp: .None,
             units: ok_units,
             transcendents: [],
             totems: [],
@@ -809,7 +814,9 @@ test "verify_new_defenses_combat_determinism_and_specs" {
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(12, 0)
+        campaign_stars: Vec.filled<u8>(12, 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
     let plan = RaidPlan {
         seed: 909,
@@ -817,6 +824,7 @@ test "verify_new_defenses_combat_determinism_and_specs" {
         attacker_core_level: 5,
         attacker_army_capacity: 135,
         attacker_bench: [],
+        attacker_army_comp: .None,
         units: [
             UnitDeploy { tick: 0, kind: .Brutes, level: 3, pos: GridPos { x: 14, y: 18 } },
             UnitDeploy { tick: 0, kind: .Crusader, level: 3, pos: GridPos { x: 14, y: 19 } },
@@ -1013,4 +1021,147 @@ test "verify_upgrade_queue_and_offline_chaining_invariants" {
             assert v.buildings[bi].level == 2
         }
     }
+}
+
+@tag("verify")
+test "verify_procedural_skirmish_fortresses_exhaustive" {
+    let archetypes: Vec<SkirmishArchetype> = [
+        .CitadelRing,
+        .VaultLabyrinth,
+        .SkyguardBastion,
+        .MythicalKillbox,
+        .TwinCourtyard,
+        .TrappedGauntlet,
+        .Auto
+    ]
+    let checked_fortresses: u64 = 0
+    for core_lv in 1..=7 {
+        let cl = core_lv.to_u8()
+        for ai in 0..archetypes.len() {
+            let arch = archetypes[ai]
+            for sample in 0..2 {
+                let seed: u64 = 10_000 + core_lv * 1000 + ai * 100 + sample * 37 + 13
+                let stage = generate_skirmish_stage(seed, cl, arch)
+                let stage_again = generate_skirmish_stage(seed, cl, arch)
+                assert std.json.encode(stage) == std.json.encode(stage_again)
+                assert stage.core_level == cl
+                assert stage.scout_cost_gold == 40 * cl.to_u64()
+                assert stage.reward_gold > 0 && stage.reward_elixir > 0
+                assert validate_village_invariants(stage.village)
+
+                let v = stage.village
+                let core_count: u32 = 0
+                let def_count: u32 = 0
+                for bi in 0..v.buildings.len() {
+                    let b = v.buildings[bi]
+                    assert b.pos.x >= SKIRMISH_MIN_TILE
+                    assert b.pos.y >= SKIRMISH_MIN_TILE
+                    assert b.pos.x + b.footprint.w <= SKIRMISH_MAX_TILE
+                    assert b.pos.y + b.footprint.h <= SKIRMISH_MAX_TILE
+                    assert b.level >= 1 && b.level <= cl
+                    assert building_unlock_core(b.kind) <= cl
+                    assert count_buildings_of_kind(v, b.kind) <= max_building_count(b.kind, cl)
+                    if b.kind is .Core {
+                        core_count += 1
+                    } else if b.kind is .Defense { .. } {
+                        def_count += 1
+                    }
+                    for bj in (bi + 1)..v.buildings.len() {
+                        let o = v.buildings[bj]
+                        assert b.id != o.id
+                        assert !rect_overlaps(b.pos, b.footprint, o.pos, o.footprint)
+                    }
+                    for ti in 0..v.traps.len() {
+                        let tr = v.traps[ti]
+                        assert !rect_overlaps(b.pos, b.footprint, tr.pos, Footprint { w: 1, h: 1 })
+                    }
+                }
+                assert core_count == 1
+                assert def_count >= 2
+
+                for ti in 0..v.traps.len() {
+                    let tr = v.traps[ti]
+                    assert tr.pos.x >= SKIRMISH_MIN_TILE && tr.pos.x < SKIRMISH_MAX_TILE
+                    assert tr.pos.y >= SKIRMISH_MIN_TILE && tr.pos.y < SKIRMISH_MAX_TILE
+                    assert tr.level >= 1 && tr.level <= cl
+                    for tj in (ti + 1)..v.traps.len() {
+                        let o = v.traps[tj]
+                        assert tr.id != o.id
+                        assert !(tr.pos.x == o.pos.x && tr.pos.y == o.pos.y)
+                    }
+                }
+                checked_fortresses += 1
+            }
+        }
+    }
+    assert checked_fortresses == 98
+}
+
+@tag("verify")
+test "verify_facility_unlocks_and_army_comp_invariants" {
+    let checked_tiers: u64 = 0
+    for lv in 1..=7 {
+        let cl = lv.to_u8()
+        let v = new_starter_village(100)
+        v.core_level = cl
+        v.builder_count = core_tier_spec(cl).max_builders
+        v.buildings[0] = PlacedBuilding {
+            id: 1,
+            kind: .Core,
+            level: cl,
+            pos: GridPos { x: 18, y: 18 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        v.buildings[3] = PlacedBuilding {
+            id: 4,
+            kind: .Offense { kind: .TrainingCenter },
+            level: cl,
+            pos: GridPos { x: 12, y: 22 },
+            footprint: Footprint { w: 3, h: 3 },
+            orb_mode: .SingleRamping
+        }
+        if cl >= 3 {
+            place_building(mut v, PlacedBuilding {
+                id: 40,
+                kind: .Offense { kind: .TotemForge },
+                level: cl,
+                pos: GridPos { x: 4, y: 4 },
+                footprint: Footprint { w: 3, h: 3 },
+                orb_mode: .SingleRamping
+            })?
+        }
+        if cl >= 4 {
+            let sh_lv = if cl - 3 > 4 { 4 } else { cl - 3 }
+            place_building(mut v, PlacedBuilding {
+                id: 41,
+                kind: .Offense { kind: .TranscendentShrine },
+                level: sh_lv,
+                pos: GridPos { x: 8, y: 4 },
+                footprint: Footprint { w: 3, h: 3 },
+                orb_mode: .SingleRamping
+            })?
+        }
+
+        let lim = build_village_limits_report(v)
+        assert lim.training_center_level == cl
+        if cl < 3 {
+            assert lim.totem_forge_level == 0
+            assert lim.totem_capacity == 0
+            assert lim.unlocked_totems.len() == 0
+        } else {
+            assert lim.totem_forge_level == cl
+            assert lim.totem_capacity == core_tier_spec(cl).max_totem_capacity
+            assert lim.unlocked_totems.len() > 0
+        }
+        if cl < 4 {
+            assert lim.shrine_level == 0
+            assert lim.unlocked_transcendents.len() == 0
+        } else {
+            assert lim.unlocked_transcendents.len() == (cl - 3).to_u64()
+        }
+        assert validate_village_invariants(v)
+        checked_tiers += 1
+    }
+    assert checked_tiers == 7
 }

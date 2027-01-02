@@ -1,3 +1,8 @@
+import {
+  renderArmyCampModal,
+  type ArmyModalRenderContext,
+  type ArmyModalTab,
+} from "./army_modal.js";
 import { loadAssetBundle, type AssetBundle, type LoadedSprite } from "./assets.js";
 import { BgmManager, SoundManager } from "./audio.js";
 import {
@@ -45,6 +50,7 @@ import { TutorialController } from "./tutorial.js";
 import {
   EXPECTED_WASM_ABI,
   LiegeCoreWasm,
+  type ArmyCompositionPayload,
   type BuildingKindJson,
   type BuildingRuleSpecPayload,
   type CampaignClaimResultPayload,
@@ -56,6 +62,9 @@ import {
   type PlacedTrapPayload,
   type RaidFramePayload,
   type RaidReplayPayload,
+  type SkirmishArchetype,
+  type SkirmishClaimResultPayload,
+  type SkirmishStagePayload,
   type UnitLevelsPayload,
   type UnitStatsReportPayload,
   type VillageLimitsReportPayload,
@@ -73,10 +82,8 @@ type ActiveModal =
   | null
   | "shop"
   | "attack"
+  | "army"
   | "awakening"
-  | "bench"
-  | "shrine"
-  | "forge"
   | "core_tiers"
   | "building_info"
   | "settings";
@@ -116,9 +123,56 @@ const WALL_CARDINAL_DIRS: ReadonlyArray<{ dx: number; dy: number }> = [
   { dx: 0, dy: -1 },
 ];
 
-const UNIT_LIST = ["Heretics", "Sharpshooter", "Crusader", "CavalryKnights", "Brutes", "Gryphon", "Wyrm"];
-const TRANSCENDENT_LIST = ["Krypton", "Euphenia", "Midas", "CountRaatid"];
-const TOTEM_LIST = ["Power", "Endurance", "Focus", "Mist", "Immortality", "Redemption"];
+const SKIRMISH_ARCHETYPE_OPTIONS: ReadonlyArray<{ value: SkirmishArchetype; label: string }> = [
+  { value: "Auto", label: "Auto (Random from Seed)" },
+  { value: "CitadelRing", label: "Citadel Ring" },
+  { value: "VaultLabyrinth", label: "Vault Labyrinth" },
+  { value: "SkyguardBastion", label: "Skyguard Bastion" },
+  { value: "MythicalKillbox", label: "Mythical Killbox" },
+  { value: "TwinCourtyard", label: "Twin Courtyard" },
+  { value: "TrappedGauntlet", label: "Trapped Gauntlet" },
+];
+
+function labelForArchetype(arch: string): string {
+  return SKIRMISH_ARCHETYPE_OPTIONS.find((item) => item.value === arch)?.label ?? arch;
+}
+
+function getDailySkirmishSeed(): number {
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() + 1;
+  const day = now.getUTCDate();
+  return year * 10000 + month * 100 + day;
+}
+
+function parseSkirmishCode(raw: string): { coreLevel: number | null; seed: number } | null {
+  const trimmed = raw.trim().toUpperCase();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const codeMatch = /^(?:DAILY\s+)?CORE\s*([1-7])\s*[-:\s]\s*(\d{1,12})$/.exec(trimmed);
+  if (codeMatch) {
+    const coreLv = Number(codeMatch[1]);
+    const parsedSeed = Number(codeMatch[2]);
+    if (
+      Number.isSafeInteger(coreLv) &&
+      coreLv >= 1 &&
+      coreLv <= 7 &&
+      Number.isSafeInteger(parsedSeed) &&
+      parsedSeed >= 0
+    ) {
+      return { coreLevel: coreLv, seed: parsedSeed };
+    }
+  }
+  const numMatch = /^(\d{1,12})$/.exec(trimmed);
+  if (numMatch) {
+    const parsedSeed = Number(numMatch[1]);
+    if (Number.isSafeInteger(parsedSeed) && parsedSeed >= 0) {
+      return { coreLevel: null, seed: parsedSeed };
+    }
+  }
+  return null;
+}
 
 const UNIT_AI_LABEL: Record<string, string> = {
   Heretics: "Any Building",
@@ -128,22 +182,6 @@ const UNIT_AI_LABEL: Record<string, string> = {
   Brutes: "Defenses First",
   Gryphon: "Air Defenses First",
   Wyrm: "Air Ranged",
-};
-
-const TRANSCENDENT_DESC: Record<string, string> = {
-  Krypton: "Ground glass-cannon. Gains major damage and haste when HP drops below 60%.",
-  Euphenia: "Airborne guardian. Passively buffs all Unit HP and ATK while drawing defense aggro.",
-  Midas: "Ground tactician. Stuns targeted buildings briefly on hit with a short cooldown.",
-  CountRaatid: "Airborne lord. Boosts airborne Unit ATK and enrages when 80% of air units fall.",
-};
-
-const TOTEM_DESC: Record<string, string> = {
-  Power: "Boosts Unit attack power and movement haste inside the aura.",
-  Endurance: "Restores Unit and Transcendent HP continuously inside the aura.",
-  Immortality: "Grants brief total invulnerability to Units and Transcendents.",
-  Focus: "Forces all Units in range to lock directly onto Defenses.",
-  Redemption: "Revives a fallen Unit or Transcendent in range at partial HP.",
-  Mist: "Cloaks player Units in range so enemy Defenses cannot target them.",
 };
 
 function unitLevelFromVillage(levels: UnitLevelsPayload, kind: string): number {
@@ -502,8 +540,12 @@ async function boot(): Promise<void> {
   const trayTabTranscendents = document.getElementById("tray-tab-transcendents") as HTMLButtonElement | null;
   const trayTabTotems = document.getElementById("tray-tab-totems") as HTMLButtonElement | null;
   const seedInput = document.getElementById("raid-seed") as HTMLInputElement | null;
+  const btnOpenArmy = document.getElementById("btn-open-army") as HTMLButtonElement | null;
+  const btnNextSkirmish = document.getElementById("btn-next-skirmish") as HTMLButtonElement | null;
+  const btnCopySkirmishSeed = document.getElementById("btn-copy-skirmish-seed") as HTMLButtonElement | null;
 
   const modalBackdrop = document.getElementById("modal-backdrop");
+  const modalPanel = document.getElementById("modal-panel");
   const modalIcon = document.getElementById("modal-icon") as HTMLImageElement | null;
   const modalTitle = document.getElementById("modal-title");
   const modalSubtitle = document.getElementById("modal-subtitle");
@@ -574,6 +616,11 @@ async function boot(): Promise<void> {
 
   function unlockCoreForUnit(kind: string): number {
     return catalog.unit_unlocks?.find((u) => u.kind === kind)?.unlock_core ?? 1;
+  }
+
+  function unlockTcLevelForUnit(kind: string): number {
+    const entry = catalog.unit_unlocks?.find((u) => u.kind === kind);
+    return entry?.unlock_building_level ?? entry?.unlock_core ?? 1;
   }
 
   function unlockCoreForTotem(kind: string): number {
@@ -657,6 +704,8 @@ async function boot(): Promise<void> {
   let audioMixerOpen = false;
   let buildersPopoverOpen = false;
   let activeModal: ActiveModal = null;
+  let armyModalTab: ArmyModalTab = "army";
+  let attackModalTab: "campaigns" | "skirmish" = "campaigns";
 
   let draftBuildings: PlacedBuildingPayload[] = [];
   let draftTraps: PlacedTrapPayload[] = [];
@@ -668,7 +717,15 @@ async function boot(): Promise<void> {
   let layoutDragCandidate: LayoutTarget | null = null;
   let layoutDraggingTarget: LayoutTarget | null = null;
 
+  let raidModeKind: "practice" | "campaign" | "skirmish" = "practice";
   let raidTargetCampaignId: number | null = null;
+  let activeSkirmishStage: SkirmishStagePayload | null = null;
+  let skirmishClaimResult: SkirmishClaimResultPayload | null = null;
+  let selectedSkirmishCore = 0;
+  let selectedSkirmishArchetype: SkirmishArchetype = "Auto";
+  let skirmishSeedValue = Math.floor(Math.random() * 900000) + 100000;
+  let cachedDailySkirmishKey = "";
+  let cachedDailySkirmishStage: SkirmishStagePayload | null = null;
   let raidTrayCategory: RaidBrush["category"] = "unit";
   let raidBrush: RaidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? "Heretics" };
   let raidMarkers: RaidMarkers = { units: [], transcendents: [], totems: [] };
@@ -738,6 +795,127 @@ async function boot(): Promise<void> {
       total += unitHousingSpace(u.kind);
     }
     return total;
+  }
+
+  function trainedUnitCount(kind: string): number {
+    const slot = village.army_comp?.units.find((s) => s.unit === kind);
+    return slot ? slot.count : 0;
+  }
+
+  function deployedUnitCount(kind: string): number {
+    let count = 0;
+    for (const u of raidMarkers.units) {
+      if (u.kind === kind) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function remainingTrainedUnitCount(kind: string): number {
+    return Math.max(0, trainedUnitCount(kind) - deployedUnitCount(kind));
+  }
+
+  function trainedTotemCount(kind: string): number {
+    const slot = village.army_comp?.totems.find((s) => s.totem === kind);
+    return slot ? slot.count : 0;
+  }
+
+  function deployedTotemCount(kind: string): number {
+    let count = 0;
+    for (const t of raidMarkers.totems) {
+      if (t.kind === kind) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function remainingTrainedTotemCount(kind: string): number {
+    return Math.max(0, trainedTotemCount(kind) - deployedTotemCount(kind));
+  }
+
+  function hasTrainedTranscendent(kind: string): boolean {
+    if (village.army_comp?.transcendent !== kind) {
+      return false;
+    }
+    return raidMarkers.transcendents.length === 0;
+  }
+
+  function trainedArmyHousingTotal(): number {
+    let total = 0;
+    for (const slot of village.army_comp?.units ?? []) {
+      total += unitHousingSpace(slot.unit) * slot.count;
+    }
+    return total;
+  }
+
+  function trainedTotemTotal(): number {
+    let total = 0;
+    for (const slot of village.army_comp?.totems ?? []) {
+      total += slot.count;
+    }
+    return total;
+  }
+
+  function pickInitialRaidBrushForCategory(cat: RaidBrush["category"]): RaidBrush {
+    if (cat === "unit") {
+      const firstAvail = (village.army_comp?.units ?? []).find(
+        (s) => s.count > 0 && remainingTrainedUnitCount(s.unit) > 0
+      );
+      const fallback = village.army_comp?.units[0]?.unit ?? villageLimits.unlocked_units[0] ?? "Heretics";
+      return { category: "unit", kind: firstAvail?.unit ?? fallback };
+    }
+    if (cat === "transcendent") {
+      const tKind = village.army_comp?.transcendent ?? villageLimits.unlocked_transcendents[0] ?? "Krypton";
+      return { category: "transcendent", kind: tKind };
+    }
+    const firstTotem = (village.army_comp?.totems ?? []).find(
+      (s) => s.count > 0 && remainingTrainedTotemCount(s.totem) > 0
+    );
+    const fallbackTotem = village.army_comp?.totems[0]?.totem ?? villageLimits.unlocked_totems[0] ?? "Power";
+    return { category: "totem", kind: firstTotem?.totem ?? fallbackTotem };
+  }
+
+  function getDailySkirmishPreview(dailySeed: number, coreLevel: number): SkirmishStagePayload | null {
+    const key = `${dailySeed}:${coreLevel}`;
+    if (cachedDailySkirmishKey === key && cachedDailySkirmishStage) {
+      return cachedDailySkirmishStage;
+    }
+    try {
+      cachedDailySkirmishStage = core.generateSkirmish(dailySeed, coreLevel, "Auto");
+      cachedDailySkirmishKey = key;
+      return cachedDailySkirmishStage;
+    } catch {
+      return null;
+    }
+  }
+
+  function updateSkirmishHudButtons(): void {
+    const isSkirmish = mode === "raid" && raidModeKind === "skirmish" && activeSkirmishStage !== null;
+    const hasDeployedAnything =
+      raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0 || raidMarkers.totems.length > 0;
+    if (btnNextSkirmish) {
+      if (isSkirmish && activeSkirmishStage && !hasDeployedAnything && !battleLocked) {
+        btnNextSkirmish.textContent = `NEXT BASE (${activeSkirmishStage.scout_cost_gold} Swarm Tokens)`;
+        btnNextSkirmish.disabled = village.gold < activeSkirmishStage.scout_cost_gold;
+        btnNextSkirmish.classList.remove("hidden");
+      } else {
+        btnNextSkirmish.classList.add("hidden");
+      }
+    }
+    if (btnCopySkirmishSeed) {
+      if (isSkirmish && activeSkirmishStage) {
+        btnCopySkirmishSeed.textContent = "COPY SEED";
+        btnCopySkirmishSeed.setAttribute(
+          "aria-label",
+          `Copy skirmish seed CORE${activeSkirmishStage.core_level}-${activeSkirmishStage.seed}`
+        );
+        btnCopySkirmishSeed.classList.remove("hidden");
+      } else {
+        btnCopySkirmishSeed.classList.add("hidden");
+      }
+    }
   }
 
   function syncAudioButtons(): void {
@@ -1370,6 +1548,9 @@ async function boot(): Promise<void> {
         traps: draftTraps,
       };
     }
+    if (mode === "raid" && raidModeKind === "skirmish" && activeSkirmishStage) {
+      return activeSkirmishStage.village;
+    }
     if (mode === "raid" && raidTargetCampaignId !== null) {
       const stage = campaigns.find((c) => c.id === raidTargetCampaignId);
       if (stage) {
@@ -1677,7 +1858,7 @@ async function boot(): Promise<void> {
     const queuedCount = village.queued_upgrades.length;
 
     if (hudCoreMeta) {
-      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Army Cap ${villageLimits.army_capacity}`;
+      hudCoreMeta.textContent = `Core Lv ${village.core_level}/${catalog.max_core_level} | Army ${trainedArmyHousingTotal()}/${villageLimits.army_capacity}`;
     }
     if (hudBuildersLabel) {
       hudBuildersLabel.textContent = `BUILDERS ${freeBuilders}/${village.builder_count}`;
@@ -1966,33 +2147,36 @@ async function boot(): Promise<void> {
           });
           buttons.push(labBtn);
         } else if (ok === "Hub" || ok === "TrainingCenter") {
-          const benchBtn = document.createElement("button");
-          benchBtn.type = "button";
-          benchBtn.className = "clash-btn clash-btn-gold px-3.5 font-num text-xs";
-          benchBtn.textContent = "ARMY & BENCH";
-          benchBtn.addEventListener("click", () => {
+          const armyBtn = document.createElement("button");
+          armyBtn.type = "button";
+          armyBtn.className = "clash-btn clash-btn-gold px-3.5 font-num text-xs";
+          armyBtn.textContent = "MY ARMY";
+          armyBtn.addEventListener("click", () => {
             sfx.play("panel_open", 0.03);
-            openModal("bench");
+            armyModalTab = "army";
+            openModal("army");
           });
-          buttons.push(benchBtn);
+          buttons.push(armyBtn);
         } else if (ok === "TranscendentShrine") {
           const shrineBtn = document.createElement("button");
           shrineBtn.type = "button";
           shrineBtn.className = "clash-btn clash-btn-arcane px-3.5 font-num text-xs";
-          shrineBtn.textContent = "TRANSCENDENTS";
+          shrineBtn.textContent = "MY ARMY (SHRINE)";
           shrineBtn.addEventListener("click", () => {
             sfx.play("panel_open", 0.03);
-            openModal("shrine");
+            armyModalTab = "army";
+            openModal("army");
           });
           buttons.push(shrineBtn);
         } else if (ok === "TotemForge") {
           const forgeBtn = document.createElement("button");
           forgeBtn.type = "button";
           forgeBtn.className = "clash-btn clash-btn-arcane px-3.5 font-num text-xs";
-          forgeBtn.textContent = "TOTEMS";
+          forgeBtn.textContent = "MY ARMY (TOTEMS)";
           forgeBtn.addEventListener("click", () => {
             sfx.play("panel_open", 0.03);
-            openModal("forge");
+            armyModalTab = "army";
+            openModal("army");
           });
           buttons.push(forgeBtn);
         } else if (ok === "BuildersWorkshop") {
@@ -2037,6 +2221,7 @@ async function boot(): Promise<void> {
       return;
     }
     activeModal = null;
+    modalPanel?.classList.remove("modal-wide");
     modalBackdrop?.classList.add("hidden");
     if (playAudio) {
       sfx.play("panel_close", 0.03);
@@ -2073,6 +2258,7 @@ async function boot(): Promise<void> {
     cancelWallChainDrag(true);
     lastFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     activeModal = kind;
+    modalPanel?.classList.toggle("modal-wide", kind === "army");
     renderActiveModal();
     modalBackdrop?.classList.remove("hidden");
     const closeBtn = document.getElementById("btn-close-modal");
@@ -2086,6 +2272,7 @@ async function boot(): Promise<void> {
     if (!modalBody || activeModal === null) {
       return;
     }
+    modalPanel?.classList.toggle("modal-wide", activeModal === "army");
     refreshCoreReports();
     const nodes: HTMLElement[] = [];
 
@@ -2252,88 +2439,493 @@ async function boot(): Promise<void> {
         }
         nodes.push(grid);
       }
+    } else if (activeModal === "army") {
+      const trainedCap = trainedArmyHousingTotal();
+      setModalHeader(
+        "My Army Camp",
+        `Trained ${trainedCap}/${villageLimits.army_capacity} Cap | Totems ${trainedTotemTotal()}/${villageLimits.totem_capacity} | TC Lv ${villageLimits.training_center_level}`,
+        "offense.training_center"
+      );
+      const armyCtx: ArmyModalRenderContext = {
+        village,
+        catalog,
+        limits: villageLimits,
+        unitStats: unitStatsReport,
+        bundle,
+        sfx,
+        activeTab: armyModalTab,
+        onTabChange: (tab) => {
+          armyModalTab = tab;
+          renderActiveModal();
+        },
+        onSaveComp: (comp: ArmyCompositionPayload, switchToArmyTab = false): boolean => {
+          try {
+            village = core.setArmyComp(village, comp);
+            saveVillageLocal(village);
+            if (switchToArmyTab) {
+              armyModalTab = "army";
+              sfx.play("ui_confirm", 0.04);
+              showToast("Loaded army recipe");
+            }
+            renderVillageHud();
+            renderActiveModal();
+            return true;
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Failed to update army composition", true);
+            return false;
+          }
+        },
+        onSaveRecipe: (slotIndex, name, comp) => {
+          try {
+            const actualSlot = Math.min(slotIndex, village.saved_recipes.length);
+            const cleanName = name.trim().length > 0 ? name.trim() : `Recipe ${actualSlot + 1}`;
+            village = core.saveArmyRecipe(village, actualSlot, cleanName, comp);
+            saveVillageLocal(village);
+            sfx.play("ui_confirm", 0.04);
+            showToast(`Saved recipe "${cleanName}" to Slot ${actualSlot + 1}`);
+            renderVillageHud();
+            renderActiveModal();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Failed to save army recipe", true);
+          }
+        },
+        onDeleteRecipe: (slotIndex) => {
+          try {
+            village = core.deleteArmyRecipe(village, slotIndex);
+            saveVillageLocal(village);
+            sfx.play("ui_back", 0.04);
+            showToast(`Deleted recipe in Slot ${slotIndex + 1}`);
+            renderVillageHud();
+            renderActiveModal();
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Failed to delete army recipe", true);
+          }
+        },
+        onBenchAdd: (unitKind) => {
+          const buffs = unitStatsReport.bench_buffs;
+          if (village.bench.length >= buffs.max_slots) {
+            sfx.play("ui_error", 0.02);
+            showToast(`Bench full (${buffs.max_slots} max slots at Core Lv ${village.core_level})`, true);
+            return;
+          }
+          if (!villageLimits.unlocked_units.includes(unitKind)) {
+            sfx.play("ui_error", 0.02);
+            showToast(`${labelFor(unitKind)} is not unlocked yet`, true);
+            return;
+          }
+          village.bench.push({
+            unit: unitKind,
+            level: unitLevelFromVillage(village.unit_levels, unitKind),
+            count: 6,
+          });
+          saveVillageLocal(village);
+          sfx.play("ui_confirm", 0.04);
+          renderVillageHud();
+          renderActiveModal();
+        },
+        onBenchRemove: (index) => {
+          if (index < 0 || index >= village.bench.length) {
+            return;
+          }
+          village.bench.splice(index, 1);
+          saveVillageLocal(village);
+          sfx.play("ui_back", 0.04);
+          renderVillageHud();
+          renderActiveModal();
+        },
+        onOpenBattle: () => {
+          sfx.play("ui_confirm", 0.04);
+          openModal("attack");
+        },
+        showToast,
+      };
+      nodes.push(...renderArmyCampModal(armyCtx));
     } else if (activeModal === "attack") {
       setModalHeader(
-        "Campaigns & Practice",
-        "Ignite all 3 Ancient Runes per fortress: Valor (50%), Crystal (Core), Ascension (100%)",
+        attackModalTab === "skirmish" ? "Endless Skirmish" : "Campaigns & Practice",
+        attackModalTab === "skirmish"
+          ? "Scout infinite procedural fortresses by seed, archetype, and Core level"
+          : "Ignite all 3 Ancient Runes per fortress: Valor (50%), Core Shatter, Ascension (100%)",
         "defense.ballista"
       );
 
-      const practiceCard = document.createElement("div");
-      practiceCard.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3 border-[#7be6ed]/50";
-      const pText = document.createElement("div");
-      const pTitle = document.createElement("div");
-      pTitle.className = "font-crest text-sm font-bold text-[#7be6ed]";
-      pTitle.textContent = "Practice Raid on Your Own Village";
-      const pSub = document.createElement("div");
-      pSub.className = "text-xs text-[#bfb4a3]";
-      pSub.textContent = "Test your current layout and defense coverage with zero risk.";
-      pText.append(pTitle, pSub);
-      const pBtn = document.createElement("button");
-      pBtn.type = "button";
-      pBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
-      pBtn.textContent = "ATTACK OWN BASE";
-      pBtn.addEventListener("click", () => {
-        sfx.play("ui_confirm", 0.04);
-        enterRaidMode(null);
-      });
-      practiceCard.append(pText, pBtn);
-      nodes.push(practiceCard);
+      const tabBar = document.createElement("div");
+      tabBar.className = "skirmish-tab-bar flex flex-wrap items-center gap-2";
 
-      for (const st of campaigns) {
-        const earned = village.campaign_stars[st.id - 1] ?? 0;
-        const card = document.createElement("div");
-        card.className = "clash-pill p-3.5 space-y-2";
-
-        const top = document.createElement("div");
-        top.className = "flex flex-wrap items-center justify-between gap-2";
-        const title = document.createElement("div");
-        title.className = "font-crest text-sm font-bold text-[#f7d66b]";
-        title.textContent = `${st.id}. ${st.name} (Core ${st.recommended_core})`;
-
-        const runeGroup = document.createElement("div");
-        runeGroup.className = "flex items-center gap-2";
-        runeGroup.append(createCampaignRuneTablet(earned));
-        const cntPill = document.createElement("span");
-        cntPill.className =
-          earned >= 3
-            ? "font-num text-xs font-extrabold text-[#7be6ed]"
-            : "font-num text-xs font-bold text-[#bfb4a3]";
-        cntPill.textContent = earned >= 3 ? "Ascended" : `${earned}/3`;
-        runeGroup.append(cntPill);
-        top.append(title, runeGroup);
-
-        const hint = document.createElement("p");
-        hint.className = "text-xs text-[#d6ccb9]";
-        hint.textContent = st.strategy_hint;
-
-        const bot = document.createElement("div");
-        bot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
-        const loot = document.createElement("span");
-        loot.className = "font-num text-xs font-bold text-[#fff2c2]";
-        loot.textContent = `Loot: ${st.reward_gold} Swarm Tokens / ${st.reward_elixir} Swarm Essence`;
-
-        const attackBtn = document.createElement("button");
-        attackBtn.type = "button";
-        if (st.id === 1) {
-          attackBtn.dataset.tutorialStage = "1";
+      const campaignsTabBtn = document.createElement("button");
+      campaignsTabBtn.type = "button";
+      campaignsTabBtn.className =
+        attackModalTab === "campaigns"
+          ? "clash-btn clash-btn-gold px-4 font-num text-xs flex-1"
+          : "clash-btn clash-btn-stone px-4 font-num text-xs flex-1";
+      campaignsTabBtn.textContent = `CAMPAIGNS (${campaigns.length})`;
+      campaignsTabBtn.addEventListener("click", () => {
+        if (attackModalTab === "campaigns") {
+          return;
         }
-        attackBtn.className = "clash-btn clash-btn-crimson px-4 font-num text-xs";
-        attackBtn.textContent = "ATTACK STAGE";
-        attackBtn.addEventListener("click", () => {
-          sfx.play("ui_confirm", 0.04);
-          enterRaidMode(st.id);
-        });
-        bot.append(loot, attackBtn);
+        sfx.play("ui_click", 0.04);
+        attackModalTab = "campaigns";
+        renderActiveModal();
+      });
 
-        card.append(top, hint, bot);
-        nodes.push(card);
+      const skirmishTabBtn = document.createElement("button");
+      skirmishTabBtn.type = "button";
+      skirmishTabBtn.className =
+        attackModalTab === "skirmish"
+          ? "clash-btn clash-btn-gold px-4 font-num text-xs flex-1"
+          : "clash-btn clash-btn-stone px-4 font-num text-xs flex-1";
+      skirmishTabBtn.textContent = "ENDLESS SKIRMISH";
+      skirmishTabBtn.addEventListener("click", () => {
+        if (attackModalTab === "skirmish") {
+          return;
+        }
+        sfx.play("ui_click", 0.04);
+        attackModalTab = "skirmish";
+        renderActiveModal();
+      });
+
+      tabBar.append(campaignsTabBtn, skirmishTabBtn);
+      nodes.push(tabBar);
+
+      if (attackModalTab === "campaigns") {
+        const practiceCard = document.createElement("div");
+        practiceCard.className = "clash-pill p-3.5 flex flex-wrap items-center justify-between gap-3 border-[#7be6ed]/50";
+        const pText = document.createElement("div");
+        const pTitle = document.createElement("div");
+        pTitle.className = "font-crest text-sm font-bold text-[#7be6ed]";
+        pTitle.textContent = "Practice Raid on Your Own Village";
+        const pSub = document.createElement("div");
+        pSub.className = "text-xs text-[#bfb4a3]";
+        pSub.textContent = "Test your current layout and defense coverage with zero risk.";
+        pText.append(pTitle, pSub);
+        const pBtn = document.createElement("button");
+        pBtn.type = "button";
+        pBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
+        pBtn.textContent = "ATTACK OWN BASE";
+        pBtn.addEventListener("click", () => {
+          sfx.play("ui_confirm", 0.04);
+          enterRaidMode(null);
+        });
+        practiceCard.append(pText, pBtn);
+        nodes.push(practiceCard);
+
+        for (const st of campaigns) {
+          const earned = village.campaign_stars[st.id - 1] ?? 0;
+          const card = document.createElement("div");
+          card.className = "clash-pill p-3.5 space-y-2";
+
+          const top = document.createElement("div");
+          top.className = "flex flex-wrap items-center justify-between gap-2";
+          const title = document.createElement("div");
+          title.className = "font-crest text-sm font-bold text-[#f7d66b]";
+          title.textContent = `${st.id}. ${st.name} (Core ${st.recommended_core})`;
+
+          const runeGroup = document.createElement("div");
+          runeGroup.className = "flex items-center gap-2";
+          runeGroup.append(createCampaignRuneTablet(earned));
+          const cntPill = document.createElement("span");
+          cntPill.className =
+            earned >= 3
+              ? "font-num text-xs font-extrabold text-[#7be6ed]"
+              : "font-num text-xs font-bold text-[#bfb4a3]";
+          cntPill.textContent = earned >= 3 ? "Ascended" : `${earned}/3`;
+          runeGroup.append(cntPill);
+          top.append(title, runeGroup);
+
+          const hint = document.createElement("p");
+          hint.className = "text-xs text-[#d6ccb9]";
+          hint.textContent = st.strategy_hint;
+
+          const bot = document.createElement("div");
+          bot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
+          const loot = document.createElement("span");
+          loot.className = "font-num text-xs font-bold text-[#fff2c2]";
+          loot.textContent = `Loot: ${st.reward_gold} Swarm Tokens / ${st.reward_elixir} Swarm Essence`;
+
+          const attackBtn = document.createElement("button");
+          attackBtn.type = "button";
+          if (st.id === 1) {
+            attackBtn.dataset.tutorialStage = "1";
+          }
+          attackBtn.className = "clash-btn clash-btn-crimson px-4 font-num text-xs";
+          attackBtn.textContent = "ATTACK STAGE";
+          attackBtn.addEventListener("click", () => {
+            sfx.play("ui_confirm", 0.04);
+            enterRaidMode(st.id);
+          });
+          bot.append(loot, attackBtn);
+
+          card.append(top, hint, bot);
+          nodes.push(card);
+        }
+      } else {
+        const dailySeed = getDailySkirmishSeed();
+        const dailyCore = village.core_level;
+        const dailyStage = getDailySkirmishPreview(dailySeed, dailyCore);
+
+        const dailyCard = document.createElement("div");
+        dailyCard.className = "clash-pill p-4 space-y-2.5 border-[#f7d66b]/70";
+
+        const dailyTop = document.createElement("div");
+        dailyTop.className = "flex flex-wrap items-center justify-between gap-2";
+        const dailyHeading = document.createElement("div");
+        dailyHeading.className = "font-crest text-sm font-bold text-[#f7d66b]";
+        dailyHeading.textContent = "Daily Seeded Fortress";
+        const dailyBadge = document.createElement("span");
+        dailyBadge.className =
+          "font-num text-xs font-extrabold px-2.5 py-1 rounded bg-[#2a221b] border border-[#b88933] text-[#fff2c2]";
+        dailyBadge.textContent = `DAILY CORE ${dailyCore}-${dailySeed}`;
+        dailyTop.append(dailyHeading, dailyBadge);
+
+        const dailyNameEl = document.createElement("div");
+        dailyNameEl.className = "font-crest text-xs font-bold text-[#7be6ed]";
+        dailyNameEl.textContent = dailyStage
+          ? `${dailyStage.name} | Archetype: ${labelForArchetype(dailyStage.archetype)}`
+          : `Deterministic UTC Fortress (Core ${dailyCore})`;
+
+        const dailyHintEl = document.createElement("div");
+        dailyHintEl.className = "text-xs text-[#d6ccb9]";
+        dailyHintEl.textContent = dailyStage
+          ? dailyStage.strategy_hint
+          : "Every player receives the exact same UTC daily stronghold layout.";
+
+        const dailyBot = document.createElement("div");
+        dailyBot.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
+        const dailyLoot = document.createElement("div");
+        dailyLoot.className = "font-num text-xs font-bold text-[#fff2c2]";
+        dailyLoot.textContent = dailyStage
+          ? `Max Loot: ${dailyStage.reward_gold.toLocaleString()} Swarm Tokens / ${dailyStage.reward_elixir.toLocaleString()} Swarm Essence`
+          : `Core ${dailyCore} Skirmish Rewards`;
+
+        const dailyBtn = document.createElement("button");
+        dailyBtn.type = "button";
+        dailyBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
+        dailyBtn.textContent = "SCOUT DAILY FORTRESS";
+        dailyBtn.addEventListener("click", () => {
+          try {
+            const stage = dailyStage ?? core.generateSkirmish(dailySeed, dailyCore, "Auto");
+            sfx.play("ui_confirm", 0.04);
+            enterSkirmishMode(stage);
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Failed to generate daily fortress", true);
+          }
+        });
+        dailyBot.append(dailyLoot, dailyBtn);
+        dailyCard.append(dailyTop, dailyNameEl, dailyHintEl, dailyBot);
+        nodes.push(dailyCard);
+
+        const customCard = document.createElement("div");
+        customCard.className = "clash-pill p-4 space-y-3 border-[#7be6ed]/50";
+
+        const customTitle = document.createElement("div");
+        customTitle.className = "font-crest text-sm font-bold text-[#7be6ed]";
+        customTitle.textContent = "Custom Random-Seed Skirmish";
+        const customSub = document.createElement("div");
+        customSub.className = "text-xs text-[#bfb4a3]";
+        customSub.textContent =
+          "Pick a target Core tier, defense archetype, and numeric seed, or paste a shareable code like CORE5-849201.";
+
+        const formGrid = document.createElement("div");
+        formGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-3";
+
+        const coreField = document.createElement("div");
+        coreField.className = "space-y-1";
+        const coreLabel = document.createElement("label");
+        coreLabel.htmlFor = "skirmish-core-select";
+        coreLabel.className = "block font-num text-xs font-bold text-[#e6dccb]";
+        coreLabel.textContent = "Target Core Level";
+        const coreSelect = document.createElement("select");
+        coreSelect.id = "skirmish-core-select";
+        coreSelect.className =
+          "w-full min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
+        const matchOpt = document.createElement("option");
+        matchOpt.value = "0";
+        matchOpt.textContent = `Match My Core (Core ${village.core_level})`;
+        coreSelect.append(matchOpt);
+        for (let lv = 1; lv <= 7; lv += 1) {
+          const opt = document.createElement("option");
+          opt.value = String(lv);
+          opt.textContent = `Core ${lv}`;
+          coreSelect.append(opt);
+        }
+        coreSelect.value = String(selectedSkirmishCore);
+        coreField.append(coreLabel, coreSelect);
+
+        const archField = document.createElement("div");
+        archField.className = "space-y-1";
+        const archLabel = document.createElement("label");
+        archLabel.htmlFor = "skirmish-archetype-select";
+        archLabel.className = "block font-num text-xs font-bold text-[#e6dccb]";
+        archLabel.textContent = "Fortress Archetype";
+        const archSelect = document.createElement("select");
+        archSelect.id = "skirmish-archetype-select";
+        archSelect.className =
+          "w-full min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
+        for (const optDef of SKIRMISH_ARCHETYPE_OPTIONS) {
+          const opt = document.createElement("option");
+          opt.value = optDef.value;
+          opt.textContent = optDef.label;
+          archSelect.append(opt);
+        }
+        archSelect.value = selectedSkirmishArchetype;
+        archField.append(archLabel, archSelect);
+
+        formGrid.append(coreField, archField);
+
+        const seedField = document.createElement("div");
+        seedField.className = "space-y-1";
+        const seedLabel = document.createElement("label");
+        seedLabel.htmlFor = "skirmish-seed-input";
+        seedLabel.className = "block font-num text-xs font-bold text-[#e6dccb]";
+        seedLabel.textContent = "Fortress Seed";
+        const seedRow = document.createElement("div");
+        seedRow.className = "flex flex-wrap items-center gap-2";
+        const customSeedInput = document.createElement("input");
+        customSeedInput.id = "skirmish-seed-input";
+        customSeedInput.type = "number";
+        customSeedInput.min = "0";
+        customSeedInput.value = String(skirmishSeedValue);
+        customSeedInput.className =
+          "flex-1 min-w-[140px] min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
+
+        const rollSeedBtn = document.createElement("button");
+        rollSeedBtn.type = "button";
+        rollSeedBtn.className = "clash-btn clash-btn-stone px-4 font-num text-xs";
+        rollSeedBtn.textContent = "ROLL SEED";
+        seedRow.append(customSeedInput, rollSeedBtn);
+        seedField.append(seedLabel, seedRow);
+
+        const codeField = document.createElement("div");
+        codeField.className = "space-y-1";
+        const codeLabel = document.createElement("label");
+        codeLabel.htmlFor = "skirmish-code-input";
+        codeLabel.className = "block font-num text-xs font-bold text-[#e6dccb]";
+        codeLabel.textContent = "Shareable Seed Code (Optional)";
+        const codeRow = document.createElement("div");
+        codeRow.className = "flex flex-wrap items-center gap-2";
+        const codeInput = document.createElement("input");
+        codeInput.id = "skirmish-code-input";
+        codeInput.type = "text";
+        codeInput.placeholder = `CORE${selectedSkirmishCore === 0 ? village.core_level : selectedSkirmishCore}-${skirmishSeedValue}`;
+        codeInput.className =
+          "flex-1 min-w-[160px] min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
+
+        const applyCodeBtn = document.createElement("button");
+        applyCodeBtn.type = "button";
+        applyCodeBtn.className = "clash-btn clash-btn-stone px-3.5 font-num text-xs";
+        applyCodeBtn.textContent = "APPLY CODE";
+        codeRow.append(codeInput, applyCodeBtn);
+        codeField.append(codeLabel, codeRow);
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "flex flex-wrap items-center justify-between gap-2 pt-1";
+        const effectiveCore = selectedSkirmishCore === 0 ? village.core_level : selectedSkirmishCore;
+        const costInfo = document.createElement("div");
+        costInfo.className = "font-num text-xs font-bold text-[#fff2c2]";
+        costInfo.textContent = `Active Code: CORE${effectiveCore}-${skirmishSeedValue} | Next Base Reroll: ${40 * effectiveCore} Swarm Tokens`;
+
+        const updateMetaInfo = (): void => {
+          const eff = selectedSkirmishCore === 0 ? village.core_level : selectedSkirmishCore;
+          costInfo.textContent = `Active Code: CORE${eff}-${skirmishSeedValue} | Next Base Reroll: ${40 * eff} Swarm Tokens`;
+          codeInput.placeholder = `CORE${eff}-${skirmishSeedValue}`;
+        };
+
+        coreSelect.addEventListener("change", () => {
+          selectedSkirmishCore = Math.max(0, Math.min(7, Number(coreSelect.value) || 0));
+          updateMetaInfo();
+        });
+        archSelect.addEventListener("change", () => {
+          selectedSkirmishArchetype = (archSelect.value as SkirmishArchetype) || "Auto";
+        });
+        customSeedInput.addEventListener("input", () => {
+          const rawSeed = customSeedInput.value.trim();
+          if (rawSeed.length === 0) {
+            return;
+          }
+          const val = Number(rawSeed);
+          if (Number.isFinite(val) && val >= 0) {
+            skirmishSeedValue = Math.floor(val);
+            updateMetaInfo();
+          }
+        });
+        rollSeedBtn.addEventListener("click", () => {
+          sfx.play("ui_click", 0.05);
+          skirmishSeedValue = Math.floor(Math.random() * 900000) + 100000;
+          customSeedInput.value = String(skirmishSeedValue);
+          updateMetaInfo();
+        });
+
+        const applyCodeInput = (notify: boolean): boolean => {
+          const raw = codeInput.value.trim();
+          if (raw.length === 0) {
+            return true;
+          }
+          const parsed = parseSkirmishCode(raw);
+          if (!parsed) {
+            if (notify) {
+              sfx.play("ui_error", 0.02);
+              showToast("Invalid code. Use format CORE5-849201 or a numeric seed.", true);
+            }
+            return false;
+          }
+          skirmishSeedValue = parsed.seed;
+          customSeedInput.value = String(skirmishSeedValue);
+          if (parsed.coreLevel !== null) {
+            selectedSkirmishCore = parsed.coreLevel;
+            coreSelect.value = String(parsed.coreLevel);
+          }
+          updateMetaInfo();
+          if (notify) {
+            sfx.play("ui_confirm", 0.04);
+            const eff = selectedSkirmishCore === 0 ? village.core_level : selectedSkirmishCore;
+            showToast(`Loaded skirmish code CORE${eff}-${skirmishSeedValue}`);
+          }
+          return true;
+        };
+
+        applyCodeBtn.addEventListener("click", () => {
+          applyCodeInput(true);
+        });
+
+        const scoutBtn = document.createElement("button");
+        scoutBtn.type = "button";
+        scoutBtn.className = "clash-btn clash-btn-crimson px-5 font-num text-xs";
+        scoutBtn.textContent = "SCOUT FORTRESS";
+        scoutBtn.addEventListener("click", () => {
+          if (codeInput.value.trim().length > 0 && !applyCodeInput(false)) {
+            sfx.play("ui_error", 0.02);
+            showToast("Invalid code. Use format CORE5-849201 or a numeric seed.", true);
+            return;
+          }
+          const rawSeed = customSeedInput.value.trim();
+          const parsedSeed = rawSeed.length > 0 ? Number(rawSeed) : NaN;
+          const seedToUse =
+            Number.isFinite(parsedSeed) && parsedSeed >= 0 ? Math.floor(parsedSeed) : skirmishSeedValue;
+          skirmishSeedValue = seedToUse;
+          const targetCore = selectedSkirmishCore === 0 ? village.core_level : selectedSkirmishCore;
+          try {
+            const stage = core.generateSkirmish(seedToUse, targetCore, selectedSkirmishArchetype);
+            sfx.play("ui_confirm", 0.04);
+            enterSkirmishMode(stage);
+          } catch (err) {
+            sfx.play("ui_error", 0.02);
+            showToast(err instanceof Error ? err.message : "Failed to scout skirmish fortress", true);
+          }
+        });
+
+        metaRow.append(costInfo, scoutBtn);
+        customCard.append(customTitle, customSub, formGrid, seedField, codeField, metaRow);
+        nodes.push(customCard);
       }
     } else if (activeModal === "awakening") {
       const maxLv = Math.min(unitStatsReport.chamber_level, village.core_level);
       setModalHeader(
         `Awakening Chamber (Lv ${unitStatsReport.chamber_level})`,
-        `Research higher Unit levels up to Lv ${maxLv} (single active queue)`,
+        `Research higher Unit levels up to Lv ${maxLv} (single active queue | Training Center Lv ${villageLimits.training_center_level})`,
         "offense.awakening_chamber"
       );
 
@@ -2348,8 +2940,10 @@ async function boot(): Promise<void> {
       }
 
       for (const u of unitStatsReport.units) {
-        const unlocked = villageLimits.unlocked_units.includes(u.kind);
+        const reqTc = unlockTcLevelForUnit(u.kind);
         const reqCore = unlockCoreForUnit(u.kind);
+        const tcLocked = villageLimits.training_center_level < reqTc;
+        const unlocked = !tcLocked && villageLimits.unlocked_units.includes(u.kind);
         const row = document.createElement("div");
         row.className = unlocked
           ? "clash-pill p-3 flex items-center justify-between gap-3"
@@ -2370,10 +2964,12 @@ async function boot(): Promise<void> {
         nm.className = "text-sm font-bold text-[#f6efe4]";
         nm.textContent = `${labelFor(u.kind)} Lv ${u.level} | Capacity ${u.housing_space}`;
         const stats = document.createElement("div");
-        stats.className = "font-num text-xs text-[#7be6ed]";
+        stats.className = tcLocked ? "font-num text-xs text-[#f7d66b]" : "font-num text-xs text-[#7be6ed]";
         const hpStr = u.buffed_hp > u.base_hp ? `${u.base_hp}->${u.buffed_hp}` : `${u.base_hp}`;
         const dpsStr = u.buffed_dps > u.base_dps ? `${u.base_dps}->${u.buffed_dps}` : `${u.base_dps}`;
-        stats.textContent = `HP ${hpStr} | DPS ${dpsStr} | AI: ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
+        stats.textContent = tcLocked
+          ? `Requires Training Center Lv ${reqTc} | HP ${hpStr} | DPS ${dpsStr}`
+          : `HP ${hpStr} | DPS ${dpsStr} | AI: ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
         info.append(nm, stats);
         left.append(info);
 
@@ -2383,15 +2979,17 @@ async function boot(): Promise<void> {
         const enabled = unlocked && u.can_awaken_next && canAfford;
         btn.disabled = !enabled;
         btn.className = "clash-btn clash-btn-arcane px-3 font-num text-xs shrink-0";
-        btn.textContent = !unlocked
-          ? `CORE ${reqCore}`
-          : u.level >= catalog.max_core_level
-            ? "MAX LV 7"
-            : !u.can_awaken_next
-              ? village.active_research
-                ? "BUSY"
-                : "UPGRADE LAB"
-              : `${u.awakening_elixir_cost} Swarm Essence / ${formatDuration(u.awakening_secs)}`;
+        btn.textContent = tcLocked
+          ? `TC LV ${reqTc}`
+          : !unlocked
+            ? `CORE ${reqCore}`
+            : u.level >= catalog.max_core_level
+              ? "MAX LV 7"
+              : !u.can_awaken_next
+                ? village.active_research
+                  ? "BUSY"
+                  : "UPGRADE LAB"
+                : `${u.awakening_elixir_cost} Swarm Essence / ${formatDuration(u.awakening_secs)}`;
         btn.addEventListener("click", () => {
           try {
             village = core.startAwakening(nowSecs, village, u.kind);
@@ -2409,198 +3007,9 @@ async function boot(): Promise<void> {
         row.append(left, btn);
         nodes.push(row);
       }
-    } else if (activeModal === "bench") {
-      const buffs = unitStatsReport.bench_buffs;
-      setModalHeader(
-        "Army Capacity & The Bench",
-        `Total Army Capacity: ${villageLimits.army_capacity} | Benched Units grant capped passive buffs`,
-        "offense.hub"
-      );
-
-      const summary = document.createElement("div");
-      summary.className = "clash-pill p-3 font-num text-sm font-bold text-[#7be6ed] flex flex-wrap justify-between gap-2";
-      summary.textContent = `Bench Slots ${buffs.used_slots}/${buffs.max_slots} | +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP | +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK (Cap 12.0%)`;
-      nodes.push(summary);
-
-      const assignedWrap = document.createElement("div");
-      assignedWrap.className = "flex flex-wrap gap-2";
-      if (village.bench.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "text-xs text-[#bfb4a3]";
-        empty.textContent = "No Units assigned to the Bench yet. Add unlocked Units below for passive raid buffs.";
-        assignedWrap.append(empty);
-      } else {
-        for (let i = 0; i < village.bench.length; i += 1) {
-          const slot = village.bench[i];
-          if (!slot) {
-            continue;
-          }
-          const chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
-          chip.textContent = `${labelFor(slot.unit)} Lv ${slot.level} x${slot.count} (Remove)`;
-          chip.addEventListener("click", () => {
-            village.bench.splice(i, 1);
-            saveVillageLocal(village);
-            sfx.play("ui_back", 0.04);
-            renderVillageHud();
-            renderActiveModal();
-          });
-          assignedWrap.append(chip);
-        }
-      }
-      nodes.push(assignedWrap);
-
-      const addRow = document.createElement("div");
-      addRow.className = "flex flex-wrap gap-2 pt-1";
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", "Choose unit to bench");
-      select.className = "flex-1 min-h-[44px] bg-[#14110e] border-2 border-[#594b3b] rounded-lg px-3 font-num text-sm text-[#f6efe4]";
-      for (const u of villageLimits.unlocked_units) {
-        const opt = document.createElement("option");
-        opt.value = u;
-        opt.textContent = `${labelFor(u)} (Lv ${unitLevelFromVillage(village.unit_levels, u)})`;
-        select.append(opt);
-      }
-      const addBtn = document.createElement("button");
-      addBtn.type = "button";
-      addBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
-      addBtn.textContent = "ASSIGN TO BENCH";
-      addBtn.addEventListener("click", () => {
-        if (village.bench.length >= buffs.max_slots) {
-          sfx.play("ui_error", 0.02);
-          showToast(`Bench full (${buffs.max_slots} max slots at Core Lv ${village.core_level})`, true);
-          return;
-        }
-        const chosen = select.value;
-        village.bench.push({ unit: chosen, level: unitLevelFromVillage(village.unit_levels, chosen), count: 6 });
-        saveVillageLocal(village);
-        sfx.play("ui_confirm", 0.04);
-        renderVillageHud();
-        renderActiveModal();
-      });
-      addRow.append(select, addBtn);
-      nodes.push(addRow);
-
-      const rosterTitle = document.createElement("div");
-      rosterTitle.className = "font-crest text-xs font-bold text-[#f7d66b] pt-2 tracking-wider";
-      rosterTitle.textContent = "Unit Roster & Unlock Tiers";
-      nodes.push(rosterTitle);
-
-      const rosterGrid = document.createElement("div");
-      rosterGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
-      for (const u of unitStatsReport.units) {
-        const unlocked = villageLimits.unlocked_units.includes(u.kind);
-        const reqCore = unlockCoreForUnit(u.kind);
-        const c = document.createElement("div");
-        c.className = unlocked
-          ? "clash-pill p-2.5 flex items-center gap-2.5"
-          : "clash-pill p-2.5 flex items-center gap-2.5 opacity-55";
-        const sp = bundle.sprites.get(spriteKeyForUnit(u.kind));
-        if (sp) {
-          const img = document.createElement("img");
-          img.src = `./${sp.entry.path}`;
-          img.alt = labelFor(u.kind);
-          img.className = "pixelated w-9 h-9 object-contain shrink-0";
-          c.append(img);
-        }
-        const box = document.createElement("div");
-        const l1 = document.createElement("div");
-        l1.className = "text-xs font-bold text-[#f6efe4]";
-        l1.textContent = unlocked
-          ? `${labelFor(u.kind)} Lv ${u.level} | Cap ${u.housing_space}`
-          : `${labelFor(u.kind)} (Unlocks Core ${reqCore})`;
-        const l2 = document.createElement("div");
-        l2.className = "font-num text-[11px] text-[#7be6ed]";
-        l2.textContent = `HP ${u.buffed_hp} | DPS ${u.buffed_dps} | ${UNIT_AI_LABEL[u.kind] ?? "Any"}`;
-        box.append(l1, l2);
-        c.append(box);
-        rosterGrid.append(c);
-      }
-      nodes.push(rosterGrid);
-    } else if (activeModal === "shrine") {
-      setModalHeader(
-        "Transcendent Shrine",
-        "Unlocks at Core 4+ | Strictly 1 Transcendent can be deployed per battle",
-        "offense.transcendent_shrine"
-      );
-      if (village.core_level < 4) {
-        const notice = document.createElement("div");
-        notice.className = "clash-pill p-3 border-[#f7d66b] font-num text-xs font-bold text-[#f7d66b]";
-        notice.textContent = "Transcendents unlock starting at Core Level 4. Upgrade your Crystal Core to summon them in raids.";
-        nodes.push(notice);
-      }
-      for (const tk of TRANSCENDENT_LIST) {
-        const spec = catalog.transcendents.find((t) => t.kind === tk);
-        const reqCore = unlockCoreForTranscendent(tk);
-        const unlocked = villageLimits.unlocked_transcendents.includes(tk);
-        const card = document.createElement("div");
-        card.className = unlocked
-          ? "clash-pill p-3 flex items-center gap-3"
-          : "clash-pill p-3 flex items-center gap-3 opacity-60";
-        const sp = bundle.sprites.get(spriteKeyForTranscendent(tk));
-        if (sp) {
-          const img = document.createElement("img");
-          img.src = `./${sp.entry.path}`;
-          img.alt = labelFor(tk);
-          img.className = "pixelated w-12 h-12 object-contain shrink-0";
-          card.append(img);
-        }
-        const info = document.createElement("div");
-        const nm = document.createElement("div");
-        nm.className = "font-crest text-sm font-bold text-[#f7d66b]";
-        nm.textContent = `${labelFor(tk)} (${spec?.is_airborne ? "Airborne" : "Ground"})`;
-        const desc = document.createElement("div");
-        desc.className = "text-xs text-[#d6ccb9] mt-0.5";
-        desc.textContent = TRANSCENDENT_DESC[tk] ?? "";
-        const stats = document.createElement("div");
-        stats.className = unlocked
-          ? "font-num text-xs font-bold text-[#7be6ed] mt-1"
-          : "font-num text-xs font-bold text-[#f7d66b] mt-1";
-        stats.textContent = unlocked
-          ? spec
-            ? `Unlocked | Base HP ${spec.hp} | Base DPS ${spec.dps} | Scales with Core Lv ${village.core_level}`
-            : "Unlocked"
-          : `Locked | Unlocks at Core Lv ${reqCore}`;
-        info.append(nm, desc, stats);
-        card.append(info);
-        nodes.push(card);
-      }
-    } else if (activeModal === "forge") {
-      setModalHeader(
-        "Totem Forge",
-        `Totem Capacity at Core Lv ${village.core_level}: ${villageLimits.totem_capacity} | Deploy unlocked Totems live during raids`,
-        "offense.totem_forge"
-      );
-      for (const tm of TOTEM_LIST) {
-        const reqCore = unlockCoreForTotem(tm);
-        const unlocked = villageLimits.unlocked_totems.includes(tm);
-        const card = document.createElement("div");
-        card.className = unlocked
-          ? "clash-pill p-3 flex items-center gap-3"
-          : "clash-pill p-3 flex items-center gap-3 opacity-60";
-        const sp = bundle.sprites.get(spriteKeyForTotem(tm));
-        if (sp) {
-          const img = document.createElement("img");
-          img.src = `./${sp.entry.path}`;
-          img.alt = labelFor(tm);
-          img.className = "pixelated w-10 h-10 object-contain shrink-0";
-          card.append(img);
-        }
-        const info = document.createElement("div");
-        const nm = document.createElement("div");
-        nm.className = "font-crest text-sm font-bold text-[#f7d66b]";
-        nm.textContent = unlocked ? labelFor(tm) : `${labelFor(tm)} (Core ${reqCore})`;
-        const desc = document.createElement("div");
-        desc.className = "text-xs text-[#d6ccb9] mt-0.5";
-        desc.textContent = TOTEM_DESC[tm] ?? "";
-        info.append(nm, desc);
-        card.append(info);
-        nodes.push(card);
-      }
     } else if (activeModal === "core_tiers") {
       setModalHeader(
-        "Crystal Core Progression",
+        "Core Progression",
         "Core Levels 1 through 7 unlock Builders, Army Capacity, Bench Slots, Totems, and Transcendents",
         resolveBuildingSprite(bundle, "Core", village.core_level)?.key ?? "building.core"
       );
@@ -2914,18 +3323,19 @@ async function boot(): Promise<void> {
 
   function updateRaidCapacityDisplay(): void {
     const used = usedArmyCapacity();
-    const maxCap = Math.max(1, villageLimits.army_capacity);
-    const ratio = used / maxCap;
+    const trainedTotal = trainedArmyHousingTotal();
+    const denom = Math.max(1, trainedTotal);
+    const ratio = trainedTotal > 0 ? used / denom : 0;
     if (raidCapacityText) {
-      raidCapacityText.textContent = `${used} / ${villageLimits.army_capacity}`;
+      raidCapacityText.textContent = `Army Deployed: ${used} / ${trainedTotal}`;
     }
     if (raidCapacityFill) {
       raidCapacityFill.style.width = `${Math.min(100, Math.round(ratio * 100))}%`;
-      raidCapacityFill.classList.toggle("full", used >= villageLimits.army_capacity);
-      raidCapacityFill.classList.toggle("near-full", ratio >= 0.8 && used < villageLimits.army_capacity);
+      raidCapacityFill.classList.toggle("full", trainedTotal > 0 && used >= trainedTotal);
+      raidCapacityFill.classList.toggle("near-full", trainedTotal > 0 && ratio >= 0.8 && used < trainedTotal);
     }
     if (raidTotemCapPill) {
-      raidTotemCapPill.textContent = `Totems ${raidMarkers.totems.length} / ${villageLimits.totem_capacity}`;
+      raidTotemCapPill.textContent = `Totems ${raidMarkers.totems.length} / ${trainedTotemTotal()}`;
     }
   }
 
@@ -2934,143 +3344,241 @@ async function boot(): Promise<void> {
       return;
     }
     updateRaidCapacityDisplay();
+    updateSkirmishHudButtons();
 
     if (raidBenchPill) {
       const buffs = unitStatsReport.bench_buffs;
       raidBenchPill.textContent = `Bench +${(buffs.hp_bonus_bps / 100).toFixed(1)}% HP / +${(buffs.atk_bonus_bps / 100).toFixed(1)}% ATK`;
     }
+    const trainedUnits = (village.army_comp?.units ?? []).filter((s) => s.count > 0);
+    const trainedTotems = (village.army_comp?.totems ?? []).filter((s) => s.count > 0);
+    const trainedTrans = village.army_comp?.transcendent ?? null;
+    const totalRemUnits = trainedUnits.reduce((acc, s) => acc + remainingTrainedUnitCount(s.unit), 0);
+    const totalRemTotems = trainedTotems.reduce((acc, s) => acc + remainingTrainedTotemCount(s.totem), 0);
+    const remTransCount = trainedTrans !== null && hasTrainedTranscendent(trainedTrans) ? 1 : 0;
+
     const activeTabCls = "clash-btn clash-btn-gold px-3 font-num text-xs";
     const idleTabCls = "clash-btn clash-btn-stone px-3 font-num text-xs";
     if (trayTabUnits) {
       trayTabUnits.className = raidTrayCategory === "unit" ? activeTabCls : idleTabCls;
+      trayTabUnits.textContent = `UNITS (${totalRemUnits})`;
     }
     if (trayTabTranscendents) {
       trayTabTranscendents.className = raidTrayCategory === "transcendent" ? activeTabCls : idleTabCls;
+      trayTabTranscendents.textContent = `TRANSCENDENT (${remTransCount}/${trainedTrans ? 1 : 0})`;
     }
     if (trayTabTotems) {
       trayTabTotems.className = raidTrayCategory === "totem" ? activeTabCls : idleTabCls;
+      trayTabTotems.textContent = `TOTEMS (${totalRemTotems})`;
     }
 
+    const armyEmpty = trainedUnits.length === 0 && trainedTrans === null;
     if (raidTrayBanner) {
-      if (raidTrayCategory === "transcendent" && villageLimits.unlocked_transcendents.length === 0) {
+      if (armyEmpty) {
+        const wrap = document.createElement("div");
+        wrap.className = "flex flex-wrap items-center justify-center gap-2";
+        const msg = document.createElement("span");
+        msg.textContent = "Your trained army is empty. Add units in My Army before deploying.";
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "clash-btn clash-btn-gold px-3 font-num text-xs";
+        editBtn.textContent = "EDIT MY ARMY";
+        editBtn.addEventListener("click", () => {
+          sfx.play("panel_open", 0.03);
+          returnToVillage();
+          armyModalTab = "army";
+          openModal("army");
+        });
+        wrap.append(msg, editBtn);
+        raidTrayBanner.replaceChildren(wrap);
+        raidTrayBanner.classList.remove("hidden");
+      } else if (raidTrayCategory === "transcendent" && trainedTrans === null) {
         raidTrayBanner.textContent =
-          "Unlocks at Core 4 (Krypton Core 4, Euphenia Core 5, Midas Core 6, Count Raatid Core 7) | Strictly 1 per battle";
+          villageLimits.unlocked_transcendents.length === 0
+            ? "Transcendents unlock at Core 4 + Shrine Lv 1. Equip one in My Army once unlocked."
+            : "No Transcendent equipped in My Army.";
         raidTrayBanner.classList.remove("hidden");
       } else if (raidTrayCategory === "transcendent" && raidMarkers.transcendents.length >= 1) {
         raidTrayBanner.textContent = "Transcendent Deployed (1 / 1 max per battle)";
+        raidTrayBanner.classList.remove("hidden");
+      } else if (raidTrayCategory === "totem" && trainedTotems.length === 0) {
+        raidTrayBanner.textContent = "No Totems prepared in My Army.";
         raidTrayBanner.classList.remove("hidden");
       } else {
         raidTrayBanner.classList.add("hidden");
       }
     }
 
-    const usedCap = usedArmyCapacity();
-    const remainingCap = Math.max(0, villageLimits.army_capacity - usedCap);
     const cards: HTMLElement[] = [];
-    const items =
-      raidTrayCategory === "unit"
-        ? UNIT_LIST
-        : raidTrayCategory === "transcendent"
-          ? TRANSCENDENT_LIST
-          : TOTEM_LIST;
 
-    for (const kind of items) {
-      let isLocked = false;
-      let isOverCap = false;
-      let badgeText = "";
+    if (raidTrayCategory === "unit") {
+      for (const slot of trainedUnits) {
+        const kind = slot.unit;
+        const rem = remainingTrainedUnitCount(kind);
+        const depleted = rem <= 0;
+        const selected = !depleted && raidBrush.category === "unit" && raidBrush.kind === kind;
 
-      if (raidTrayCategory === "unit") {
-        isLocked = !villageLimits.unlocked_units.includes(kind);
-        if (isLocked) {
-          badgeText = `Core ${unlockCoreForUnit(kind)}`;
-        } else {
-          const space = unitHousingSpace(kind);
-          if (space > remainingCap) {
-            isOverCap = true;
-            badgeText = remainingCap === 0 ? "Cap Full" : `Need ${space}`;
-          }
-        }
-      } else if (raidTrayCategory === "transcendent") {
-        isLocked = !villageLimits.unlocked_transcendents.includes(kind);
-        if (isLocked) {
-          badgeText = `Core ${unlockCoreForTranscendent(kind)}`;
-        } else if (raidMarkers.transcendents.length >= 1) {
-          isOverCap = true;
-          badgeText = "1/1 Used";
-        }
-      } else {
-        isLocked = !villageLimits.unlocked_totems.includes(kind);
-        if (isLocked) {
-          badgeText = `Core ${unlockCoreForTotem(kind)}`;
-        } else if (raidMarkers.totems.length >= villageLimits.totem_capacity) {
-          isOverCap = true;
-          badgeText = "Cap Full";
-        }
-      }
+        const card = document.createElement("button");
+        card.type = "button";
+        card.disabled = depleted;
+        card.className = [
+          "raid-card",
+          selected ? "selected" : "",
+          depleted ? "over-cap" : "",
+        ]
+          .filter((x) => x.length > 0)
+          .join(" ");
 
-      const selected = !isLocked && raidBrush.category === raidTrayCategory && raidBrush.kind === kind;
-
-      const card = document.createElement("button");
-      card.type = "button";
-      card.disabled = isLocked || isOverCap;
-      card.className = [
-        "raid-card",
-        selected ? "selected" : "",
-        isLocked ? "locked" : "",
-        isOverCap ? "over-cap" : "",
-      ]
-        .filter((x) => x.length > 0)
-        .join(" ");
-
-      if (badgeText.length > 0) {
         const pill = document.createElement("span");
-        pill.className = isOverCap ? "lock-pill lock-pill-cap" : "lock-pill";
-        pill.textContent = badgeText;
+        pill.className = depleted ? "lock-pill lock-pill-cap" : "stash-count-pill";
+        pill.textContent = `x${rem}`;
         card.append(pill);
-      }
 
-      const spriteKey =
-        raidTrayCategory === "unit"
-          ? spriteKeyForUnit(kind)
-          : raidTrayCategory === "transcendent"
-            ? spriteKeyForTranscendent(kind)
-            : spriteKeyForTotem(kind);
-      const sp = bundle.sprites.get(spriteKey);
-      if (sp) {
-        const img = document.createElement("img");
-        img.src = `./${sp.entry.path}`;
-        img.alt = labelFor(kind);
-        img.className = "pixelated w-9 h-9 object-contain";
-        card.append(img);
-      }
+        const sp = bundle.sprites.get(spriteKeyForUnit(kind));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(kind);
+          img.className = "pixelated w-9 h-9 object-contain";
+          card.append(img);
+        }
 
-      const nameEl = document.createElement("div");
-      nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
-      nameEl.textContent = labelFor(kind);
-      card.append(nameEl);
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+        nameEl.textContent = labelFor(kind);
+        card.append(nameEl);
 
-      const subEl = document.createElement("div");
-      subEl.className = "font-num text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
-      if (raidTrayCategory === "unit") {
+        const subEl = document.createElement("div");
+        subEl.className = "font-num text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
         const uStat = unitStatsReport.units.find((u) => u.kind === kind);
         const cap = uStat ? `Cap ${uStat.housing_space}` : "";
         const tag = kind === "Crusader" || kind === "Brutes" || kind === "Gryphon" ? "Def" : "";
         subEl.textContent = uStat ? `L${uStat.level} ${cap}${tag ? " | " + tag : ""}` : "";
-      } else if (raidTrayCategory === "transcendent") {
-        subEl.textContent = isLocked ? `Core ${unlockCoreForTranscendent(kind)}` : `Core L${village.core_level}`;
-      } else {
-        subEl.textContent = isLocked ? `Core ${unlockCoreForTotem(kind)}` : `Totem L${village.core_level}`;
-      }
-      card.append(subEl);
+        card.append(subEl);
 
-      if (!isLocked && !isOverCap) {
-        card.addEventListener("click", () => {
-          sfx.play("ui_click", 0.05);
-          raidBrush = { category: raidTrayCategory, kind };
-          renderRaidTray();
-        });
+        if (!depleted) {
+          card.addEventListener("click", () => {
+            sfx.play("ui_click", 0.05);
+            raidBrush = { category: "unit", kind };
+            renderRaidTray();
+          });
+        }
+        cards.push(card);
       }
-      cards.push(card);
+    } else if (raidTrayCategory === "transcendent") {
+      if (trainedTrans !== null) {
+        const kind = trainedTrans;
+        const rem = hasTrainedTranscendent(kind) ? 1 : 0;
+        const depleted = rem <= 0;
+        const selected = !depleted && raidBrush.category === "transcendent" && raidBrush.kind === kind;
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.disabled = depleted;
+        card.className = [
+          "raid-card",
+          selected ? "selected" : "",
+          depleted ? "over-cap" : "",
+        ]
+          .filter((x) => x.length > 0)
+          .join(" ");
+
+        const pill = document.createElement("span");
+        pill.className = depleted ? "lock-pill lock-pill-cap" : "stash-count-pill";
+        pill.textContent = `x${rem}`;
+        card.append(pill);
+
+        const sp = bundle.sprites.get(spriteKeyForTranscendent(kind));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(kind);
+          img.className = "pixelated w-9 h-9 object-contain";
+          card.append(img);
+        }
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+        nameEl.textContent = labelFor(kind);
+        card.append(nameEl);
+
+        const subEl = document.createElement("div");
+        subEl.className = "font-num text-[10px] font-semibold text-[#7be6ed] leading-tight text-center";
+        subEl.textContent = `Core L${village.core_level}`;
+        card.append(subEl);
+
+        if (!depleted) {
+          card.addEventListener("click", () => {
+            sfx.play("ui_click", 0.05);
+            raidBrush = { category: "transcendent", kind };
+            renderRaidTray();
+          });
+        }
+        cards.push(card);
+      }
+    } else {
+      for (const slot of trainedTotems) {
+        const kind = slot.totem;
+        const rem = remainingTrainedTotemCount(kind);
+        const depleted = rem <= 0;
+        const selected = !depleted && raidBrush.category === "totem" && raidBrush.kind === kind;
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.disabled = depleted;
+        card.className = [
+          "raid-card",
+          selected ? "selected" : "",
+          depleted ? "over-cap" : "",
+        ]
+          .filter((x) => x.length > 0)
+          .join(" ");
+
+        const pill = document.createElement("span");
+        pill.className = depleted ? "lock-pill lock-pill-cap" : "stash-count-pill";
+        pill.textContent = `x${rem}`;
+        card.append(pill);
+
+        const sp = bundle.sprites.get(spriteKeyForTotem(kind));
+        if (sp) {
+          const img = document.createElement("img");
+          img.src = `./${sp.entry.path}`;
+          img.alt = labelFor(kind);
+          img.className = "pixelated w-9 h-9 object-contain";
+          card.append(img);
+        }
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-[11px] font-bold text-[#f6efe4] leading-tight text-center";
+        nameEl.textContent = labelFor(kind);
+        card.append(nameEl);
+
+        const subEl = document.createElement("div");
+        subEl.className = "font-num text-[10px] font-semibold text-[#d9b4fa] leading-tight text-center";
+        subEl.textContent = `Totem L${Math.max(1, villageLimits.totem_forge_level)}`;
+        card.append(subEl);
+
+        if (!depleted) {
+          card.addEventListener("click", () => {
+            sfx.play("ui_click", 0.05);
+            raidBrush = { category: "totem", kind };
+            renderRaidTray();
+          });
+        }
+        cards.push(card);
+      }
+    }
+
+    if (cards.length === 0) {
+      const emptyHint = document.createElement("div");
+      emptyHint.className = "font-num text-xs text-[#bfb4a3] px-3 py-3";
+      emptyHint.textContent =
+        raidTrayCategory === "unit"
+          ? "No units trained in My Army."
+          : raidTrayCategory === "transcendent"
+            ? "No Transcendent equipped in My Army."
+            : "No Totems prepared in My Army.";
+      cards.push(emptyHint);
     }
 
     raidTrayCards.replaceChildren(...cards);
@@ -3207,6 +3715,45 @@ async function boot(): Promise<void> {
     }
   }
 
+  function claimSkirmishIfEligible(milestonesEarned: number, destructionPct: number): void {
+    if (raidClaimed || raidModeKind !== "skirmish" || !activeSkirmishStage) {
+      return;
+    }
+    const stage = activeSkirmishStage;
+    const clampedM = Math.min(3, Math.max(0, Math.floor(milestonesEarned)));
+    const clampedPct = Math.min(100, Math.max(0, Math.floor(destructionPct)));
+    const eligibleForReward = clampedM > 0 || clampedPct >= 25;
+    const shareBps = eligibleForReward ? Math.min(10000, clampedPct * 70 + clampedM * 1000) : 0;
+    const expectedGold = Math.floor((stage.reward_gold * shareBps) / 10000);
+    const expectedElixir = Math.floor((stage.reward_elixir * shareBps) / 10000);
+    try {
+      const claimed = core.claimSkirmish(village, stage.core_level, clampedM, clampedPct);
+      nowSecs = Math.floor(Date.now() / 1000);
+      village = claimed.village;
+      try {
+        village = core.advanceVillage(nowSecs, village).village;
+      } catch {
+      }
+      refreshCoreReports();
+      skirmishClaimResult = claimed;
+      lastClaimCapped =
+        (expectedGold > 0 && claimed.gold_awarded < expectedGold) ||
+        (expectedElixir > 0 && claimed.elixir_awarded < expectedElixir);
+      raidClaimed = true;
+      saveVillageLocal(village);
+      if (claimed.gold_awarded > 0 || claimed.elixir_awarded > 0) {
+        sfx.play("coins", 0.03);
+      }
+      if (lastClaimCapped) {
+        showToast(
+          "Storage cap reached! Some skirmish loot could not fit. Build or upgrade Token Vaults & Essence Vessels.",
+          true
+        );
+      }
+    } catch {
+    }
+  }
+
   function showBattleResultModal(forcedByEndButton = false): void {
     if (!resultModal || !resultTitle || !resultKicker || !resultStageName || !resultStats || !resultLoot || !resultActions) {
       return;
@@ -3245,7 +3792,11 @@ async function boot(): Promise<void> {
         unitsSurvived: survivedNow,
         seed: replay?.seed ?? 0,
       };
-      claimCampaignIfEligible(milestonesEarned);
+      if (raidModeKind === "skirmish") {
+        claimSkirmishIfEligible(milestonesEarned, pct);
+      } else {
+        claimCampaignIfEligible(milestonesEarned);
+      }
     }
 
     const snap = endedSnapshot;
@@ -3253,6 +3804,7 @@ async function boot(): Promise<void> {
     battleLocked = true;
     resultShown = true;
     playing = false;
+    updateSkirmishHudButtons();
     updateBattleHudLive();
 
     sfx.play(isVictory ? "victory" : "defeat", 0);
@@ -3266,7 +3818,12 @@ async function boot(): Promise<void> {
         : "font-crest-ornate text-3xl sm:text-4xl font-black text-[#f87171] mt-1";
 
     const st = campaigns.find((c) => c.id === raidTargetCampaignId);
-    resultStageName.textContent = st ? `Campaign Stage ${st.id}: ${st.name}` : "Practice Raid on Your Village";
+    const skStage = raidModeKind === "skirmish" ? activeSkirmishStage : null;
+    resultStageName.textContent = skStage
+      ? `Skirmish: ${skStage.name} (CORE${skStage.core_level}-${skStage.seed})`
+      : st
+        ? `Campaign Stage ${st.id}: ${st.name}`
+        : "Practice Raid on Your Village";
 
     resultRuneTablet.update(false, false, false);
     resultRuneTablet.update(snap.pct >= 50, snap.coreDown, snap.fullClear);
@@ -3291,7 +3848,19 @@ async function boot(): Promise<void> {
       })
     );
 
-    if (isVictory && lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
+    if (skStage) {
+      if (skirmishClaimResult && (skirmishClaimResult.gold_awarded > 0 || skirmishClaimResult.elixir_awarded > 0)) {
+        const capNote = lastClaimCapped ? " (Storage cap reached!)" : "";
+        resultLoot.textContent = `Skirmish Reward Claimed: +${skirmishClaimResult.gold_awarded} Swarm Tokens | +${skirmishClaimResult.elixir_awarded} Swarm Essence${capNote}`;
+        resultLoot.classList.remove("hidden");
+      } else if (lastClaimCapped) {
+        resultLoot.textContent = "Storage Full! Build or upgrade Token Vaults & Essence Vessels to store skirmish loot.";
+        resultLoot.classList.remove("hidden");
+      } else {
+        resultLoot.textContent = "Reach 25% Destruction or shatter the Core to claim Skirmish loot.";
+        resultLoot.classList.remove("hidden");
+      }
+    } else if (isVictory && lastClaimResult && (lastClaimResult.gold_awarded > 0 || lastClaimResult.elixir_awarded > 0)) {
       const capNote = lastClaimCapped ? " (Partially capped by storage!)" : "";
       resultLoot.textContent = `Campaign Reward Claimed: +${lastClaimResult.gold_awarded} Swarm Tokens | +${lastClaimResult.elixir_awarded} Swarm Essence${capNote}`;
       resultLoot.classList.remove("hidden");
@@ -3299,7 +3868,7 @@ async function boot(): Promise<void> {
       resultLoot.textContent = "Storage Full! Build or upgrade Token Vaults & Essence Vessels to store raid loot.";
       resultLoot.classList.remove("hidden");
     } else if (st && !isVictory) {
-      resultLoot.textContent = "Reach 50% Destruction or shatter the Crystal Core to ignite a Rune and claim loot.";
+      resultLoot.textContent = "Reach 50% Destruction or shatter the Core to ignite a Rune and claim loot.";
       resultLoot.classList.remove("hidden");
     } else {
       resultLoot.classList.add("hidden");
@@ -3341,11 +3910,33 @@ async function boot(): Promise<void> {
     retryBtn.textContent = "RETRY";
     retryBtn.addEventListener("click", () => {
       sfx.play("ui_click", 0.04);
-      enterRaidMode(raidTargetCampaignId);
+      if (skStage) {
+        enterSkirmishMode(skStage);
+      } else {
+        enterRaidMode(raidTargetCampaignId);
+      }
     });
     actionBtns.push(retryBtn);
 
-    if (isVictory && st && st.id < campaigns.length) {
+    if (skStage) {
+      const nextSkirmishBtn = document.createElement("button");
+      nextSkirmishBtn.type = "button";
+      nextSkirmishBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
+      nextSkirmishBtn.textContent = "NEXT SKIRMISH";
+      nextSkirmishBtn.addEventListener("click", () => {
+        try {
+          const nextSeed = Math.floor(Math.random() * 900000) + 100000;
+          skirmishSeedValue = nextSeed;
+          const nextStage = core.generateSkirmish(nextSeed, skStage.core_level, selectedSkirmishArchetype);
+          sfx.play("ui_confirm", 0.04);
+          enterSkirmishMode(nextStage);
+        } catch (err) {
+          sfx.play("ui_error", 0.02);
+          showToast(err instanceof Error ? err.message : "Failed to generate next skirmish", true);
+        }
+      });
+      actionBtns.push(nextSkirmishBtn);
+    } else if (isVictory && st && st.id < campaigns.length) {
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
@@ -3776,7 +4367,10 @@ async function boot(): Promise<void> {
     closeModal(false);
     resultModal?.classList.add("hidden");
     mode = "raid";
+    raidModeKind = campaignId === null ? "practice" : "campaign";
     raidTargetCampaignId = campaignId;
+    activeSkirmishStage = null;
+    skirmishClaimResult = null;
     selectedBuildingId = null;
     movingBuildingId = null;
     selectedBuildRule = null;
@@ -3799,7 +4393,7 @@ async function boot(): Promise<void> {
 
     refreshCoreReports();
     raidTrayCategory = "unit";
-    raidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? "Heretics" };
+    raidBrush = pickInitialRaidBrushForCategory("unit");
 
     villageHud?.classList.add("hidden");
     layoutHud?.classList.add("hidden");
@@ -3812,11 +4406,70 @@ async function boot(): Promise<void> {
     if (raidStageHint) {
       raidStageHint.textContent = st
         ? st.strategy_hint
-        : "Select a Unit, Totem, or Transcendent below, then click open grass to deploy your assault strategically.";
+        : "Select a trained Unit, Totem, or Transcendent below, then click open grass to deploy your assault strategically.";
     }
     camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.18);
     bgm.setTrack("battle");
     sfx.play("battle_start", 0.02);
+    renderRaidTray();
+    updateBattleHudLive();
+    updateCanvasCursor();
+    tutorial?.onRaidEntered();
+  }
+
+  function enterSkirmishMode(stage: SkirmishStagePayload, playBattleStartSfx = true): void {
+    setAudioMixerOpen(false, false);
+    setBuildersPopoverOpen(false, false);
+    cancelWallChainDrag(true);
+    closeModal(false);
+    resultModal?.classList.add("hidden");
+    mode = "raid";
+    raidModeKind = "skirmish";
+    raidTargetCampaignId = null;
+    activeSkirmishStage = stage;
+    skirmishClaimResult = null;
+    selectedBuildingId = null;
+    movingBuildingId = null;
+    selectedBuildRule = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+    hoveredWallArrowIdx = null;
+    raidMarkers = { units: [], transcendents: [], totems: [] };
+    replay = null;
+    replayFrameIdx = 0;
+    frameAccumMs = 0;
+    playing = false;
+    timelineVisible = false;
+    battleLocked = false;
+    raidClaimed = false;
+    lastClaimResult = null;
+    lastClaimCapped = false;
+    endedSnapshot = null;
+    resultShown = false;
+    resetMilestoneTrackers();
+
+    refreshCoreReports();
+    raidTrayCategory = "unit";
+    raidBrush = pickInitialRaidBrushForCategory("unit");
+    if (seedInput) {
+      seedInput.value = String(stage.seed);
+    }
+
+    villageHud?.classList.add("hidden");
+    layoutHud?.classList.add("hidden");
+    raidHud?.classList.remove("hidden");
+
+    if (raidStageTitle) {
+      raidStageTitle.textContent = `Skirmish: ${stage.name} (Core ${stage.core_level} | ${labelForArchetype(stage.archetype)})`;
+    }
+    if (raidStageHint) {
+      raidStageHint.textContent = `${stage.strategy_hint} | Seed CORE${stage.core_level}-${stage.seed}`;
+    }
+    camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.18);
+    bgm.setTrack("battle");
+    if (playBattleStartSfx) {
+      sfx.play("battle_start", 0.02);
+    }
     renderRaidTray();
     updateBattleHudLive();
     updateCanvasCursor();
@@ -3829,6 +4482,9 @@ async function boot(): Promise<void> {
     cancelWallChainDrag(true);
     resultModal?.classList.add("hidden");
     mode = "base";
+    raidModeKind = "practice";
+    activeSkirmishStage = null;
+    skirmishClaimResult = null;
     playing = false;
     replay = null;
     resultShown = false;
@@ -3837,6 +4493,7 @@ async function boot(): Promise<void> {
     raidHud?.classList.add("hidden");
     layoutHud?.classList.add("hidden");
     villageHud?.classList.remove("hidden");
+    updateSkirmishHudButtons();
     camera = centerCameraOnGrid(canvas!, catalog.grid_width, catalog.grid_height, 1.2);
     bgm.setTrack("village");
     renderVillageHud();
@@ -3862,6 +4519,7 @@ async function boot(): Promise<void> {
         attacker_core_level: village.core_level,
         attacker_army_capacity: villageLimits.army_capacity,
         attacker_bench: village.bench,
+        attacker_army_comp: village.army_comp,
         units: raidMarkers.units,
         transcendents: raidMarkers.transcendents,
         totems: raidMarkers.totems,
@@ -3899,6 +4557,11 @@ async function boot(): Promise<void> {
     sfx.play("panel_open", 0.03);
     openModal("attack");
     tutorial?.onAttackModalOpened();
+  });
+  btnOpenArmy?.addEventListener("click", () => {
+    sfx.play("panel_open", 0.03);
+    armyModalTab = "army";
+    openModal("army");
   });
   document.getElementById("btn-open-shop")?.addEventListener("click", () => {
     sfx.play("panel_open", 0.03);
@@ -4155,12 +4818,54 @@ async function boot(): Promise<void> {
     battleLocked = false;
     raidClaimed = false;
     lastClaimResult = null;
+    skirmishClaimResult = null;
     lastClaimCapped = false;
     endedSnapshot = null;
     resultShown = false;
     resetMilestoneTrackers();
+    raidBrush = pickInitialRaidBrushForCategory(raidTrayCategory);
     renderRaidTray();
     updateBattleHudLive();
+  });
+  btnNextSkirmish?.addEventListener("click", () => {
+    if (
+      mode !== "raid" ||
+      raidModeKind !== "skirmish" ||
+      !activeSkirmishStage ||
+      battleLocked ||
+      raidMarkers.units.length > 0 ||
+      raidMarkers.transcendents.length > 0 ||
+      raidMarkers.totems.length > 0
+    ) {
+      return;
+    }
+    const curStage = activeSkirmishStage;
+    try {
+      village = core.payScout(village, curStage.core_level);
+      saveVillageLocal(village);
+      const nextSeed = Math.floor(Math.random() * 900000) + 100000;
+      skirmishSeedValue = nextSeed;
+      const nextStage = core.generateSkirmish(nextSeed, curStage.core_level, selectedSkirmishArchetype);
+      enterSkirmishMode(nextStage, false);
+      sfx.play("ui_confirm", 0.04);
+      showToast(`Scouted ${nextStage.name} (-${curStage.scout_cost_gold} Swarm Tokens)`);
+    } catch (err) {
+      sfx.play("ui_error", 0.02);
+      showToast(err instanceof Error ? err.message : "Not enough Swarm Tokens to scout next base", true);
+    }
+  });
+  btnCopySkirmishSeed?.addEventListener("click", async () => {
+    if (!activeSkirmishStage) {
+      return;
+    }
+    const code = `CORE${activeSkirmishStage.core_level}-${activeSkirmishStage.seed}`;
+    sfx.play("ui_confirm", 0.03);
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`Copied Skirmish seed ${code}`);
+    } catch {
+      showToast(`Skirmish seed: ${code}`);
+    }
   });
   document.getElementById("btn-random-seed")?.addEventListener("click", () => {
     sfx.play("ui_click", 0.06);
@@ -4172,22 +4877,19 @@ async function boot(): Promise<void> {
   trayTabUnits?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "unit";
-    raidBrush = { category: "unit", kind: villageLimits.unlocked_units[0] ?? UNIT_LIST[0] ?? "Heretics" };
+    raidBrush = pickInitialRaidBrushForCategory("unit");
     renderRaidTray();
   });
   trayTabTranscendents?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "transcendent";
-    raidBrush = {
-      category: "transcendent",
-      kind: villageLimits.unlocked_transcendents[0] ?? TRANSCENDENT_LIST[0] ?? "Krypton",
-    };
+    raidBrush = pickInitialRaidBrushForCategory("transcendent");
     renderRaidTray();
   });
   trayTabTotems?.addEventListener("click", () => {
     sfx.play("ui_click", 0.04);
     raidTrayCategory = "totem";
-    raidBrush = { category: "totem", kind: villageLimits.unlocked_totems[0] ?? TOTEM_LIST[0] ?? "Power" };
+    raidBrush = pickInitialRaidBrushForCategory("totem");
     renderRaidTray();
   });
 
@@ -4941,9 +5643,14 @@ async function boot(): Promise<void> {
         return;
       }
       if (raidBrush.category === "unit") {
+        if (remainingTrainedUnitCount(raidBrush.kind) <= 0) {
+          sfx.play("ui_error", 0.02);
+          showToast(`No trained ${labelFor(raidBrush.kind)} remaining! Edit My Army to train more.`, true);
+          return;
+        }
         if (!villageLimits.unlocked_units.includes(raidBrush.kind)) {
           sfx.play("ui_error", 0.02);
-          showToast(`${labelFor(raidBrush.kind)} unlocks at Core ${unlockCoreForUnit(raidBrush.kind)}`, true);
+          showToast(`${labelFor(raidBrush.kind)} requires Training Center Lv ${unlockTcLevelForUnit(raidBrush.kind)}`, true);
           return;
         }
         const space = unitHousingSpace(raidBrush.kind);
@@ -4964,11 +5671,24 @@ async function boot(): Promise<void> {
           level: unitLevelFromVillage(village.unit_levels, raidBrush.kind),
           pos: tile,
         });
+        if (remainingTrainedUnitCount(raidBrush.kind) <= 0) {
+          raidBrush = pickInitialRaidBrushForCategory("unit");
+        }
         sfx.play("unit_deploy", 0.08);
         renderRaidTray();
         runRaidSimulation(hadReplay);
         tutorial?.onTroopsDeployed();
       } else if (raidBrush.category === "transcendent") {
+        if (!hasTrainedTranscendent(raidBrush.kind)) {
+          sfx.play("ui_error", 0.02);
+          showToast(
+            village.army_comp?.transcendent === raidBrush.kind
+              ? "Transcendent already deployed (1/1 max)"
+              : `${labelFor(raidBrush.kind)} is not equipped in My Army`,
+            true
+          );
+          return;
+        }
         if (!villageLimits.unlocked_transcendents.includes(raidBrush.kind)) {
           sfx.play("ui_error", 0.02);
           showToast(
@@ -4990,6 +5710,11 @@ async function boot(): Promise<void> {
         runRaidSimulation(hadReplay);
         tutorial?.onTroopsDeployed();
       } else {
+        if (remainingTrainedTotemCount(raidBrush.kind) <= 0) {
+          sfx.play("ui_error", 0.02);
+          showToast(`No prepared ${labelFor(raidBrush.kind)} remaining! Edit My Army to prepare totems.`, true);
+          return;
+        }
         if (!villageLimits.unlocked_totems.includes(raidBrush.kind)) {
           sfx.play("ui_error", 0.02);
           showToast(`${labelFor(raidBrush.kind)} unlocks at Core ${unlockCoreForTotem(raidBrush.kind)}`, true);
@@ -5009,9 +5734,12 @@ async function boot(): Promise<void> {
         raidMarkers.totems.push({
           tick: hadReplay ? nextDropTick : 4,
           kind: raidBrush.kind,
-          level: village.core_level,
+          level: Math.max(1, villageLimits.totem_forge_level),
           pos: tile,
         });
+        if (remainingTrainedTotemCount(raidBrush.kind) <= 0) {
+          raidBrush = pickInitialRaidBrushForCategory("totem");
+        }
         sfx.play("totem_cast", 0.05);
         renderRaidTray();
         if (raidMarkers.units.length > 0 || raidMarkers.transcendents.length > 0) {
@@ -5205,12 +5933,18 @@ async function boot(): Promise<void> {
     if (mode === "raid") {
       renderRaidTray();
     }
+    const editingRecipeInput =
+      activeModal === "army" &&
+      armyModalTab === "recipes" &&
+      document.activeElement instanceof HTMLInputElement &&
+      Boolean(modalBody?.contains(document.activeElement));
     if (
-      activeModal === "awakening" ||
-      activeModal === "bench" ||
-      activeModal === "core_tiers" ||
-      activeModal === "shop" ||
-      activeModal === "building_info"
+      !editingRecipeInput &&
+      (activeModal === "awakening" ||
+        activeModal === "army" ||
+        activeModal === "core_tiers" ||
+        activeModal === "shop" ||
+        activeModal === "building_info")
     ) {
       renderActiveModal();
     }

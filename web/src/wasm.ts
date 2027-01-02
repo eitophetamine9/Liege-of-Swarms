@@ -26,6 +26,12 @@ export interface WasmExports {
   liege_queue_upgrade_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_cancel_queued_upgrade_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_simulate_raid_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_set_army_comp_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_save_recipe_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_delete_recipe_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_generate_skirmish_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_pay_scout_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_claim_skirmish_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
 }
 
 export interface GridPos {
@@ -174,9 +180,40 @@ export interface BuildingRuleSpecPayload {
   footprint: Footprint;
 }
 
+export interface ArmyUnitSlotPayload {
+  unit: string;
+  count: number;
+}
+
+export interface ArmyTotemSlotPayload {
+  totem: string;
+  count: number;
+}
+
+export interface ArmyCompositionPayload {
+  units: ArmyUnitSlotPayload[];
+  totems: ArmyTotemSlotPayload[];
+  transcendent: string | null;
+}
+
+export interface ArmyRecipePayload {
+  name: string;
+  comp: ArmyCompositionPayload;
+}
+
+export type SkirmishArchetype =
+  | "Auto"
+  | "CitadelRing"
+  | "VaultLabyrinth"
+  | "SkyguardBastion"
+  | "MythicalKillbox"
+  | "TwinCourtyard"
+  | "TrappedGauntlet";
+
 export interface UnlockSpecPayload {
   kind: string;
   unlock_core: number;
+  unlock_building_level?: number;
 }
 
 export interface VillageLimitsReportPayload {
@@ -193,6 +230,9 @@ export interface VillageLimitsReportPayload {
   rune_builders: number;
   total_runes: number;
   next_rune_builder_at: number;
+  training_center_level: number;
+  totem_forge_level: number;
+  shrine_level: number;
 }
 
 export interface CoreCatalogPayload {
@@ -228,6 +268,26 @@ export interface VillageStatePayload {
   unit_levels: UnitLevelsPayload;
   active_research: ResearchOrderPayload | null;
   campaign_stars: number[];
+  army_comp: ArmyCompositionPayload;
+  saved_recipes: ArmyRecipePayload[];
+}
+
+export interface SkirmishStagePayload {
+  seed: number;
+  core_level: number;
+  archetype: string;
+  name: string;
+  strategy_hint: string;
+  scout_cost_gold: number;
+  reward_gold: number;
+  reward_elixir: number;
+  village: VillageStatePayload;
+}
+
+export interface SkirmishClaimResultPayload {
+  gold_awarded: number;
+  elixir_awarded: number;
+  village: VillageStatePayload;
 }
 
 export interface AdvanceVillagePayload {
@@ -306,6 +366,7 @@ export interface RaidPlanPayload {
   attacker_core_level: number;
   attacker_army_capacity: number;
   attacker_bench: BenchSlotInput[];
+  attacker_army_comp?: ArmyCompositionPayload | null;
   units: UnitDeployPayload[];
   transcendents: TranscendentDeployPayload[];
   totems: TotemDeployPayload[];
@@ -393,7 +454,7 @@ export interface RaidReplayPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const EXPECTED_WASM_ABI = 9;
+export const EXPECTED_WASM_ABI = 10;
 
 export class LiegeCoreWasm {
   private readonly exports: WasmExports;
@@ -408,7 +469,12 @@ export class LiegeCoreWasm {
       throw new Error(`Failed to fetch WASM module: ${response.status}`);
     }
     const core = await LiegeCoreWasm.fromBytes(await response.arrayBuffer());
-    if (core.hasLayoutExport() && core.hasQueueExports() && core.version() >= EXPECTED_WASM_ABI) {
+    if (
+      core.hasLayoutExport() &&
+      core.hasQueueExports() &&
+      core.hasArmyAndSkirmishExports() &&
+      core.version() >= EXPECTED_WASM_ABI
+    ) {
       return core;
     }
     const sep = wasmUrl.includes("?") ? "&" : "?";
@@ -440,6 +506,17 @@ export class LiegeCoreWasm {
     return (
       typeof this.exports.liege_queue_upgrade_json === "function" &&
       typeof this.exports.liege_cancel_queued_upgrade_json === "function"
+    );
+  }
+
+  hasArmyAndSkirmishExports(): boolean {
+    return (
+      typeof this.exports.liege_set_army_comp_json === "function" &&
+      typeof this.exports.liege_save_recipe_json === "function" &&
+      typeof this.exports.liege_delete_recipe_json === "function" &&
+      typeof this.exports.liege_generate_skirmish_json === "function" &&
+      typeof this.exports.liege_pay_scout_json === "function" &&
+      typeof this.exports.liege_claim_skirmish_json === "function"
     );
   }
 
@@ -650,5 +727,87 @@ export class LiegeCoreWasm {
       this.exports.liege_simulate_raid_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as RaidReplayPayload;
+  }
+
+  setArmyComp(village: VillageStatePayload, comp: ArmyCompositionPayload): VillageStatePayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut({ village, comp }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_set_army_comp_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  saveArmyRecipe(
+    village: VillageStatePayload,
+    slotIndex: number,
+    name: string,
+    comp: ArmyCompositionPayload
+  ): VillageStatePayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut(
+      { village, slot_index: slotIndex, name, comp },
+      65536,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_save_recipe_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  deleteArmyRecipe(village: VillageStatePayload, slotIndex: number): VillageStatePayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut({ village, slot_index: slotIndex }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_delete_recipe_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  generateSkirmish(seed: number, coreLevel: number, archetype: SkirmishArchetype): SkirmishStagePayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const safeSeed = Number.isFinite(seed) && seed >= 0 ? Math.floor(seed) : 0;
+    const raw = this.callJsonInOut(
+      { seed: safeSeed, core_level: coreLevel, archetype },
+      131072,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_generate_skirmish_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as SkirmishStagePayload;
+  }
+
+  payScout(village: VillageStatePayload, targetCore: number): VillageStatePayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut({ village, target_core: targetCore }, 65536, (inPtr, inLen, outPtr, cap) =>
+      this.exports.liege_pay_scout_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  claimSkirmish(
+    village: VillageStatePayload,
+    targetCore: number,
+    milestones: number,
+    destructionPct: number
+  ): SkirmishClaimResultPayload {
+    if (!this.hasArmyAndSkirmishExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut(
+      {
+        village,
+        target_core: targetCore,
+        milestones,
+        destruction_pct: destructionPct,
+      },
+      65536,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_claim_skirmish_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as SkirmishClaimResultPayload;
   }
 }

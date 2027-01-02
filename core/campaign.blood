@@ -52,7 +52,9 @@ priv fn make_campaign_village(core_lv: u8, move buildings: Vec<PlacedBuilding>, 
         bench: [],
         unit_levels: default_unit_levels(),
         active_research: .None,
-        campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0)
+        campaign_stars: Vec.filled<u8>(CAMPAIGN_COUNT.to_u64(), 0),
+        army_comp: empty_army_comp(),
+        saved_recipes: []
     }
 }
 

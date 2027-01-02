@@ -372,7 +372,7 @@ export class TutorialController {
       this.baseMood = "idle";
       this.lines = [
         "* Greetings, Liege! I am Archivist Vex, keeper of your stronghold.",
-        "* Your Crystal Core stores and generates Swarm Tokens and Swarm Essence up to your Storage caps.",
+        "* Your Core stores and generates Swarm Tokens and Swarm Essence up to your Storage caps.",
         "* Let us raise a vault, strengthen your defenses, and lead your first raid!",
       ];
       this.setObjective(`STEP ${stepNum}/${total} | WELCOME`);
@@ -421,15 +421,15 @@ export class TutorialController {
       this.troopsDeployedInRaid = false;
       this.lines = [
         "* Time to command your swarm yourself! Pick a Unit from your tray below, then click open grass around the enemy outpost to strike!",
-        "* Every placement counts: send frontliners first, then ranged attackers behind them to shatter the Crystal Core and ignite the Runes!",
+        "* Every placement counts: send frontliners first, then ranged attackers behind them to shatter the Core and ignite the Runes!",
       ];
       this.setObjective(`STEP ${stepNum}/${total} | DEPLOY YOUR SWARM`);
     } else {
       this.baseMood = "excited";
       this.lines = [
         "* Magnificent command, Liege! You have mastered the core rites of the swarm!",
-        "* Explore the Layout Editor (drag-and-drop), Awakening Chamber, and The Bench to amplify your army.",
-        "* Adjust BGM and SFX controls or download a portable .JSON Save anytime in SAVE. Onward to all 12 campaigns!",
+        "* Upgrade your Training Center to unlock new troops, then customize My Army, Saved Recipes, Awakening Chamber, and The Bench.",
+        "* Explore the Layout Editor (drag-and-drop) or download a portable .JSON Save anytime in SAVE. Onward to Campaigns and Skirmishes!",
       ];
       this.setObjective(`STEP ${stepNum}/${total} | GRADUATION`);
     }
