@@ -112,6 +112,29 @@ pub struct ApplyLayoutRequest {
 }
 
 @derive(std.Json)
+pub struct SaveLayoutSlotRequest {
+    pub village: VillageState
+    pub slot_index: u8
+    pub name: str
+    pub buildings: Vec<BuildingPlacement>
+    pub traps: Vec<TrapPlacement>
+    pub activate: bool
+}
+
+@derive(std.Json)
+pub struct ActivateLayoutSlotRequest {
+    pub village: VillageState
+    pub slot_index: u8
+}
+
+@derive(std.Json)
+pub struct CopyLayoutSlotRequest {
+    pub village: VillageState
+    pub from_slot: u8
+    pub to_slot: u8
+}
+
+@derive(std.Json)
 pub struct StartUpgradeRequest {
     pub village: VillageState
     pub builder_id: u8
@@ -707,6 +730,63 @@ pub fn liege_apply_layout_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
             }
             let v = req.village
             let res = try apply_layout(mut v, req.buildings, req.traps)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_save_layout_slot_json")
+pub fn liege_save_layout_slot_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<SaveLayoutSlotRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try save_layout_slot(mut v, req.slot_index, req.name, req.buildings, req.traps, req.activate)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_activate_layout_slot_json")
+pub fn liege_activate_layout_slot_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<ActivateLayoutSlotRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try activate_layout_slot(mut v, req.slot_index)
+            match res {
+                .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
+                .Err(_) => -4
+            }
+        }
+        .Err(_) => -1
+    }
+}
+
+@export("liege_copy_layout_slot_json")
+pub fn liege_copy_layout_slot_json(input_json: [u8], mut out_buf: [u8]) -> i32 {
+    let decoded = try std.json.decode_bytes<CopyLayoutSlotRequest>(input_json)
+    match decoded {
+        .Ok(req) => {
+            if !has_valid_upgrade_invariants(req.village) {
+                return -3
+            }
+            let v = req.village
+            let res = try copy_layout_slot(mut v, req.from_slot, req.to_slot)
             match res {
                 .Ok(_) => write_json_out(std.json.encode(v), mut out_buf)
                 .Err(_) => -4

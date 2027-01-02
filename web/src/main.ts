@@ -116,6 +116,13 @@ interface WallChainDragState {
   lastValidCount: number;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+const DEFAULT_LAYOUT_SLOT_NAMES = ["Home", "Fortress", "Progress"] as const;
+
 const WALL_CARDINAL_DIRS: ReadonlyArray<{ dx: number; dy: number }> = [
   { dx: 1, dy: 0 },
   { dx: -1, dy: 0 },
@@ -458,6 +465,9 @@ function computeMilestonesLocal(pct: number, coreDown: boolean): number {
 }
 
 async function boot(): Promise<void> {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
   const canvas = document.getElementById("game-canvas") as HTMLCanvasElement | null;
   const villageHud = document.getElementById("village-hud");
   const layoutHud = document.getElementById("layout-hud");
@@ -508,7 +518,16 @@ async function boot(): Promise<void> {
   const ctxActions = document.getElementById("ctx-actions");
 
   const layoutStatusText = document.getElementById("layout-status-text");
+  const btnLayoutSlots: Array<HTMLButtonElement | null> = [
+    document.getElementById("btn-layout-slot-0") as HTMLButtonElement | null,
+    document.getElementById("btn-layout-slot-1") as HTMLButtonElement | null,
+    document.getElementById("btn-layout-slot-2") as HTMLButtonElement | null,
+  ];
+  const btnLayoutCopyActive = document.getElementById("btn-layout-copy-active") as HTMLButtonElement | null;
+  const btnLayoutSaveOnly = document.getElementById("btn-layout-save-only") as HTMLButtonElement | null;
   const btnLayoutSave = document.getElementById("btn-layout-save") as HTMLButtonElement | null;
+  const btnEnterFullscreenLandscape = document.getElementById("btn-enter-fullscreen-landscape") as HTMLButtonElement | null;
+  const btnDismissPortraitOverlay = document.getElementById("btn-dismiss-portrait-overlay") as HTMLButtonElement | null;
   const layoutActionBanner = document.getElementById("layout-action-banner");
   const layoutActionBannerText = document.getElementById("layout-action-banner-text");
   const btnLayoutCancelAction = document.getElementById("btn-layout-cancel-action");
@@ -605,7 +624,7 @@ async function boot(): Promise<void> {
       LiegeCoreWasm.load(`./wasm/liege_core.wasm?v=${EXPECTED_WASM_ABI}`),
       loadAssetBundle("./assets/manifest.json?v=7"),
       SoundManager.load("./assets/sfx/manifest.json?v=3"),
-      BgmManager.load("./assets/bgm/manifest.json?v=1"),
+      BgmManager.load("./assets/bgm/manifest.json?v=2"),
     ]);
     catalog = core.catalog();
     campaigns = core.campaigns();
@@ -637,8 +656,8 @@ async function boot(): Promise<void> {
     }
     const oldW = canvas.width;
     const oldH = canvas.height;
-    const nextW = Math.max(640, Math.floor(window.innerWidth));
-    const nextH = Math.max(480, Math.floor(window.innerHeight));
+    const nextW = Math.max(320, Math.floor(window.innerWidth));
+    const nextH = Math.max(240, Math.floor(window.innerHeight));
     if (oldW === nextW && oldH === nextH) {
       return;
     }
@@ -667,8 +686,8 @@ async function boot(): Promise<void> {
     }
   }
 
-  canvas.width = Math.max(640, Math.floor(window.innerWidth));
-  canvas.height = Math.max(480, Math.floor(window.innerHeight));
+  canvas.width = Math.max(320, Math.floor(window.innerWidth));
+  canvas.height = Math.max(240, Math.floor(window.innerHeight));
 
   let nowSecs = Math.floor(Date.now() / 1000);
   const bootSaved = loadVillageLocal();
@@ -707,6 +726,7 @@ async function boot(): Promise<void> {
   let armyModalTab: ArmyModalTab = "army";
   let attackModalTab: "campaigns" | "skirmish" = "campaigns";
 
+  let layoutEditingSlot = 0;
   let draftBuildings: PlacedBuildingPayload[] = [];
   let draftTraps: PlacedTrapPayload[] = [];
   let stashedBuildings: PlacedBuildingPayload[] = [];
@@ -716,6 +736,7 @@ async function boot(): Promise<void> {
   let layoutStashBrush: LayoutStashBrush | null = null;
   let layoutDragCandidate: LayoutTarget | null = null;
   let layoutDraggingTarget: LayoutTarget | null = null;
+  let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 
   let raidModeKind: "practice" | "campaign" | "skirmish" = "practice";
   let raidTargetCampaignId: number | null = null;
@@ -767,6 +788,85 @@ async function boot(): Promise<void> {
   let dragStartY = 0;
   let camStartX = 0;
   let camStartY = 0;
+
+  const activeTouches = new Map<number, { x: number; y: number }>();
+  let isPinching = false;
+  let pinchEndedGuard = false;
+  let pinchStartDist = 1;
+  let pinchStartZoom = 1;
+  let pinchStartOffsetX = 0;
+  let pinchStartOffsetY = 0;
+  let pinchStartMidX = 0;
+  let pinchStartMidY = 0;
+
+  function beginPinchBaseline(): void {
+    const pts = [...activeTouches.values()];
+    const p0 = pts[0];
+    const p1 = pts[1];
+    if (!p0 || !p1) {
+      return;
+    }
+    isPinching = true;
+    pinchEndedGuard = true;
+    pinchStartDist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+    pinchStartZoom = camera.zoom;
+    pinchStartOffsetX = camera.offsetX;
+    pinchStartOffsetY = camera.offsetY;
+    pinchStartMidX = (p0.x + p1.x) / 2;
+    pinchStartMidY = (p0.y + p1.y) / 2;
+  }
+
+  function resetTouchGestureState(): void {
+    activeTouches.clear();
+    isPinching = false;
+    pinchEndedGuard = false;
+  }
+
+  function getLayoutSlotName(slotIndex: number): string {
+    const slot = village.layout_slots?.[slotIndex];
+    const trimmed = slot?.name?.trim() ?? "";
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+    return DEFAULT_LAYOUT_SLOT_NAMES[slotIndex] ?? `Slot ${slotIndex + 1}`;
+  }
+
+  async function enterFullscreenLandscape(): Promise<void> {
+    unlockAudio();
+    let entered = false;
+    try {
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        if (typeof docEl.requestFullscreen === "function") {
+          await docEl.requestFullscreen();
+          entered = true;
+        } else if (typeof docEl.webkitRequestFullscreen === "function") {
+          await docEl.webkitRequestFullscreen();
+          entered = true;
+        }
+      } else {
+        entered = true;
+      }
+    } catch {
+    }
+    try {
+      const orientation = screen.orientation as unknown as {
+        lock?: (o: string) => Promise<void>;
+      };
+      if (orientation && typeof orientation.lock === "function") {
+        await orientation.lock("landscape");
+        entered = true;
+      }
+    } catch {
+    }
+    resizeCanvas(true);
+    syncZoomButtons();
+    if (!entered) {
+      showToast("Rotate your device horizontally for landscape view.");
+    }
+  }
 
   function isNearGrid(pt: { x: number; y: number }): boolean {
     return pt.x >= -1 && pt.y >= -1 && pt.x <= catalog.grid_width + 1 && pt.y <= catalog.grid_height + 1;
@@ -3251,6 +3351,57 @@ async function boot(): Promise<void> {
       fileCard.append(fileTitle, fileDesc, fileBtns);
       nodes.push(fileCard);
 
+      const mobileCard = document.createElement("div");
+      mobileCard.className = "clash-pill p-3.5 space-y-2.5 border-[#7be6ed]/45";
+      const mobileTitle = document.createElement("div");
+      mobileTitle.className = "font-crest text-xs font-bold text-[#7be6ed] tracking-wider";
+      mobileTitle.textContent = "DISPLAY & APP INSTALL";
+      const mobileDesc = document.createElement("div");
+      mobileDesc.className = "text-xs text-[#bfb4a3]";
+      mobileDesc.textContent = "Enter fullscreen landscape on mobile or install Liege of Swarms for offline play.";
+      const mobileBtns = document.createElement("div");
+      mobileBtns.className = "flex flex-wrap gap-2";
+
+      const fsBtn = document.createElement("button");
+      fsBtn.id = "btn-settings-fullscreen-landscape";
+      fsBtn.type = "button";
+      fsBtn.className = "clash-btn clash-btn-gold px-4 font-num text-xs";
+      fsBtn.textContent = "FULLSCREEN LANDSCAPE";
+      fsBtn.addEventListener("click", () => {
+        sfx.play("ui_confirm", 0.04);
+        void enterFullscreenLandscape();
+      });
+      mobileBtns.append(fsBtn);
+
+      if (deferredInstallPrompt !== null) {
+        const installBtn = document.createElement("button");
+        installBtn.id = "btn-settings-install-app";
+        installBtn.type = "button";
+        installBtn.className = "clash-btn clash-btn-emerald px-4 font-num text-xs";
+        installBtn.textContent = "INSTALL APP";
+        installBtn.addEventListener("click", async () => {
+          const promptEv = deferredInstallPrompt;
+          if (!promptEv) {
+            return;
+          }
+          sfx.play("ui_confirm", 0.04);
+          try {
+            await promptEv.prompt();
+            await promptEv.userChoice;
+          } catch {
+          } finally {
+            deferredInstallPrompt = null;
+            if (activeModal === "settings") {
+              renderActiveModal();
+            }
+          }
+        });
+        mobileBtns.append(installBtn);
+      }
+
+      mobileCard.append(mobileTitle, mobileDesc, mobileBtns);
+      nodes.push(mobileCard);
+
       const ta = document.createElement("textarea");
       ta.rows = 4;
       ta.setAttribute("aria-label", "Base64 or JSON village save data");
@@ -3954,14 +4105,160 @@ async function boot(): Promise<void> {
     returnBtn.focus();
   }
 
+  function loadLayoutDraftForSlot(slotIndex: number, announceEmpty = true): void {
+    const safeSlot = Math.max(0, Math.min(2, Math.floor(slotIndex)));
+    layoutEditingSlot = safeSlot;
+    layoutSelected = null;
+    layoutMoving = null;
+    layoutStashBrush = null;
+    layoutDragCandidate = null;
+    layoutDraggingTarget = null;
+    hoveredBuildingId = null;
+    hoveredTrapId = null;
+
+    const activeSlot = Math.max(0, Math.min(2, village.active_layout_slot ?? 0));
+    if (safeSlot === activeSlot) {
+      draftBuildings = village.buildings.map(cloneBuilding);
+      draftTraps = village.traps.map(cloneTrap);
+      stashedBuildings = [];
+      stashedTraps = [];
+      return;
+    }
+
+    const slot = village.layout_slots?.[safeSlot];
+    if (slot && slot.buildings.length > 0) {
+      const savedBPos = new Map(slot.buildings.map((bp) => [bp.id, bp.pos]));
+      const savedTPos = new Map(slot.traps.map((tp) => [tp.id, tp.pos]));
+      const nextDraftB: PlacedBuildingPayload[] = [];
+      const nextStashedB: PlacedBuildingPayload[] = [];
+      const nextDraftT: PlacedTrapPayload[] = [];
+      const nextStashedT: PlacedTrapPayload[] = [];
+
+      for (const b of village.buildings) {
+        const cloned = cloneBuilding(b);
+        const savedPos = savedBPos.get(b.id);
+        if (
+          savedPos &&
+          canPlaceInLists(
+            nextDraftB,
+            nextDraftT,
+            savedPos,
+            cloned.footprint,
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            null
+          )
+        ) {
+          cloned.pos = { x: savedPos.x, y: savedPos.y };
+          nextDraftB.push(cloned);
+        } else {
+          nextStashedB.push(cloned);
+        }
+      }
+
+      for (const t of village.traps) {
+        const cloned = cloneTrap(t);
+        const savedPos = savedTPos.get(t.id);
+        if (
+          savedPos &&
+          canPlaceInLists(
+            nextDraftB,
+            nextDraftT,
+            savedPos,
+            { w: 1, h: 1 },
+            catalog.grid_width,
+            catalog.grid_height,
+            null,
+            null
+          )
+        ) {
+          cloned.pos = { x: savedPos.x, y: savedPos.y };
+          nextDraftT.push(cloned);
+        } else {
+          nextStashedT.push(cloned);
+        }
+      }
+
+      draftBuildings = nextDraftB;
+      stashedBuildings = nextStashedB;
+      draftTraps = nextDraftT;
+      stashedTraps = nextStashedT;
+
+      if (announceEmpty && (nextStashedB.length > 0 || nextStashedT.length > 0)) {
+        const missing = nextStashedB.length + nextStashedT.length;
+        showToast(
+          `Loaded Slot ${safeSlot + 1} (${getLayoutSlotName(safeSlot)}): ${missing} unplaced item${missing === 1 ? "" : "s"} in stash.`
+        );
+      }
+      return;
+    }
+
+    draftBuildings = [];
+    draftTraps = [];
+    stashedBuildings = village.buildings.map(cloneBuilding);
+    stashedTraps = village.traps.map(cloneTrap);
+    if (announceEmpty) {
+      showToast(`Slot ${safeSlot + 1} is empty. Place from stash or click COPY ACTIVE to clone your current layout.`);
+    }
+  }
+
   function renderLayoutHud(): void {
     if (!layoutStatusText || !btnLayoutSave || !layoutStashCards || !layoutStashHint) {
       return;
     }
+    const activeSlot = Math.max(0, Math.min(2, village.active_layout_slot ?? 0));
+    const isEditingActive = layoutEditingSlot === activeSlot;
+    const editingName = getLayoutSlotName(layoutEditingSlot);
     const totalB = draftBuildings.length + stashedBuildings.length;
     const totalT = draftTraps.length + stashedTraps.length;
-    layoutStatusText.textContent = `Placed ${draftBuildings.length}/${totalB} Buildings | ${draftTraps.length}/${totalT} Traps`;
-    btnLayoutSave.disabled = stashedBuildings.length > 0 || stashedTraps.length > 0;
+    const hasStashed = stashedBuildings.length > 0 || stashedTraps.length > 0;
+
+    layoutStatusText.textContent = `Slot ${layoutEditingSlot + 1}: ${editingName}${isEditingActive ? " (Active)" : ""} | Placed ${draftBuildings.length}/${totalB} Buildings | ${draftTraps.length}/${totalT} Traps`;
+
+    for (let idx = 0; idx < btnLayoutSlots.length; idx += 1) {
+      const slotBtn = btnLayoutSlots[idx];
+      if (!slotBtn) {
+        continue;
+      }
+      const isEditing = idx === layoutEditingSlot;
+      const isActive = idx === activeSlot;
+      const slotName = getLayoutSlotName(idx);
+      slotBtn.className = [
+        "clash-btn",
+        isEditing ? "clash-btn-gold" : "clash-btn-stone",
+        "layout-slot-btn",
+        "px-2.5",
+        "font-num",
+        "text-xs",
+        isEditing ? "is-editing" : "",
+        isActive ? "is-active" : "",
+      ]
+        .filter((x) => x.length > 0)
+        .join(" ");
+      slotBtn.setAttribute("aria-pressed", isEditing ? "true" : "false");
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = `${idx + 1}: ${slotName}`;
+      if (isActive) {
+        const badge = document.createElement("span");
+        badge.className = "layout-slot-active-badge";
+        badge.textContent = "ACTIVE";
+        slotBtn.replaceChildren(nameSpan, badge);
+      } else {
+        slotBtn.replaceChildren(nameSpan);
+      }
+    }
+
+    btnLayoutSave.disabled = hasStashed;
+    btnLayoutSave.textContent = isEditingActive ? "SAVE LAYOUT" : "SAVE & ACTIVATE";
+    if (btnLayoutCopyActive) {
+      btnLayoutCopyActive.disabled = isEditingActive;
+    }
+    if (btnLayoutSaveOnly) {
+      btnLayoutSaveOnly.classList.toggle("hidden", isEditingActive);
+      btnLayoutSaveOnly.disabled = hasStashed;
+      btnLayoutSaveOnly.textContent = "SAVE SLOT";
+    }
 
     if (layoutActionBanner && layoutActionBannerText) {
       if (layoutMoving !== null) {
@@ -4300,15 +4597,8 @@ async function boot(): Promise<void> {
     hoveredTrapId = null;
     hoveredWallArrowIdx = null;
 
-    draftBuildings = village.buildings.map(cloneBuilding);
-    draftTraps = village.traps.map(cloneTrap);
-    stashedBuildings = [];
-    stashedTraps = [];
-    layoutSelected = null;
-    layoutMoving = null;
-    layoutStashBrush = null;
-    layoutDragCandidate = null;
-    layoutDraggingTarget = null;
+    layoutEditingSlot = Math.max(0, Math.min(2, village.active_layout_slot ?? 0));
+    loadLayoutDraftForSlot(layoutEditingSlot, false);
 
     mode = "layout";
     villageHud?.classList.add("hidden");
@@ -4340,7 +4630,7 @@ async function boot(): Promise<void> {
     tutorial?.onStateChanged();
   }
 
-  function saveLayoutDraft(): void {
+  function saveLayoutDraft(activate = true): void {
     if (stashedBuildings.length > 0 || stashedTraps.length > 0) {
       sfx.play("ui_error", 0.02);
       showToast("Place all stashed buildings and traps before saving", true);
@@ -4349,11 +4639,25 @@ async function boot(): Promise<void> {
     try {
       const buildingPlacements = draftBuildings.map((b) => ({ id: b.id, pos: b.pos }));
       const trapPlacements = draftTraps.map((t) => ({ id: t.id, pos: t.pos }));
-      village = core.applyLayout(village, buildingPlacements, trapPlacements);
+      const slotName = getLayoutSlotName(layoutEditingSlot);
+      village = core.saveLayoutSlot(
+        village,
+        layoutEditingSlot,
+        slotName,
+        buildingPlacements,
+        trapPlacements,
+        activate
+      );
       saveVillageLocal(village);
       sfx.play("ui_confirm", 0.04);
-      showToast("Village layout saved!");
-      exitLayoutMode(false);
+      if (activate) {
+        showToast(`Saved & activated Slot ${layoutEditingSlot + 1}: ${slotName}!`);
+        exitLayoutMode(false);
+      } else {
+        const activeName = getLayoutSlotName(village.active_layout_slot);
+        showToast(`Saved Slot ${layoutEditingSlot + 1}: ${slotName} (kept active ${activeName} layout)`);
+        renderLayoutHud();
+      }
     } catch (err) {
       sfx.play("ui_error", 0.02);
       showToast(err instanceof Error ? err.message : "Failed to save village layout", true);
@@ -4596,8 +4900,22 @@ async function boot(): Promise<void> {
     renderLayoutHud();
     updateCanvasCursor();
   });
-  document.getElementById("btn-layout-reset")?.addEventListener("click", () => {
-    sfx.play("ui_click", 0.04);
+  for (let idx = 0; idx < btnLayoutSlots.length; idx += 1) {
+    btnLayoutSlots[idx]?.addEventListener("click", () => {
+      if (mode !== "layout" || idx === layoutEditingSlot) {
+        return;
+      }
+      sfx.play("ui_click", 0.04);
+      loadLayoutDraftForSlot(idx, true);
+      renderLayoutHud();
+      updateCanvasCursor();
+    });
+  }
+  btnLayoutCopyActive?.addEventListener("click", () => {
+    if (mode !== "layout") {
+      return;
+    }
+    sfx.play("ui_confirm", 0.04);
     draftBuildings = village.buildings.map(cloneBuilding);
     draftTraps = village.traps.map(cloneTrap);
     stashedBuildings = [];
@@ -4609,15 +4927,48 @@ async function boot(): Promise<void> {
     layoutDraggingTarget = null;
     hoveredBuildingId = null;
     hoveredTrapId = null;
-    showToast("Reset draft to saved village positions");
+    showToast(`Copied active layout into Slot ${layoutEditingSlot + 1} (${getLayoutSlotName(layoutEditingSlot)}) draft`);
+    renderLayoutHud();
+    updateCanvasCursor();
+  });
+  document.getElementById("btn-layout-reset")?.addEventListener("click", () => {
+    sfx.play("ui_click", 0.04);
+    loadLayoutDraftForSlot(layoutEditingSlot, false);
+    showToast(`Reset draft to Slot ${layoutEditingSlot + 1} (${getLayoutSlotName(layoutEditingSlot)})`);
     renderLayoutHud();
     updateCanvasCursor();
   });
   document.getElementById("btn-layout-cancel")?.addEventListener("click", () => {
     exitLayoutMode(true);
   });
+  btnLayoutSaveOnly?.addEventListener("click", () => {
+    saveLayoutDraft(false);
+  });
   btnLayoutSave?.addEventListener("click", () => {
-    saveLayoutDraft();
+    saveLayoutDraft(true);
+  });
+  btnEnterFullscreenLandscape?.addEventListener("click", () => {
+    sfx.play("ui_confirm", 0.04);
+    void enterFullscreenLandscape();
+  });
+  btnDismissPortraitOverlay?.addEventListener("click", () => {
+    unlockAudio();
+    sfx.play("ui_click", 0.04);
+    document.body.classList.add("portrait-bypass");
+  });
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    deferredInstallPrompt = ev as BeforeInstallPromptEvent;
+    if (activeModal === "settings") {
+      renderActiveModal();
+    }
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    if (activeModal === "settings") {
+      renderActiveModal();
+    }
+    showToast("Liege of Swarms installed!");
   });
   btnLayoutCancelAction?.addEventListener("click", () => {
     sfx.play("ui_back", 0.03);
@@ -4945,9 +5296,49 @@ async function boot(): Promise<void> {
     positionBuildersPopover();
     syncZoomButtons();
   });
+  window.addEventListener("orientationchange", () => {
+    window.setTimeout(() => {
+      resizeCanvas(true);
+      positionAudioMixer();
+      positionBuildersPopover();
+      syncZoomButtons();
+    }, 150);
+  });
 
   canvas.addEventListener("pointerdown", (ev) => {
     unlockAudio();
+    if (ev.pointerType === "touch") {
+      activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (!canvas.hasPointerCapture(ev.pointerId)) {
+        try {
+          canvas.setPointerCapture(ev.pointerId);
+        } catch {
+        }
+      }
+      if (activeTouches.size >= 2) {
+        isDragging = false;
+        dragMoved = false;
+        activePointerId = null;
+        if (wallChainDrag !== null) {
+          wallChainDrag = null;
+          hoveredWallArrowIdx = null;
+          renderPlacementBanner();
+          renderContextDock();
+        }
+        if (layoutDraggingTarget !== null || layoutDragCandidate !== null) {
+          layoutMoving = null;
+          layoutDraggingTarget = null;
+          layoutDragCandidate = null;
+          renderLayoutHud();
+        }
+        beginPinchBaseline();
+        updateCanvasCursor();
+        return;
+      }
+      if (isPinching || pinchEndedGuard) {
+        return;
+      }
+    }
     if (ev.button !== 0 || activePointerId !== null) {
       return;
     }
@@ -5056,6 +5447,53 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType === "touch" && activeTouches.has(ev.pointerId)) {
+      activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (activeTouches.size >= 2) {
+        const pts = [...activeTouches.values()];
+        const p0 = pts[0];
+        const p1 = pts[1];
+        if (p0 && p1) {
+          const curMidX = (p0.x + p1.x) / 2;
+          const curMidY = (p0.y + p1.y) / 2;
+          const curDist = Math.max(10, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = canvas.width / Math.max(1, rect.width);
+          const scaleY = canvas.height / Math.max(1, rect.height);
+          const totalPanDx = (curMidX - pinchStartMidX) * scaleX;
+          const totalPanDy = (curMidY - pinchStartMidY) * scaleY;
+          const baseCam: GridCamera = clampCamera(
+            canvas,
+            {
+              zoom: pinchStartZoom,
+              offsetX: Math.round(pinchStartOffsetX + totalPanDx),
+              offsetY: Math.round(pinchStartOffsetY + totalPanDy),
+            },
+            catalog.grid_width,
+            catalog.grid_height
+          );
+          const anchorX = (curMidX - rect.left) * scaleX;
+          const anchorY = (curMidY - rect.top) * scaleY;
+          const minZoom = getEffectiveMinZoom(canvas, catalog.grid_width, catalog.grid_height);
+          const rawZoom = pinchStartZoom * (curDist / Math.max(10, pinchStartDist));
+          const targetZoom = Math.max(minZoom, Math.min(MAX_CAMERA_ZOOM, rawZoom));
+          camera = zoomCameraAt(
+            canvas,
+            baseCam,
+            targetZoom,
+            anchorX,
+            anchorY,
+            catalog.grid_width,
+            catalog.grid_height
+          );
+          syncZoomButtons();
+        }
+        return;
+      }
+      if (isPinching || pinchEndedGuard) {
+        return;
+      }
+    }
     if (isDragging && ev.pointerId !== activePointerId) {
       return;
     }
@@ -5197,7 +5635,50 @@ async function boot(): Promise<void> {
     }
   });
 
+  canvas.addEventListener("lostpointercapture", (ev) => {
+    if (ev.pointerType === "touch" && activeTouches.has(ev.pointerId)) {
+      activeTouches.delete(ev.pointerId);
+      if (activeTouches.size >= 2) {
+        beginPinchBaseline();
+      } else {
+        isPinching = false;
+        if (activeTouches.size === 0) {
+          pinchEndedGuard = false;
+        }
+      }
+      updateCanvasCursor();
+    }
+  });
+
+  window.addEventListener("blur", () => {
+    resetTouchGestureState();
+    isDragging = false;
+    dragMoved = false;
+    activePointerId = null;
+  });
+
   canvas.addEventListener("pointercancel", (ev) => {
+    if (ev.pointerType === "touch") {
+      activeTouches.delete(ev.pointerId);
+      if (canvas.hasPointerCapture(ev.pointerId)) {
+        canvas.releasePointerCapture(ev.pointerId);
+      }
+      if (isPinching || pinchEndedGuard) {
+        if (activeTouches.size >= 2) {
+          beginPinchBaseline();
+        } else {
+          isPinching = false;
+          if (activeTouches.size === 0) {
+            pinchEndedGuard = false;
+          }
+        }
+        activePointerId = null;
+        isDragging = false;
+        dragMoved = false;
+        updateCanvasCursor();
+        return;
+      }
+    }
     if (!isDragging || ev.pointerId !== activePointerId) {
       return;
     }
@@ -5225,6 +5706,27 @@ async function boot(): Promise<void> {
   });
 
   canvas.addEventListener("pointerup", (ev) => {
+    if (ev.pointerType === "touch") {
+      activeTouches.delete(ev.pointerId);
+      if (isPinching || pinchEndedGuard) {
+        if (canvas.hasPointerCapture(ev.pointerId)) {
+          canvas.releasePointerCapture(ev.pointerId);
+        }
+        if (activeTouches.size >= 2) {
+          beginPinchBaseline();
+        } else {
+          isPinching = false;
+          if (activeTouches.size === 0) {
+            pinchEndedGuard = false;
+          }
+        }
+        activePointerId = null;
+        isDragging = false;
+        dragMoved = false;
+        updateCanvasCursor();
+        return;
+      }
+    }
     if (!isDragging || ev.pointerId !== activePointerId) {
       return;
     }
@@ -6032,6 +6534,10 @@ async function boot(): Promise<void> {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      resetTouchGestureState();
+      isDragging = false;
+      dragMoved = false;
+      activePointerId = null;
       flushVillageSave();
     } else {
       syncOfflineProgression(true);

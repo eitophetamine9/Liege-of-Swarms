@@ -208,10 +208,30 @@ def main() -> None:
     validate_grid(apple_grid_36, 36, 36)
     rgba_180 = scale_nearest(grid_to_rgba(apple_grid_36), 5)
 
+    def build_padded_square_icon(size: int, scale: int) -> list[list[tuple[int, int, int, int]]]:
+        bg = (28, 36, 25, 255)
+        canvas = [[bg for _ in range(size)] for _ in range(size)]
+        scaled = scale_nearest(rgba_32, scale)
+        sh = len(scaled)
+        sw = len(scaled[0])
+        ox = (size - sw) // 2
+        oy = (size - sh) // 2
+        for y in range(sh):
+            for x in range(sw):
+                px = scaled[y][x]
+                if px[3] > 0:
+                    canvas[oy + y][ox + x] = px
+        return canvas
+
+    rgba_192 = build_padded_square_icon(192, 4)
+    rgba_512 = build_padded_square_icon(512, 11)
+
     png_16 = encode_png(rgba_16)
     png_32 = encode_png(rgba_32)
     png_128 = encode_png(rgba_128)
     png_180 = encode_png(rgba_180)
+    png_192 = encode_png(rgba_192)
+    png_512 = encode_png(rgba_512)
     ico_bytes = encode_ico([(16, 16, png_16), (32, 32, png_32)])
 
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -220,6 +240,8 @@ def main() -> None:
         (ASSETS_DIR / "favicon-32x32.png", png_32, "32x32"),
         (ASSETS_DIR / "logo.png", png_128, "128x128"),
         (ASSETS_DIR / "apple-touch-icon.png", png_180, "180x180"),
+        (ASSETS_DIR / "icon-192x192.png", png_192, "192x192"),
+        (ASSETS_DIR / "icon-512x512.png", png_512, "512x512"),
         (FAVICON_ICO_PATH, ico_bytes, "16x16+32x32"),
     ]
     for path, data, dims in outputs:

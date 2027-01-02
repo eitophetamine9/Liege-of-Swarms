@@ -95,7 +95,9 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
 
     let midas_plan = RaidPlan {
@@ -158,7 +160,9 @@ test "totems_immortality_mist_redemption_and_transcendent_mechanics" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let raatid_plan = RaidPlan {
         seed: 55,
@@ -211,7 +215,9 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let m1 = toggle_wrathful_orb_mode(mut v, 5)?
     assert m1 is .MultiTarget
@@ -237,7 +243,9 @@ test "toggle_wrathful_orb_mode_and_rocketeer_dead_zone" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let close_plan = RaidPlan {
         seed: 7,
@@ -278,7 +286,9 @@ test "mythical_thorns_auto_reveals_and_euphenia_retroactive_aura" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let thorns_plan = RaidPlan {
         seed: 21,
@@ -323,7 +333,9 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     assert !has_valid_upgrade_invariants(bad_v)
 
@@ -347,7 +359,9 @@ test "krypton_rage_redemption_revive_and_oob_nav_safety" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let plan = RaidPlan {
         seed: 88,
@@ -405,7 +419,9 @@ test "crusader_and_brutes_prioritize_defenses_over_closer_buildings" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
 
     let brute_plan = RaidPlan {
@@ -563,7 +579,9 @@ test "under_construction_defense_does_not_fire_and_has_150_hp" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(7, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     provide { FixedClock(100) } {
         start_build_building(mut v, 0, PlacedBuilding {
@@ -625,7 +643,9 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(12, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let brazier_plan = RaidPlan {
         seed: 301,
@@ -675,7 +695,9 @@ test "brimstone_brazier_splash_and_frost_obelisk_mythical_combat" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(12, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let frost_brute_plan = RaidPlan {
         seed: 302,
@@ -728,7 +750,9 @@ test "storage_buildings_are_destructible_non_defense_targets" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(12, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let plan = RaidPlan {
         seed: 303,
@@ -780,7 +804,9 @@ test "builders_workshop_is_non_defense_target_with_offense_hp" {
         active_research: .None,
         campaign_stars: Vec.filled<u8>(12, 0),
         army_comp: empty_army_comp(),
-        saved_recipes: []
+        saved_recipes: [],
+        active_layout_slot: 0,
+        layout_slots: []
     }
     let plan = RaidPlan {
         seed: 304,

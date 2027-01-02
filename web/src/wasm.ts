@@ -17,6 +17,9 @@ export interface WasmExports {
   liege_village_limits_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_move_building_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_apply_layout_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_save_layout_slot_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_activate_layout_slot_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
+  liege_copy_layout_slot_json: (inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_upgrade_auto_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
   liege_start_awakening_json: (nowSecs: bigint, inPtr: number, inLen: number, outPtr: number, outLen: number) => number;
@@ -75,6 +78,12 @@ export interface BuildingPlacementPayload {
 export interface TrapPlacementPayload {
   id: number;
   pos: GridPos;
+}
+
+export interface SavedLayoutSlotPayload {
+  name: string;
+  buildings: BuildingPlacementPayload[];
+  traps: TrapPlacementPayload[];
 }
 
 export interface UpgradeOrderPayload {
@@ -270,6 +279,8 @@ export interface VillageStatePayload {
   campaign_stars: number[];
   army_comp: ArmyCompositionPayload;
   saved_recipes: ArmyRecipePayload[];
+  active_layout_slot: number;
+  layout_slots: SavedLayoutSlotPayload[];
 }
 
 export interface SkirmishStagePayload {
@@ -454,7 +465,7 @@ export interface RaidReplayPayload {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const EXPECTED_WASM_ABI = 10;
+export const EXPECTED_WASM_ABI = 11;
 
 export class LiegeCoreWasm {
   private readonly exports: WasmExports;
@@ -471,6 +482,7 @@ export class LiegeCoreWasm {
     const core = await LiegeCoreWasm.fromBytes(await response.arrayBuffer());
     if (
       core.hasLayoutExport() &&
+      core.hasLayoutSlotExports() &&
       core.hasQueueExports() &&
       core.hasArmyAndSkirmishExports() &&
       core.version() >= EXPECTED_WASM_ABI
@@ -500,6 +512,14 @@ export class LiegeCoreWasm {
 
   hasLayoutExport(): boolean {
     return typeof this.exports.liege_apply_layout_json === "function";
+  }
+
+  hasLayoutSlotExports(): boolean {
+    return (
+      typeof this.exports.liege_save_layout_slot_json === "function" &&
+      typeof this.exports.liege_activate_layout_slot_json === "function" &&
+      typeof this.exports.liege_copy_layout_slot_json === "function"
+    );
   }
 
   hasQueueExports(): boolean {
@@ -658,8 +678,51 @@ export class LiegeCoreWasm {
     if (!this.hasLayoutExport()) {
       throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
     }
-    const raw = this.callJsonInOut({ village, buildings, traps }, 65536, (inPtr, inLen, outPtr, cap) =>
+    const raw = this.callJsonInOut({ village, buildings, traps }, 131072, (inPtr, inLen, outPtr, cap) =>
       this.exports.liege_apply_layout_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  saveLayoutSlot(
+    village: VillageStatePayload,
+    slotIndex: number,
+    name: string,
+    buildings: BuildingPlacementPayload[],
+    traps: TrapPlacementPayload[],
+    activate: boolean
+  ): VillageStatePayload {
+    if (!this.hasLayoutSlotExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut(
+      { village, slot_index: slotIndex, name, buildings, traps, activate },
+      131072,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_save_layout_slot_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  activateLayoutSlot(village: VillageStatePayload, slotIndex: number): VillageStatePayload {
+    if (!this.hasLayoutSlotExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut(
+      { village, slot_index: slotIndex },
+      131072,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_activate_layout_slot_json(inPtr, inLen, outPtr, cap)
+    );
+    return JSON.parse(raw) as VillageStatePayload;
+  }
+
+  copyLayoutSlot(village: VillageStatePayload, fromSlot: number, toSlot: number): VillageStatePayload {
+    if (!this.hasLayoutSlotExports()) {
+      throw new Error("Cached simulation binary is outdated. Please hard-refresh the page.");
+    }
+    const raw = this.callJsonInOut(
+      { village, from_slot: fromSlot, to_slot: toSlot },
+      131072,
+      (inPtr, inLen, outPtr, cap) => this.exports.liege_copy_layout_slot_json(inPtr, inLen, outPtr, cap)
     );
     return JSON.parse(raw) as VillageStatePayload;
   }
